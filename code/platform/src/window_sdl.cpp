@@ -37,6 +37,72 @@ SDL_Scancode toScancode(Key key) {
             return SDL_SCANCODE_DOWN;
         case Key::F1:
             return SDL_SCANCODE_F1;
+        case Key::Backspace:
+            return SDL_SCANCODE_BACKSPACE;
+        case Key::Minus:
+            return SDL_SCANCODE_MINUS;
+        case Key::Digit0:
+            return SDL_SCANCODE_0;
+        case Key::Digit1:
+            return SDL_SCANCODE_1;
+        case Key::Digit2:
+            return SDL_SCANCODE_2;
+        case Key::Digit3:
+            return SDL_SCANCODE_3;
+        case Key::Digit4:
+            return SDL_SCANCODE_4;
+        case Key::Digit5:
+            return SDL_SCANCODE_5;
+        case Key::Digit6:
+            return SDL_SCANCODE_6;
+        case Key::Digit7:
+            return SDL_SCANCODE_7;
+        case Key::Digit8:
+            return SDL_SCANCODE_8;
+        case Key::Digit9:
+            return SDL_SCANCODE_9;
+        case Key::KeyB:
+            return SDL_SCANCODE_B;
+        case Key::KeyC:
+            return SDL_SCANCODE_C;
+        case Key::KeyE:
+            return SDL_SCANCODE_E;
+        case Key::KeyF:
+            return SDL_SCANCODE_F;
+        case Key::KeyG:
+            return SDL_SCANCODE_G;
+        case Key::KeyH:
+            return SDL_SCANCODE_H;
+        case Key::KeyI:
+            return SDL_SCANCODE_I;
+        case Key::KeyJ:
+            return SDL_SCANCODE_J;
+        case Key::KeyK:
+            return SDL_SCANCODE_K;
+        case Key::KeyL:
+            return SDL_SCANCODE_L;
+        case Key::KeyM:
+            return SDL_SCANCODE_M;
+        case Key::KeyN:
+            return SDL_SCANCODE_N;
+        case Key::KeyO:
+            return SDL_SCANCODE_O;
+        case Key::KeyP:
+            return SDL_SCANCODE_P;
+        case Key::KeyQ:
+            return SDL_SCANCODE_Q;
+        case Key::KeyT:
+            return SDL_SCANCODE_T;
+        case Key::KeyU:
+            return SDL_SCANCODE_U;
+        case Key::KeyV:
+            return SDL_SCANCODE_V;
+        case Key::KeyX:
+            return SDL_SCANCODE_X;
+        case Key::KeyY:
+            return SDL_SCANCODE_Y;
+        case Key::KeyZ:
+            return SDL_SCANCODE_Z;
     }
     return SDL_SCANCODE_UNKNOWN;
 }

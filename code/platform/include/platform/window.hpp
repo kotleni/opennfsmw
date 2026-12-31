@@ -8,7 +8,54 @@
 
 namespace nfsmw::platform {
 
-enum class Key { Escape, Enter, Space, W, A, S, D, R, Left, Right, Up, Down, F1 };
+enum class Key {
+    Escape,
+    Enter,
+    Space,
+    W,
+    A,
+    S,
+    D,
+    R,
+    Left,
+    Right,
+    Up,
+    Down,
+    F1,
+    Backspace,
+    Minus,
+    Digit0,
+    Digit1,
+    Digit2,
+    Digit3,
+    Digit4,
+    Digit5,
+    Digit6,
+    Digit7,
+    Digit8,
+    Digit9,
+    KeyB,
+    KeyC,
+    KeyE,
+    KeyF,
+    KeyG,
+    KeyH,
+    KeyI,
+    KeyJ,
+    KeyK,
+    KeyL,
+    KeyM,
+    KeyN,
+    KeyO,
+    KeyP,
+    KeyQ,
+    KeyT,
+    KeyU,
+    KeyV,
+    KeyX,
+    KeyY,
+    KeyZ
+};
 
 struct MouseState {
     float x = 0, y = 0;    // absolute position
