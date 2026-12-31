@@ -10,10 +10,14 @@ namespace {
 
 const char* kUsage =
     "usage: opennfsmw [--smoke-test] [--game-dir PATH] [--frames N] [--renderer null|gl|vulkan]\n"
-    "  --smoke-test     headless check of renderer/audio/game-dir, then exit\n"
+    "                 [--viewer --car NAME] [--screenshot FILE.png]\n"
+    "  --smoke-test     headless check of renderer/audio/game-dir/archives/car, then exit\n"
     "  --game-dir PATH  original game data dir (default: autodetect, see docs/BUILD.md)\n"
     "  --frames N       quit after N frames (default: run until Esc/close)\n"
-    "  --renderer API   null | gl (default) | vulkan (not implemented yet)\n";
+    "  --renderer API   null | gl (default) | vulkan (not implemented yet)\n"
+    "  --viewer         orbit-viewer for car geometry (drag/wheel/R)\n"
+    "  --car NAME       car directory under CARS/ (default: 911GT2)\n"
+    "  --screenshot F   write the final frame as PNG (use with --frames, GL only)\n";
 
 bool nextValue(const std::vector<std::string>& args, size_t& i, const std::string& flag,
                std::string& value) {
@@ -38,6 +42,14 @@ bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::str
         std::string value;
         if (a == "--smoke-test") {
             config.smokeTest = true;
+        } else if (a == "--viewer") {
+            config.viewer = true;
+        } else if (a == "--car") {
+            if (!nextValue(args, i, a, value)) return false;
+            config.car = value;
+        } else if (a == "--screenshot") {
+            if (!nextValue(args, i, a, value)) return false;
+            config.screenshot = value;
         } else if (a == "--game-dir") {
             if (!nextValue(args, i, a, value)) return false;
             config.gameDir = value;

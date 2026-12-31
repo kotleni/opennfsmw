@@ -25,6 +25,8 @@ SDL_Scancode toScancode(Key key) {
             return SDL_SCANCODE_S;
         case Key::D:
             return SDL_SCANCODE_D;
+        case Key::R:
+            return SDL_SCANCODE_R;
         case Key::Left:
             return SDL_SCANCODE_LEFT;
         case Key::Right:
@@ -99,6 +101,9 @@ class SdlWindow final : public IWindow {
     bool shouldClose() const override { return quit_; }
 
     void pollEvents() override {
+        mouse_.dx = 0;
+        mouse_.dy = 0;
+        mouse_.wheel = 0;
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
@@ -113,6 +118,23 @@ class SdlWindow final : public IWindow {
                     if (event.key.scancode >= 0 && event.key.scancode < SDL_SCANCODE_COUNT)
                         keys_[static_cast<size_t>(event.key.scancode)] = false;
                     break;
+                case SDL_EVENT_MOUSE_MOTION:
+                    mouse_.x = event.motion.x;
+                    mouse_.y = event.motion.y;
+                    mouse_.dx += event.motion.xrel;
+                    mouse_.dy += event.motion.yrel;
+                    break;
+                case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                case SDL_EVENT_MOUSE_BUTTON_UP: {
+                    bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    if (event.button.button == SDL_BUTTON_LEFT) mouse_.left = down;
+                    if (event.button.button == SDL_BUTTON_RIGHT) mouse_.right = down;
+                    if (event.button.button == SDL_BUTTON_MIDDLE) mouse_.middle = down;
+                    break;
+                }
+                case SDL_EVENT_MOUSE_WHEEL:
+                    mouse_.wheel += event.wheel.y;
+                    break;
                 default:
                     break;
             }
@@ -123,6 +145,8 @@ class SdlWindow final : public IWindow {
         SDL_Scancode sc = toScancode(key);
         return sc >= 0 && sc < SDL_SCANCODE_COUNT && keys_[static_cast<size_t>(sc)];
     }
+
+    MouseState mouseState() const override { return mouse_; }
 
     int width() const override {
         int w = 0;
@@ -148,6 +172,7 @@ class SdlWindow final : public IWindow {
     bool initialized_ = false;
     bool quit_ = false;
     std::array<bool, SDL_SCANCODE_COUNT> keys_{};
+    MouseState mouse_;
 };
 
 }  // namespace

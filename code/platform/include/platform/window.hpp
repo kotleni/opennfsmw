@@ -7,7 +7,14 @@
 
 namespace nfsmw::platform {
 
-enum class Key { Escape, Enter, Space, W, A, S, D, Left, Right, Up, Down, F1 };
+enum class Key { Escape, Enter, Space, W, A, S, D, R, Left, Right, Up, Down, F1 };
+
+struct MouseState {
+    float x = 0, y = 0;    // absolute position
+    float dx = 0, dy = 0;  // movement since last pollEvents()
+    float wheel = 0;       // wheel delta since last pollEvents()
+    bool left = false, right = false, middle = false;
+};
 
 struct WindowDesc {
     std::string_view title = "OpenNFSMW";
@@ -35,6 +42,7 @@ class IWindow {
     virtual bool shouldClose() const = 0;
     virtual void pollEvents() = 0;  // drains the OS queue, refreshes key state
     virtual bool isKeyDown(Key key) const = 0;
+    virtual MouseState mouseState() const = 0;
     virtual int width() const = 0;  // drawable pixels
     virtual int height() const = 0;
     virtual void swapBuffers() = 0;

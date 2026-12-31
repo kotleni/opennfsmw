@@ -129,7 +129,19 @@ class ImguiDebugUI final : public DebugUI {
             settings_.clearColor = {c[0], c[1], c[2], c[3]};
         }
         ImGui::Checkbox("show imgui demo", &settings_.showDemo);
+        ImGui::Checkbox("wireframe", &settings_.wireframe);
         ImGui::TextDisabled("Esc closes the window");
+        if (info.viewerActive) {
+            ImGui::SeparatorText("Viewer");
+            ImGui::Text("car: %s  parts: %llu", info.viewerCar.c_str(),
+                        static_cast<unsigned long long>(info.viewerParts));
+            ImGui::Text("verts: %llu  tris: %llu",
+                        static_cast<unsigned long long>(info.viewerVerts),
+                        static_cast<unsigned long long>(info.viewerTris));
+            ImGui::Text("camera yaw %.2f pitch %.2f dist %.2f", info.camYaw, info.camPitch,
+                        info.camDist);
+            ImGui::TextDisabled("drag mouse: orbit, wheel: zoom, R: reset");
+        }
         drawArchiveBrowser(info);
         ImGui::End();
         if (settings_.showDemo) ImGui::ShowDemoWindow(&settings_.showDemo);

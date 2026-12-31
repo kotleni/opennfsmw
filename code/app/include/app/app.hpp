@@ -12,6 +12,9 @@ struct AppConfig {
     bool smokeTest = false;  // headless driver/game/FS check, then exit
     int maxFrames = -1;      // auto-quit after N frames (-1 = until Esc/close)
     render::RenderAPI renderer = render::RenderAPI::OpenGL;
+    bool viewer = false;  // orbit-viewer for --car
+    std::string car = "911GT2";
+    std::string screenshot;  // write PNG on exit (needs GL renderer)
 };
 
 // Returns false on bad arguments; usageText then holds the help string.

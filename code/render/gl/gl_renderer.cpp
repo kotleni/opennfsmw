@@ -44,7 +44,7 @@ void main() {
     vec3 n = normalize(vNormal);
     vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
     float diff = max(dot(n, lightDir), 0.12);
-    outColor = vec4(tex * vColor * (0.28 + 0.85 * diff), 1.0);
+    outColor = vec4(tex * vColor * (0.22 + 0.62 * diff), 1.0);
 }
 )";
 

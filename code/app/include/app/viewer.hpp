@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+
+#include <assets/geometry.hpp>
+#include <cstdint>
+#include <fs/file_system.hpp>
+#include <platform/window.hpp>
+#include <render/renderer.hpp>
+#include <string>
+
+namespace nfsmw::app {
+
+// Static car viewer: merged car mesh + orbit camera.
+// Car axes in the source data: +X length, +Y width, +Z up.
+class CarViewer {
+   public:
+    bool init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car);
+    void update(const platform::IWindow& window);
+    void draw(render::IRenderer& renderer, float aspect) const;
+
+    const std::string& carName() const { return car_; }
+    std::uint64_t partCount() const { return model_ ? model_->parts.size() : 0; }
+    std::uint64_t vertexCount() const { return model_ ? model_->totalVertices : 0; }
+    std::uint64_t triangleCount() const { return model_ ? model_->totalIndices / 3 : 0; }
+    float yaw() const { return yaw_; }
+    float pitch() const { return pitch_; }
+    float dist() const { return dist_; }
+
+   private:
+    void resetCamera();
+
+    std::string car_;
+    std::optional<assets::CarModel> model_;
+    std::uint64_t meshId_ = 0;
+    core::Vec3 center_{};
+    float radius_ = 2.0f;
+    float yaw_ = 0.7f;
+    float pitch_ = 0.32f;
+    float dist_ = 5.0f;
+    bool prevResetKey_ = false;
+};
+
+}  // namespace nfsmw::app

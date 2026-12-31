@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/app.hpp>
+#include <app/screenshot.hpp>
+#include <app/viewer.hpp>
+#include <assets/geometry.hpp>
+#include <assets/texture_info.hpp>
 #include <audio/audio_engine.hpp>
 #include <chrono>
 #include <core/log.hpp>
@@ -18,7 +22,7 @@ namespace {
 
 constexpr double kFixedStep = 1.0 / 60.0;
 
-int runSmokeTest(const std::string& gameDir) {
+int runSmokeTest(const AppConfig& config, const std::string& gameDir) {
     auto renderer = render::createRenderer(render::RenderAPI::Null);
     render::RendererDesc desc;
     desc.api = render::RenderAPI::Null;
@@ -68,10 +72,32 @@ int runSmokeTest(const std::string& gameDir) {
         }
     }
 
+    bool carOk = true;
+    if (gameReady) {
+        std::string geoPath = std::format("CARS/{}/GEOMETRY.BIN", config.car);
+        auto geoArchive = fs::openArchive(game.fileSystem(), geoPath);
+        auto model = geoArchive ? assets::parseCarGeometry(*geoArchive, config.car) : std::nullopt;
+        if (!model) {
+            core::logError(std::format("smoke: car geometry parse failed: {}", geoPath));
+            carOk = false;
+        } else {
+            core::logInfo(std::format("smoke: car={} parts={} verts={} tris={} skipped={}",
+                                      config.car, model->parts.size(), model->totalVertices,
+                                      model->totalIndices / 3, model->skippedParts));
+        }
+        std::string texPath = std::format("CARS/{}/TEXTURES.BIN", config.car);
+        if (auto texArchive = fs::openArchive(game.fileSystem(), texPath); texArchive) {
+            assets::TextureSetInfo info = assets::parseTextureInfo(*texArchive);
+            core::logInfo(std::format("smoke: car textures names={} jdlzStreams={}",
+                                      info.names.size(), info.jdlzDecompressedSizes.size()));
+        }
+    }
+
     audio->shutdown();
     renderer->shutdown();
     if (!gameReady) return 2;
-    return archivesOk ? 0 : 4;
+    if (!archivesOk) return 4;
+    return carOk ? 0 : 5;
 }
 
 int runInteractive(const AppConfig& config, const std::string& gameDir) {
@@ -101,6 +127,14 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
 
     std::unique_ptr<fs::IArchive> archive;
     debugui::ArchiveBrowserModel browserModel;
+
+    CarViewer viewer;
+    bool viewerActive = false;
+    if (config.viewer) {
+        viewerActive = viewer.init(game.fileSystem(), *renderer, config.car);
+        if (!viewerActive) return 5;
+    }
+    std::optional<render::FrameCapture> pendingCapture;
 
     int lastWidth = window->width();
     int lastHeight = window->height();
@@ -142,6 +176,17 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
         info.payloadFiles = game.stats().payloadFiles;
         info.simTicks = game.stats().ticks;
         info.archive = &browserModel;
+        if (viewerActive) {
+            viewer.update(*window);
+            info.viewerActive = true;
+            info.viewerCar = viewer.carName();
+            info.viewerParts = viewer.partCount();
+            info.viewerVerts = viewer.vertexCount();
+            info.viewerTris = viewer.triangleCount();
+            info.camYaw = viewer.yaw();
+            info.camPitch = viewer.pitch();
+            info.camDist = viewer.dist();
+        }
 
         renderer->beginFrame();
         debugUi->beginFrame();
@@ -187,7 +232,15 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
             core::logInfo(browserModel.status);
         }
         renderer->clear(settings.clearColor);
+        if (viewerActive) {
+            renderer->setWireframe(settings.wireframe);
+            float aspect = lastHeight > 0 ? static_cast<float>(lastWidth) / lastHeight : 1.0f;
+            viewer.draw(*renderer, aspect);
+        }
         debugUi->render();
+        if (!config.screenshot.empty() && !pendingCapture && config.maxFrames > 0 &&
+            frameIndex + 1 >= static_cast<std::uint64_t>(config.maxFrames))
+            pendingCapture = renderer->captureFrame();
         renderer->endFrame();
         window->swapBuffers();
 
@@ -197,11 +250,23 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
     }
 
     core::logInfo(std::format("exit: frames={} simTicks={}", frameIndex, game.stats().ticks));
+    int result = 0;
+    if (!config.screenshot.empty()) {
+        if (!pendingCapture) pendingCapture = renderer->captureFrame();
+        if (pendingCapture && writePngFile(config.screenshot, *pendingCapture)) {
+            core::logInfo(std::format("screenshot: {} ({}x{})", config.screenshot,
+                                      pendingCapture->width, pendingCapture->height));
+        } else {
+            core::logError(
+                std::format("screenshot failed: {} (GL renderer required)", config.screenshot));
+            result = 3;
+        }
+    }
     debugUi->shutdown();
     audio->shutdown();
     renderer->shutdown();
     window->shutdown();
-    return 0;
+    return result;
 }
 
 }  // namespace
@@ -214,7 +279,7 @@ int App::run(const AppConfig& config, const std::string& argv0) {
             "or pass --game-dir PATH");
         return 2;
     }
-    if (config.smokeTest) return runSmokeTest(gameDir);
+    if (config.smokeTest) return runSmokeTest(config, gameDir);
     return runInteractive(config, gameDir);
 }
 

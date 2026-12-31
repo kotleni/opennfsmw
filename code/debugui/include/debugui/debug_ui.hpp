@@ -13,6 +13,7 @@ namespace nfsmw::debugui {
 struct DebugSettings {
     core::Color clearColor{0.06f, 0.06f, 0.10f, 1.0f};
     bool showDemo = false;
+    bool wireframe = false;
     // Transient per-frame requests produced by the archive browser.
     bool openArchiveRequested = false;
     std::string archivePath;
@@ -49,6 +50,12 @@ struct DebugFrameInfo {
     std::uint64_t payloadFiles = 0;
     std::uint64_t simTicks = 0;
     const ArchiveBrowserModel* archive = nullptr;  // borrowed, owned by app
+    bool viewerActive = false;
+    std::string viewerCar;
+    std::uint64_t viewerParts = 0;
+    std::uint64_t viewerVerts = 0;
+    std::uint64_t viewerTris = 0;
+    float camYaw = 0, camPitch = 0, camDist = 0;
 };
 
 class DebugUI {
