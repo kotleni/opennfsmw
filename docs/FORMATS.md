@@ -359,6 +359,36 @@ not yet extracted), landing velocity damping, prop/vehicle body
 collisions, full input-shaping histories, and the full
 drift/burnout assist state machines.
 
+### 3.10 Frontend screens (`FRONTEND/FrontB.lzc`) — structure confirmed
+
+`FrontB.lzc` decompresses to a chunk stream: one geometry pack
+(`0x134000`, FE stage meshes), two texture bundles (`0x33300000`,
+track-style raw DXT records), two font packages (`0x30201`, `FNTF`
+glyph tables with atlas bitmaps), and 150 screen leaves (`0x30210`).
+Each screen payload is a 4-byte prefix + JDLZ blob decompressing to
+one `0xE76E4546` chunk whose payload is a tagged tree
+(`[u32 tag][u32 size]`, container bit in the stored tag's top byte):
+`PkHd` (name + source path), `TypS`, `Res{RsNm, RsRq}`, `Obj{Butn,
+FOb{ObjD, Scrp, MsgR}}`, `PkgR`, `Targ`. Widget (`FOb`) descriptors
+(`ObjD`) are `[u16 tag][u16 size]` substreams: `Ot` type (1 image
+quad, 2 text, 5 container), `Oh`/`OP` script hashes/ids, `PA` parent
+id, `SA` transform/colour record (RGBA bytes, position, quaternion,
+size or scale, UV repeat). Geometry is centred-origin design units
+(~854x480), +y down, larger z farther; absolute transforms compose
+down the PA chain. `Scrp` entries are per-state animation scripts
+(`Sh` state hash + duration, `FI`/`To`/`Kd` property tracks);
+`MsgR`/`PkgR` route messages to states/targets, `Targ.Mt` groups
+message targets. Element/message names use a djb2-style script hash
+(seed -1, `h*33+upper(c)`). Text objects resolve their string key
+hash through the token-aligned `LANGUAGES/Labels.bin` /
+`English.bin` tables (blob at offset 42331). `FE_ATTRIB.bin` is a
+single-vault pack whose classes live in `attributes.bin`; its
+collections hold screen/camera links, vehicle lists and car-part
+data. Global screens live in `THINSCREEN_GLOBAL.BUN` /
+`WIDESCREEN_GLOBAL.BUN`. Our runner (`code/app/src/frontend.*`)
+renders screens data-driven with focus navigation; scripted state
+animations and the 3D platform backdrops are not yet reproduced.
+
 ## 4. Known unknowns / next format targets
 
 1. Pivot hierarchy transforms (`0x13401a` records + hash links) for
