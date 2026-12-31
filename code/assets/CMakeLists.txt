@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-add_library(assets STATIC src/geometry.cpp src/texture_info.cpp src/texture.cpp src/track_height.cpp src/scenery.cpp src/vpak.cpp src/collision.cpp)
+add_library(assets STATIC src/geometry.cpp src/texture_info.cpp src/texture.cpp src/track_height.cpp src/scenery.cpp src/vpak.cpp src/collision.cpp src/vlt_hash.cpp)
 target_include_directories(assets PUBLIC include)
 target_link_libraries(assets PUBLIC core fs)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

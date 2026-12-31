@@ -378,7 +378,6 @@ std::optional<VpakDb> loadVpak(std::span<const std::byte> data) {
     }
     return db;
 }
-
 std::optional<float> readFloatField(const VpakDb& db, const Collection& coll,
                                     std::uint32_t fieldKey) {
     auto classIt = db.classes.find(coll.classKey);
@@ -387,7 +386,6 @@ std::optional<float> readFloatField(const VpakDb& db, const Collection& coll,
     if (!v || v->numbers.empty()) return std::nullopt;
     return v->numbers[0];
 }
-
 std::optional<std::vector<float>> readFloatArrayField(const VpakDb& db, const Collection& coll,
                                                       std::uint32_t fieldKey) {
     auto classIt = db.classes.find(coll.classKey);
@@ -396,54 +394,7 @@ std::optional<std::vector<float>> readFloatArrayField(const VpakDb& db, const Co
     if (!v) return std::nullopt;
     return v->numbers;
 }
-
 }  // namespace
-
-std::uint32_t vltHash(const std::string& name) {
-    if (name.empty()) return 0;
-    auto mix = [](std::uint32_t& a, std::uint32_t& b, std::uint32_t& c) {
-        // Jenkins lookup2 mix rounds: (a>> , b<< , c>> ) shift triples.
-        constexpr std::uint32_t kShifts[9] = {13, 8, 13, 12, 16, 5, 3, 10, 15};
-        for (int r = 0; r < 3; ++r) {
-            a -= b;
-            a -= c;
-            a ^= c >> kShifts[r * 3];
-            b -= c;
-            b -= a;
-            b ^= a << kShifts[r * 3 + 1];
-            c -= a;
-            c -= b;
-            c ^= b >> kShifts[r * 3 + 2];
-        }
-    };
-    std::uint32_t a = 0x9E3779B9, b = 0x9E3779B9, c = 0xABCDEF00;
-    const auto* s = reinterpret_cast<const std::uint8_t*>(name.data());
-    size_t len = name.size();
-    size_t i = 0;
-    auto le32 = [](const std::uint8_t* p) {
-        return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
-               (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
-    };
-    while (len - i >= 12) {
-        a += le32(s + i);
-        b += le32(s + i + 4);
-        c += le32(s + i + 8);
-        mix(a, b, c);
-        i += 12;
-    }
-    c += static_cast<std::uint32_t>(len);
-    std::uint8_t t[12] = {};
-    for (size_t k = 0; i + k < len && k < 12; ++k) t[k] = s[i + k];
-    a += static_cast<std::uint32_t>(t[0]) | (static_cast<std::uint32_t>(t[1]) << 8) |
-         (static_cast<std::uint32_t>(t[2]) << 16) | (static_cast<std::uint32_t>(t[3]) << 24);
-    b += static_cast<std::uint32_t>(t[4]) | (static_cast<std::uint32_t>(t[5]) << 8) |
-         (static_cast<std::uint32_t>(t[6]) << 16) | (static_cast<std::uint32_t>(t[7]) << 24);
-    c += (static_cast<std::uint32_t>(t[8]) << 8) | (static_cast<std::uint32_t>(t[9]) << 16) |
-         (static_cast<std::uint32_t>(t[10]) << 24);
-    mix(a, b, c);
-    return c;
-}
-
 std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
                                        const std::string& carLowercase) {
     auto db = loadVpak(vpakData);
@@ -454,7 +405,16 @@ std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
     if (!car) return std::nullopt;
     CarTuning out;
     out.found = true;
-    if (auto mass = readFloatField(*db, *car, vltHash("MASS"))) out.massKg = *mass;
+    auto F = [&](const Collection& c, const char* n) { return readFloatField(*db, c, vltHash(n)); };
+    auto A = [&](const Collection& c, const char* n) {
+        auto v = readFloatArrayField(*db, c, vltHash(n));
+        return v ? *v : std::vector<float>{};
+    };
+    auto P = [&](const Collection& c, const char* n, std::array<float, 2>& dst) {
+        auto v = A(c, n);
+        if (v.size() >= 2) dst = {v[0], v[1]};
+    };
+    if (auto v = F(*car, "MASS")) out.massKg = *v;
 
     auto pclassIt = db->classes.find(pvehicleClass);
     if (pclassIt == db->classes.end()) return out;
@@ -463,28 +423,74 @@ std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
         if (def.type != refSpecHash) continue;
         auto refValue = readField(*db, *car, pclassIt->second, fieldKey);
         if (!refValue) continue;
-        const auto& refs = refValue->refs;
-        for (const auto& [targetClass, targetKey] : refs) {
-            const Collection* target = findCollection(*db, targetClass, targetKey);
-            if (!target) continue;
-            if (auto torque = readFloatArrayField(*db, *target, vltHash("TORQUE"))) {
-                out.torqueCurve = *torque;
-                if (auto v = readFloatField(*db, *target, vltHash("MAX_RPM"))) out.maxRpm = *v;
-                if (auto v = readFloatField(*db, *target, vltHash("RED_LINE"))) out.redLineRpm = *v;
-            }
-            if (auto v = readFloatField(*db, *target, vltHash("WHEEL_BASE"))) out.wheelBase = *v;
-            if (auto v = readFloatField(*db, *target, vltHash("FRONT_WEIGHT_BIAS")))
-                out.frontWeightBias = *v;
-            if (auto ratios = readFloatArrayField(*db, *target, vltHash("GEAR_RATIO")))
-                out.gearRatios = *ratios;
-            if (auto v = readFloatField(*db, *target, vltHash("FINAL_GEAR"))) out.finalGear = *v;
-            if (auto rim = readFloatArrayField(*db, *target, vltHash("RIM_SIZE"))) {
-                if (rim->size() >= 2) {
-                    out.rimFrontInches = (*rim)[0];
-                    out.rimRearInches = (*rim)[1];
-                }
-            }
+        for (const auto& [targetClass, targetKey] : refValue->refs) {
+            const Collection* t = findCollection(*db, targetClass, targetKey);
+            if (!t) continue;
+            if (auto v = A(*t, "TORQUE"); !v.empty()) out.torqueCurve = v;
+            if (auto v = A(*t, "ENGINE_BRAKING"); !v.empty()) out.engineBraking = v;
+            if (auto v = A(*t, "GEAR_RATIO"); !v.empty()) out.gearRatios = v;
+            if (auto v = A(*t, "GEAR_EFFICIENCY"); !v.empty()) out.gearEfficiency = v;
+            if (auto v = A(*t, "YAW_CONTROL"); !v.empty()) out.yawControl = v;
+            if (auto v = A(*t, "DIFFERENTIAL"); v.size() >= 3)
+                out.differential = {v[0], v[1], v[2]};
+            if (auto v = F(*t, "IDLE")) out.idleRpm = *v;
+            if (auto v = F(*t, "RED_LINE")) out.redLineRpm = *v;
+            if (auto v = F(*t, "MAX_RPM")) out.maxRpm = *v;
+            if (auto v = F(*t, "FLYWHEEL_MASS")) out.flywheelMass = *v;
+            if (auto v = F(*t, "FINAL_GEAR")) out.finalGear = *v;
+            if (auto v = F(*t, "TORQUE_SPLIT")) out.torqueSplit = *v;
+            if (auto v = F(*t, "TORQUE_CONVERTER")) out.torqueConverter = *v;
+            if (auto v = F(*t, "CLUTCH_SLIP")) out.clutchSlip = *v;
+            if (auto v = F(*t, "SHIFT_SPEED")) out.shiftSpeed = *v;
+            if (auto v = F(*t, "WHEEL_BASE")) out.wheelBase = *v;
+            if (auto v = F(*t, "FRONT_AXLE")) out.frontAxle = *v;
+            if (auto v = F(*t, "FRONT_WEIGHT_BIAS")) out.frontWeightBias = *v;
+            if (auto v = F(*t, "DRAG_COEFFICIENT")) out.dragCoefficient = *v;
+            if (auto v = F(*t, "AERO_COEFFICIENT")) out.aeroCoefficient = *v;
+            if (auto v = F(*t, "AERO_CG")) out.aeroCg = *v;
+            if (auto v = F(*t, "STEERING")) out.steeringFactor = *v;
+            if (auto v = F(*t, "YAW_SPEED")) out.yawSpeed = *v;
+            if (auto v = F(*t, "EBRAKE")) out.ebrake = *v;
+            if (auto v = F(*t, "GRAVITY")) out.gravity = *v;
+            P(*t, "TRACK_WIDTH", out.trackWidth);
+            P(*t, "TRAVEL", out.travel);
+            P(*t, "RIDE_HEIGHT", out.rideHeight);
+            P(*t, "RIM_SIZE", out.rimSize);
+            P(*t, "SECTION_WIDTH", out.sectionWidth);
+            P(*t, "ASPECT_RATIO", out.aspectRatio);
+            P(*t, "GRIP_SCALE", out.gripScale);
+            P(*t, "STATIC_GRIP", out.staticGrip);
+            P(*t, "DYNAMIC_GRIP", out.dynamicGrip);
+            P(*t, "BRAKES", out.brakes);
+            P(*t, "BRAKE_LOCK", out.brakeLock);
+            P(*t, "WALL_FRICTION", out.wallFriction);
+            P(*t, "GROUND_FRICTION", out.groundFriction);
+            if (auto v = A(*t, "OBJ_ELASTICITY"); v.size() >= 3) out.objElasticityZ = v[2];
         }
+    }
+    if (const Collection* ecar = findCollection(*db, vltHash("ecar"), carKey)) {
+        auto offs = A(*ecar, "TireOffsets");
+        for (size_t i = 0; i < 4 && i * 4 + 3 < offs.size(); ++i)
+            out.tireOffsets[i] = {offs[i * 4], offs[i * 4 + 1], offs[i * 4 + 2], offs[i * 4 + 3]};
+    }
+    return out;
+}
+std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const std::byte> vpakData) {
+    std::unordered_map<std::uint32_t, SimSurface> out;
+    auto db = loadVpak(vpakData);
+    if (!db) return out;
+    std::uint32_t simClass = vltHash("simsurface");
+    for (const auto& entry : db->collections) {
+        const Collection& coll = entry.second;
+        if (coll.classKey != simClass) continue;
+        SimSurface surf;
+        if (auto v = readFloatField(*db, coll, vltHash("LATERAL_GRIP"))) surf.lateralGrip = *v;
+        if (auto v = readFloatField(*db, coll, vltHash("DRIVE_GRIP"))) surf.driveGrip = *v;
+        if (auto v = readFloatField(*db, coll, vltHash("ROLLING_RESISTANCE")))
+            surf.rollingResistance = *v;
+        if (auto v = readFloatField(*db, coll, vltHash("GROUND_FRICTION")))
+            surf.groundFriction = *v;
+        out[coll.key] = surf;
     }
     return out;
 }

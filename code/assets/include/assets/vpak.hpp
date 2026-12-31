@@ -1,39 +1,90 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace nfsmw::assets {
 
-// VaultLib VLT32 name hash (used for class/collection/field keys).
+// VLT32 name hash (used for class/collection/field keys).
 std::uint32_t vltHash(const std::string& name);
 
+// Per-car physics parameters read from the tuning database. Axle pairs
+// are (front, rear); gear ratios are indexed by gear id (0 reverse,
+// 1 neutral, 2 first, ...). Torque values are ft*lb as stored.
 struct CarTuning {
     float massKg = 1400.0f;
-    std::vector<float> torqueCurve;  // torque per rpm index (unknown units, curve shape)
-    float maxRpm = 8000.0f;
+    // engine
+    std::vector<float> torqueCurve;
+    float idleRpm = 900.0f;
     float redLineRpm = 7000.0f;
-    std::vector<float> gearRatios;  // [0]=reverse?, then forward gears (0 entries are spacers)
+    float maxRpm = 8000.0f;
+    float flywheelMass = 10.0f;
+    std::vector<float> engineBraking;
+    // transmission
+    std::vector<float> gearRatios;
+    std::vector<float> gearEfficiency;
     float finalGear = 3.5f;
+    std::array<float, 3> differential{0, 0, 0};  // front, rear, centre lock factors
+    float torqueSplit = 0.0f;                    // share of drive torque to the front axle
+    float torqueConverter = 0.0f;
+    float clutchSlip = 0.7f;
+    float shiftSpeed = 0.25f;
+    // chassis
     float wheelBase = 2.6f;
-    float frontWeightBias = 50.0f;  // percent
-    float rimFrontInches = 18.0f;
-    float rimRearInches = 18.0f;
+    float frontAxle = 1.3f;  // metres ahead of the origin
+    float frontWeightBias = 50.0f;
+    std::array<float, 2> trackWidth{1.5f, 1.5f};
+    float dragCoefficient = 0.35f;
+    float aeroCoefficient = 0.25f;
+    float aeroCg = 50.0f;
+    std::array<float, 2> travel{6.5f, 6.5f};      // inches
+    std::array<float, 2> rideHeight{8.5f, 8.5f};  // inches
+    // tires + brakes
+    std::array<float, 2> rimSize{18, 18};         // inches
+    std::array<float, 2> sectionWidth{315, 315};  // mm
+    std::array<float, 2> aspectRatio{30, 30};     // percent
+    std::array<float, 2> gripScale{1, 1};
+    std::array<float, 2> staticGrip{2.0f, 2.0f};
+    std::array<float, 2> dynamicGrip{1.8f, 1.8f};
+    float steeringFactor = 1.0f;
+    std::vector<float> yawControl;
+    float yawSpeed = 0.4f;
+    std::array<float, 2> brakes{300, 500};  // ft*lb per axle
+    float ebrake = 800.0f;                  // ft*lb
+    std::array<float, 2> brakeLock{1.0f, 3.6f};
+    // rigid body
+    float gravity = -9.81f;
+    std::array<float, 2> wallFriction{0.55f, 0.3f};
+    std::array<float, 2> groundFriction{0.55f, 0.45f};
+    float objElasticityZ = 0.05f;
+    // wheel centres in body space (x forward, y left, z up), metres
+    std::array<std::array<float, 4>, 4> tireOffsets{};
     bool found = false;
+};
+
+struct SimSurface {
+    float lateralGrip = 1.0f;
+    float driveGrip = 1.0f;
+    float rollingResistance = 1.0f;
+    float groundFriction = 1.0f;
 };
 
 // Reads car tuning from an attributes.bin VPAK image: finds the
 // <lowercaseCar> collection in class "pvehicle", follows its RefSpec
-// fields to engine/chassis/transmission/tires siblings and decodes
-// MASS, TORQUE, MAX_RPM, RED_LINE, GEAR_RATIO, FINAL_GEAR,
-// WHEEL_BASE, FRONT_WEIGHT_BIAS, RIM_SIZE. Returns nullopt when the
-// car collection or the VPAK structure cannot be understood.
+// fields to engine/chassis/transmission/tires/brakes siblings and
+// decodes their physics fields. Returns nullopt when the car
+// collection or the VPAK structure cannot be understood.
 std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
                                        const std::string& carLowercase);
+
+// Reads every simsurface collection keyed by its collection hash.
+std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const std::byte> vpakData);
 
 }  // namespace nfsmw::assets
