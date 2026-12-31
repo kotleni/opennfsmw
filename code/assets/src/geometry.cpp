@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <assets/geometry.hpp>
+#include <cctype>
 #include <cmath>
 #include <core/log.hpp>
 #include <cstdint>
@@ -13,7 +14,7 @@
 namespace nfsmw::assets {
 namespace {
 
-constexpr size_t kVertexStride = 36;  // pos3f + normal3f + color32 + uv2f
+// Vertex layouts are detected per submesh (see VertexLayout in parseSubmesh).
 
 std::uint32_t readU32(const std::vector<std::byte>& d, size_t off) {
     return static_cast<std::uint32_t>(d[off]) | (static_cast<std::uint32_t>(d[off + 1]) << 8) |
@@ -39,32 +40,54 @@ bool allOf(const std::vector<std::byte>& d, size_t begin, size_t end, std::byte 
     return true;
 }
 
-// Splits "a/b/t134010_3/t134100_4/t134b01_3" into the part key
-// ("a/b/t134010_3") and the masked chunk type of the last segment.
-std::optional<std::pair<std::string, std::uint32_t>> splitEntry(const std::string& name) {
+struct SplitEntry {
+    std::string submeshKey;  // full parent path incl. t134100 segment
+    std::string groupKey;    // parent path up to the t134010 segment
+    std::uint32_t type = 0;  // masked chunk type of the last segment
+};
+
+// Splits "a/b/t134010_3/t134100_4/t134b01_3" into submesh/group keys + type.
+std::optional<SplitEntry> splitEntry(const std::string& name) {
     size_t lastSlash = name.rfind('/');
     if (lastSlash == std::string::npos || name[lastSlash + 1] != 't') return std::nullopt;
     size_t underscore = name.find('_', lastSlash);
     if (underscore == std::string::npos) return std::nullopt;
-    std::uint32_t type = 0;
+    SplitEntry out;
     try {
-        type = static_cast<std::uint32_t>(
+        out.type = static_cast<std::uint32_t>(
             std::stoul(name.substr(lastSlash + 2, underscore - lastSlash - 2), nullptr, 16));
     } catch (...) {
         return std::nullopt;
     }
-    size_t submeshSlash = name.rfind("/t134100_");
-    if (submeshSlash == std::string::npos) return std::nullopt;
-    return std::pair{name.substr(0, submeshSlash), type};
+    std::string parent = name.substr(0, lastSlash);
+    if (parent.find("/t134100_") == std::string::npos) return std::nullopt;
+    size_t groupStart = parent.rfind("/t134010_");
+    if (groupStart == std::string::npos) return std::nullopt;
+    size_t groupEnd = parent.find('/', groupStart + 1);
+    out.submeshKey = parent;
+    out.groupKey = groupEnd == std::string::npos ? parent : parent.substr(0, groupEnd);
+    return out;
 }
 
 std::string partNameFromHeader(const std::vector<std::byte>& data) {
-    // Name is a NUL-terminated string at fixed offset 160 (to end of chunk).
+    // Name is a NUL-terminated string near offset 160 (to end of chunk);
+    // track headers may prefix it with binary fields, so take the printable
+    // suffix ending at the final NUL.
     if (data.size() > 160) {
+        size_t end = data.size();
+        while (end > 160 && data[end - 1] == std::byte{0}) --end;
         std::string name;
-        for (size_t i = 160; i < data.size() && data[i] != std::byte{0}; ++i)
-            name.push_back(static_cast<char>(data[i]));
-        if (name.size() >= 4) return name;
+        while (end > 160) {
+            unsigned char c = static_cast<unsigned char>(data[end - 1]);
+            if (c < 0x20 || c >= 0x7f) break;
+            name.push_back(static_cast<char>(c));
+            --end;
+        }
+        std::reverse(name.begin(), name.end());
+        size_t first = 0;
+        while (first < name.size() && !std::isalnum(static_cast<unsigned char>(name[first])) && name[first] != '_')
+            ++first;
+        if (name.size() - first >= 4) return name.substr(first);
     }
     // Fallback: longest printable run (older/odd headers).
     std::string best;
@@ -82,16 +105,84 @@ std::string partNameFromHeader(const std::vector<std::byte>& data) {
     return best;
 }
 
-bool validateVertices(const std::vector<std::byte>& b01, size_t start, size_t vertexCount) {
-    size_t step = vertexCount / 64;
-    if (step == 0) step = 1;
-    for (size_t v = 0; v < vertexCount; v += step) {
-        size_t o = start + v * kVertexStride + 12;
-        float x = readF32(b01, o), y = readF32(b01, o + 4), z = readF32(b01, o + 8);
+struct VertexLayout {
+    size_t stride;
+    bool hasColor;
+    bool hasUv;
+};
+
+// Car submeshes use 36-byte vertices; track submeshes vary (32/28/24 seen).
+struct LayoutScore {
+    float unit = 0;   // fraction of sampled unit-length normals
+    float uv = 0;     // fraction of sampled finite UVs (track UVs tile past 1.0)
+    float color = 0;  // fraction of sampled 0xFF-alpha color words
+};
+
+// Unit normals are mandatory (checked by caller); finite UVs break ties.
+LayoutScore scoreLayout(const std::vector<std::byte>& b01, size_t start, size_t vertexCount,
+                        const VertexLayout& layout) {
+    // Full scan (not sampled): wrong layouts can pass sampled unit-normal
+    // checks when a normal field exists elsewhere in the stream.
+    LayoutScore s;
+    size_t n = 0;
+    for (size_t v = 0; v < vertexCount; ++v) {
+        size_t o = start + v * layout.stride;
+        float x = readF32(b01, o + 12), y = readF32(b01, o + 16), z = readF32(b01, o + 20);
         float len = std::sqrt(x * x + y * y + z * z);
-        if (!(len > 0.7f && len < 1.4f)) return false;
+        if (len > 0.7f && len < 1.4f) s.unit += 1.0f;
+        if (layout.hasUv) {
+            float u = readF32(b01, o + layout.stride - 8), vv = readF32(b01, o + layout.stride - 4);
+            if (std::isfinite(u) && std::isfinite(vv)) s.uv += 1.0f;
+        }
+        if (layout.hasColor && (readU32(b01, o + 24) >> 24) == 0xff) s.color += 1.0f;
+        ++n;
     }
-    return true;
+    if (n == 0) return s;
+    float inv = 1.0f / static_cast<float>(n);
+    s.unit *= inv;
+    s.uv *= inv;
+    s.color *= inv;
+    return s;
+}
+
+std::optional<core::Mat4> tryHeaderTransform(const std::vector<std::byte>& header011, size_t base);
+
+// Column-major rigid transform from the 0x134011 header block (identity
+// for car parts; placement for track props). Two header variants exist:
+// matrix at +64 or +72 depending on the header layout word at +12.
+// Nullopt when neither offset holds a plausible rigid transform.
+std::optional<core::Mat4> headerTransform(const std::vector<std::byte>& header011) {
+    for (size_t base : {size_t{64}, size_t{72}}) {
+        if (auto m = tryHeaderTransform(header011, base)) return m;
+    }
+    return std::nullopt;
+}
+
+std::optional<core::Mat4> tryHeaderTransform(const std::vector<std::byte>& header011, size_t base) {
+    if (header011.size() < base + 64) return std::nullopt;
+    core::Mat4 m;
+    for (int i = 0; i < 16; ++i) m.m[i] = readF32(header011, base + static_cast<size_t>(i) * 4);
+    core::Vec3 col[3] = {
+        {m.m[0], m.m[1], m.m[2]}, {m.m[4], m.m[5], m.m[6]}, {m.m[8], m.m[9], m.m[10]}};
+    for (int i = 0; i < 3; ++i) {
+        float len = col[i].length();
+        if (!(len > 0.9f && len < 1.1f)) return std::nullopt;
+        for (int j = i + 1; j < 3; ++j)
+            if (std::abs(dot(col[i], col[j])) > 0.05f) return std::nullopt;
+    }
+    float det = dot(col[0], cross(col[1], col[2]));
+    if (!(det > 0.9f && det < 1.1f)) return std::nullopt;
+    if (std::abs(m.m[3]) > 0.01f || std::abs(m.m[7]) > 0.01f || std::abs(m.m[11]) > 0.01f ||
+        std::abs(m.m[15] - 1.0f) > 0.01f)
+        return std::nullopt;
+    float tx = m.m[12], ty = m.m[13], tz = m.m[14];
+    if (!std::isfinite(tx) || !std::isfinite(ty) || !std::isfinite(tz)) return std::nullopt;
+    if (std::abs(tx) > 10000.0f || std::abs(ty) > 10000.0f || std::abs(tz) > 10000.0f)
+        return std::nullopt;
+    core::Mat4 identity = core::Mat4::identity();
+    for (int i = 0; i < 16; ++i)
+        if (std::abs(m.m[i] - identity.m[i]) > 1e-6f) return m;
+    return std::nullopt;  // identity: nothing to apply
 }
 
 struct ParsedSubmesh {
@@ -106,10 +197,13 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
     // deterministically: an all-0x11 first 8 bytes cannot be real indices
     // (they would form degenerate 4369-valued triangles), and trying 0
     // first would silently shift every triangle grouping by 4 indices
-    // on large parts. Validation below still guards the result.
+    // on large parts. Vertex stride varies by submesh (cars: 36) and is
+    // scored against the same invariants.
     bool hasPrefix = b03.size() >= 8 && allOf(b03, 0, 8, std::byte{0x11});
     const size_t candidates[2] = {hasPrefix ? size_t{8} : size_t{0},
                                   hasPrefix ? size_t{0} : size_t{8}};
+    const VertexLayout layouts[4] = {
+        {36, true, true}, {32, false, true}, {28, true, false}, {24, false, false}};
     for (size_t header : candidates) {
         if (header > b03.size() || ((b03.size() - header) % 2) != 0) continue;
         if (header > 0 && !allOf(b03, 0, header, std::byte{0x11})) continue;
@@ -119,10 +213,24 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
         for (size_t i = 0; i < indexCount; ++i)
             maxIndex = std::max(maxIndex, static_cast<std::uint32_t>(readU16(b03, header + i * 2)));
         size_t vertexCount = static_cast<size_t>(maxIndex) + 1;
-        if (vertexCount * kVertexStride > b01.size()) continue;
-        size_t vertexStart = b01.size() - vertexCount * kVertexStride;
-        if (!allOf(b01, 0, vertexStart, std::byte{0x11})) continue;
-        if (!validateVertices(b01, vertexStart, vertexCount)) continue;
+
+        const VertexLayout* bestLayout = nullptr;
+        size_t bestStart = 0;
+        float bestScore = -1.0f;
+        for (const VertexLayout& layout : layouts) {
+            if (vertexCount * layout.stride > b01.size()) continue;
+            size_t start = b01.size() - vertexCount * layout.stride;
+            if (!allOf(b01, 0, start, std::byte{0x11})) continue;
+            LayoutScore s = scoreLayout(b01, start, vertexCount, layout);
+            if (s.unit < 0.999f) continue;  // every sampled normal must be unit
+            float score = s.uv + s.color;
+            if (score > bestScore) {
+                bestScore = score;
+                bestLayout = &layout;
+                bestStart = start;
+            }
+        }
+        if (!bestLayout) continue;
 
         ParsedSubmesh out;
         out.part.name = partNameFromHeader(header011);
@@ -131,19 +239,43 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
         out.part.colors.reserve(vertexCount);
         out.part.uvs.reserve(vertexCount);
         for (size_t v = 0; v < vertexCount; ++v) {
-            size_t o = vertexStart + v * kVertexStride;
+            size_t o = bestStart + v * bestLayout->stride;
             out.part.positions.push_back(
                 {readF32(b01, o), readF32(b01, o + 4), readF32(b01, o + 8)});
             out.part.normals.push_back(
                 {readF32(b01, o + 12), readF32(b01, o + 16), readF32(b01, o + 20)});
-            std::uint32_t color = readU32(b01, o + 24);
-            out.part.colors.push_back({(color & 0xffu) / 255.0f, ((color >> 8) & 0xffu) / 255.0f,
-                                       ((color >> 16) & 0xffu) / 255.0f});
-            out.part.uvs.push_back({readF32(b01, o + 28), readF32(b01, o + 32)});
+            if (bestLayout->hasColor) {
+                std::uint32_t color = readU32(b01, o + 24);
+                out.part.colors.push_back({(color & 0xffu) / 255.0f,
+                                           ((color >> 8) & 0xffu) / 255.0f,
+                                           ((color >> 16) & 0xffu) / 255.0f});
+            } else {
+                out.part.colors.push_back({1.0f, 1.0f, 1.0f});
+            }
+            if (bestLayout->hasUv) {
+                out.part.uvs.push_back({readF32(b01, o + bestLayout->stride - 8),
+                                        readF32(b01, o + bestLayout->stride - 4)});
+            } else {
+                out.part.uvs.push_back({0.0f, 0.0f});
+            }
         }
         out.part.indices.reserve(indexCount);
         for (size_t i = 0; i < indexCount; ++i)
             out.part.indices.push_back(readU16(b03, header + i * 2));
+
+        if (auto transform = headerTransform(header011); transform) {
+            const core::Mat4& m = *transform;
+            auto xform = [&m](const core::Vec3& p) {
+                return core::Vec3{m.m[0] * p.x + m.m[4] * p.y + m.m[8] * p.z + m.m[12],
+                                  m.m[1] * p.x + m.m[5] * p.y + m.m[9] * p.z + m.m[13],
+                                  m.m[2] * p.x + m.m[6] * p.y + m.m[10] * p.z + m.m[14]};
+            };
+            for (core::Vec3& p : out.part.positions) p = xform(p);
+            for (core::Vec3& n : out.part.normals) {
+                n = xform(n) - xform(core::Vec3{});
+                n = n.normalized();
+            }
+        }
         return out;
     }
     return std::nullopt;
@@ -151,11 +283,12 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
 
 }  // namespace
 
-std::optional<CarModel> parseCarGeometry(const fs::IArchive& archive, std::string carName) {
-    // partKey -> (masked chunk type -> archive entry index)
+std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::string modelName) {
+    // submeshKey -> (masked chunk type -> archive entry index)
     std::map<std::string, std::map<std::uint32_t, size_t>> parts;
-    std::map<std::string, std::vector<std::byte>> headers;    // partKey -> 0x134011 payload
-    std::map<std::string, std::vector<std::byte>> texChunks;  // partKey -> 0x134012 payload
+    std::map<std::string, std::string> submeshGroup;          // submeshKey -> groupKey
+    std::map<std::string, std::vector<std::byte>> headers;    // groupKey -> 0x134011 payload
+    std::map<std::string, std::vector<std::byte>> texChunks;  // groupKey -> 0x134012 payload
     for (size_t i = 0; i < archive.entries().size(); ++i) {
         const std::string& name = archive.entries()[i].name;
         size_t lastSlash = name.rfind('/');
@@ -169,31 +302,46 @@ std::optional<CarModel> parseCarGeometry(const fs::IArchive& archive, std::strin
         }
         auto split = splitEntry(name);
         if (!split) continue;
-        parts[split->first][split->second] = i;
+        parts[split->submeshKey][split->type] = i;
+        submeshGroup[split->submeshKey] = split->groupKey;
     }
     if (parts.empty()) return std::nullopt;
 
-    CarModel model;
-    model.name = std::move(carName);
+    GeometryModel model;
+    model.name = std::move(modelName);
     model.boundsMin = {1e30f, 1e30f, 1e30f};
     model.boundsMax = {-1e30f, -1e30f, -1e30f};
 
     for (auto& [partKey, chunks] : parts) {
+        const std::string& groupKey = submeshGroup[partKey];
         auto b01It = chunks.find(0x134b01);
         auto b03It = chunks.find(0x134b03);
         if (b01It == chunks.end() || b03It == chunks.end()) continue;
         auto b01 = archive.read(b01It->second);
         auto b03 = archive.read(b03It->second);
         std::vector<std::byte> header;
-        if (auto it = headers.find(partKey); it != headers.end()) header = it->second;
+        if (auto it = headers.find(groupKey); it != headers.end()) header = it->second;
         if (!b01 || !b03) continue;
         auto parsed = parseSubmesh(*b01, *b03, header);
         if (!parsed) {
             ++model.skippedParts;
             continue;
         }
+        bool sane = true;
+        for (const core::Vec3& p : parsed->part.positions) {
+            if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) ||
+                std::abs(p.x) > 100000.0f || std::abs(p.y) > 100000.0f ||
+                std::abs(p.z) > 100000.0f) {
+                sane = false;
+                break;
+            }
+        }
+        if (!sane) {
+            ++model.skippedParts;
+            continue;
+        }
         GeometryPart& part = parsed->part;
-        if (auto it = texChunks.find(partKey); it != texChunks.end())
+        if (auto it = texChunks.find(groupKey); it != texChunks.end())
             for (size_t o = 0; o + 4 <= it->second.size(); o += 4)
                 part.textureHashes.push_back(readU32(it->second, o));
         if (part.name.empty()) part.name = partKey.substr(partKey.rfind('/') + 1);
@@ -214,6 +362,10 @@ std::optional<CarModel> parseCarGeometry(const fs::IArchive& archive, std::strin
                               model.name, model.parts.size(), model.skippedParts,
                               model.totalVertices, model.totalIndices));
     return model;
+}
+
+std::optional<GeometryModel> parseCarGeometry(const fs::IArchive& archive, std::string carName) {
+    return parseGeometry(archive, std::move(carName));
 }
 
 }  // namespace nfsmw::assets

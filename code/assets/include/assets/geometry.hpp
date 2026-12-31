@@ -19,7 +19,7 @@ struct GeometryPart {
     std::vector<std::uint32_t> indices;
 };
 
-struct CarModel {
+struct GeometryModel {
     std::string name;
     std::vector<GeometryPart> parts;
     core::Vec3 boundsMin;
@@ -29,8 +29,13 @@ struct CarModel {
     int skippedParts = 0;  // submeshes that failed validation (see docs/FORMATS.md)
 };
 
-// Parses a car GEOMETRY.BIN chunk archive (opened via fs::openArchive).
-// Returns nullopt if the archive has no recognizable car submeshes.
-std::optional<CarModel> parseCarGeometry(const fs::IArchive& archive, std::string carName);
+using CarModel = GeometryModel;
+
+// Parses any chunk-stream geometry archive (car GEOMETRY.BIN, track
+// STREAM bundles) opened via fs::openArchive. Per-submesh vertex stride
+// is detected; header transforms (identity for cars) are applied.
+// Returns nullopt if no recognizable submeshes are found.
+std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::string modelName);
+std::optional<GeometryModel> parseCarGeometry(const fs::IArchive& archive, std::string carName);
 
 }  // namespace nfsmw::assets
