@@ -5,7 +5,10 @@
 #include <chrono>
 #include <core/log.hpp>
 #include <debugui/debug_ui.hpp>
+#include <filesystem>
 #include <format>
+#include <fs/archive.hpp>
+#include <fstream>
 #include <game/game.hpp>
 #include <platform/window.hpp>
 #include <render/renderer.hpp>
@@ -41,9 +44,34 @@ int runSmokeTest(const std::string& gameDir) {
     core::logInfo(std::format("smoke: game ready={} dir={} payloadFiles={}", gameReady, gameDir,
                               game.stats().payloadFiles));
 
+    bool archivesOk = true;
+    if (gameReady) {
+        const char* presets[] = {"CARS/911GT2/GEOMETRY.BIN", "GLOBAL/GLOBALA.BUN",
+                                 "SOUND/SPEECH/copspeech.big", "GLOBAL/gameplay.bin",
+                                 "GLOBAL/gameplay.lzc"};
+        for (const char* path : presets) {
+            if (!game.fileSystem().exists(path)) {
+                core::logWarn(std::format("smoke: archive missing, skipped: {}", path));
+                continue;
+            }
+            auto archive = fs::openArchive(game.fileSystem(), path);
+            if (!archive || archive->entries().empty()) {
+                core::logError(std::format("smoke: archive open failed: {}", path));
+                archivesOk = false;
+                continue;
+            }
+            auto first = archive->read(0);
+            bool readOk = first && first->size() == archive->entries()[0].size;
+            core::logInfo(std::format("smoke: archive {} format={} entries={} firstReadOk={}", path,
+                                      archive->format(), archive->entries().size(), readOk));
+            if (!readOk) archivesOk = false;
+        }
+    }
+
     audio->shutdown();
     renderer->shutdown();
-    return gameReady ? 0 : 2;
+    if (!gameReady) return 2;
+    return archivesOk ? 0 : 4;
 }
 
 int runInteractive(const AppConfig& config, const std::string& gameDir) {
@@ -70,6 +98,9 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
 
     auto debugUi = debugui::createImguiDebugUI();
     if (!debugUi->init(*window)) return 1;
+
+    std::unique_ptr<fs::IArchive> archive;
+    debugui::ArchiveBrowserModel browserModel;
 
     int lastWidth = window->width();
     int lastHeight = window->height();
@@ -110,10 +141,51 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
         info.gameDir = gameDir;
         info.payloadFiles = game.stats().payloadFiles;
         info.simTicks = game.stats().ticks;
+        info.archive = &browserModel;
 
         renderer->beginFrame();
         debugUi->beginFrame();
         debugui::DebugSettings settings = debugUi->draw(info);
+
+        if (settings.openArchiveRequested) {
+            archive = fs::openArchive(game.fileSystem(), settings.archivePath);
+            browserModel = {};
+            browserModel.path = settings.archivePath;
+            if (archive) {
+                browserModel.format = archive->format();
+                browserModel.entries.reserve(archive->entries().size());
+                for (const auto& e : archive->entries())
+                    browserModel.entries.push_back({e.name, e.size, e.typeId});
+                browserModel.status =
+                    std::format("opened: {} entries", browserModel.entries.size());
+                core::logInfo(std::format("archive opened: {} ({}, {} entries)", browserModel.path,
+                                          browserModel.format, browserModel.entries.size()));
+            } else {
+                browserModel.status = "open failed (check path relative to game/)";
+                core::logError(std::format("archive open failed: {}", browserModel.path));
+            }
+        }
+        if (settings.archiveSelected >= 0 &&
+            static_cast<size_t>(settings.archiveSelected) < browserModel.entries.size())
+            browserModel.selected = settings.archiveSelected;
+        if (settings.extractEntryRequested && archive && browserModel.selected >= 0) {
+            size_t idx = static_cast<size_t>(browserModel.selected);
+            auto data = archive->read(idx);
+            std::filesystem::path out = std::filesystem::path("build/extracted") /
+                                        std::filesystem::path(browserModel.path).filename() /
+                                        browserModel.entries[idx].name;
+            std::error_code ec;
+            std::filesystem::create_directories(out.parent_path(), ec);
+            std::ofstream f(out, std::ios::binary);
+            bool ok = data && f &&
+                      (f.write(reinterpret_cast<const char*>(data->data()),
+                               static_cast<std::streamsize>(data->size())),
+                       f.good());
+            browserModel.status =
+                ok ? std::format("extracted {} bytes -> {}", data->size(), out.string())
+                   : "extract failed";
+            core::logInfo(browserModel.status);
+        }
         renderer->clear(settings.clearColor);
         debugUi->render();
         renderer->endFrame();

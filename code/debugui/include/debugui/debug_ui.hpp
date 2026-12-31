@@ -6,12 +6,33 @@
 #include <memory>
 #include <platform/window.hpp>
 #include <string>
+#include <vector>
 
 namespace nfsmw::debugui {
 
 struct DebugSettings {
     core::Color clearColor{0.06f, 0.06f, 0.10f, 1.0f};
     bool showDemo = false;
+    // Transient per-frame requests produced by the archive browser.
+    bool openArchiveRequested = false;
+    std::string archivePath;
+    bool extractEntryRequested = false;
+    int archiveSelected = -1;
+};
+
+struct ArchiveEntryView {
+    std::string name;
+    std::uint64_t size = 0;
+    std::uint32_t typeId = 0;
+};
+
+// Snapshot of the currently open archive, owned by the app layer.
+struct ArchiveBrowserModel {
+    std::string path;
+    std::string format;
+    std::vector<ArchiveEntryView> entries;
+    std::string status;
+    int selected = -1;
 };
 
 // Plain-data snapshot for the panels; keeps debug-ui decoupled from
@@ -27,6 +48,7 @@ struct DebugFrameInfo {
     std::string gameDir;
     std::uint64_t payloadFiles = 0;
     std::uint64_t simTicks = 0;
+    const ArchiveBrowserModel* archive = nullptr;  // borrowed, owned by app
 };
 
 class DebugUI {

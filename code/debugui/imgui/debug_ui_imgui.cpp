@@ -6,7 +6,10 @@
 #include <imgui_impl_sdl3.h>
 
 #include <core/log.hpp>
+#include <cstdio>
 #include <debugui/debug_ui.hpp>
+#include <format>
+#include <string>
 
 namespace nfsmw::debugui {
 namespace {
@@ -53,6 +56,61 @@ class ImguiDebugUI final : public DebugUI {
         ImGui::NewFrame();
     }
 
+    void drawArchiveBrowser(const DebugFrameInfo& info) {
+        const ArchiveBrowserModel* model = info.archive;
+        settings_.openArchiveRequested = false;
+        settings_.extractEntryRequested = false;
+        settings_.archiveSelected = model ? model->selected : -1;
+
+        ImGui::SeparatorText("Archive browser");
+        ImGui::InputText("archive path", pathBuf_, sizeof(pathBuf_));
+        if (ImGui::Button("Open")) {
+            settings_.archivePath = pathBuf_;
+            settings_.openArchiveRequested = true;
+        }
+        ImGui::SameLine();
+        const char* presets[] = {"CARS/911GT2/GEOMETRY.BIN", "GLOBAL/GLOBALA.BUN",
+                                 "SOUND/SPEECH/copspeech.big", "GLOBAL/gameplay.bin"};
+        for (const char* preset : presets) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(preset)) {
+                std::snprintf(pathBuf_, sizeof(pathBuf_), "%s", preset);
+                settings_.archivePath = preset;
+                settings_.openArchiveRequested = true;
+            }
+        }
+        if (!model || model->path.empty()) {
+            ImGui::TextDisabled("no archive open (path is relative to game/)");
+            return;
+        }
+        ImGui::Text("%s  |  %s  |  %zu entries", model->path.c_str(), model->format.c_str(),
+                    model->entries.size());
+        if (!model->status.empty()) ImGui::TextDisabled("%s", model->status.c_str());
+
+        if (ImGui::BeginChild("archiveEntries", ImVec2(0, 190), true)) {
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(model->entries.size()));
+            while (clipper.Step()) {
+                for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                    const ArchiveEntryView& e = model->entries[static_cast<size_t>(i)];
+                    std::string label = std::format("#{} {} ({})", i, e.name, e.size);
+                    bool selected = (i == model->selected);
+                    if (ImGui::Selectable(label.c_str(), selected)) settings_.archiveSelected = i;
+                }
+            }
+            clipper.End();
+        }
+        ImGui::EndChild();
+
+        if (model->selected >= 0 && static_cast<size_t>(model->selected) < model->entries.size()) {
+            const ArchiveEntryView& e = model->entries[static_cast<size_t>(model->selected)];
+            ImGui::Text("selected #%d: type %06x, %llu bytes", model->selected,
+                        e.typeId & 0x7fffffffu, static_cast<unsigned long long>(e.size));
+            if (ImGui::Button("Extract entry to build/extracted/"))
+                settings_.extractEntryRequested = true;
+        }
+    }
+
     DebugSettings draw(const DebugFrameInfo& info) override {
         ImGui::Begin("OpenNFSMW - Debug");
         ImGui::Text("renderer: %s (frames: %llu)", info.rendererName.c_str(),
@@ -72,6 +130,7 @@ class ImguiDebugUI final : public DebugUI {
         }
         ImGui::Checkbox("show imgui demo", &settings_.showDemo);
         ImGui::TextDisabled("Esc closes the window");
+        drawArchiveBrowser(info);
         ImGui::End();
         if (settings_.showDemo) ImGui::ShowDemoWindow(&settings_.showDemo);
         return settings_;
@@ -85,6 +144,7 @@ class ImguiDebugUI final : public DebugUI {
    private:
     DebugSettings settings_;
     bool ready_ = false;
+    char pathBuf_[256] = "CARS/911GT2/GEOMETRY.BIN";
 };
 
 }  // namespace
