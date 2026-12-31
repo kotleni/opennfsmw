@@ -174,7 +174,8 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     return true;
 }
 
-void CarViewer::setCameraOverride(float dist, bool hasTarget, float targetX, float targetY, float pitch) {
+void CarViewer::setCameraOverride(float dist, bool hasTarget, float targetX, float targetY,
+                                  float pitch) {
     distOverride_ = dist;
     pitchOverride_ = pitch;
     hasTargetOverride_ = hasTarget;
@@ -227,15 +228,18 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
         // Skip panorama backdrops (PAN_*/SKYDOME): legit giant silhouette
         // cards that read as debris from orbit views; remain in the model.
-        if (part.name.find("PAN_") != std::string::npos || part.name.find("SKYDOME") != std::string::npos ||
-            part.name.find("SHADOWTEST") != std::string::npos || part.name.find("OCEAN") != std::string::npos)
+        if (part.name.find("PAN_") != std::string::npos ||
+            part.name.find("SKYDOME") != std::string::npos ||
+            part.name.find("SHADOWTEST") != std::string::npos ||
+            part.name.find("OCEAN") != std::string::npos)
             continue;
         ++renderedParts_;
         renderedVerts_ += part.positions.size();
         renderedIndices_ += part.indices.size();
         std::uint64_t textureId = 0;
         if (part.diffuseHash != 0) {
-            if (auto it = textureByHash.find(part.diffuseHash); it != textureByHash.end()) textureId = it->second;
+            if (auto it = textureByHash.find(part.diffuseHash); it != textureByHash.end())
+                textureId = it->second;
         }
         if (textureId == 0) {
             for (std::uint32_t hash : part.textureHashes) {
@@ -291,7 +295,8 @@ void CarViewer::resetCamera() {
         center_.y = targetOverrideY_;
         center_.z = model_->boundsMin.z + 2.0f;
         if (heightGrid_) {
-            if (auto h = assets::sampleHeight(*heightGrid_, center_.x, center_.y)) center_.z = *h + 2.0f;
+            if (auto h = assets::sampleHeight(*heightGrid_, center_.x, center_.y))
+                center_.z = *h + 2.0f;
         }
     }
     if (distOverride_ > 0.0f) dist_ = distOverride_;
@@ -313,19 +318,25 @@ void CarViewer::update(const platform::IWindow& window) {
     prevResetKey_ = reset;
 }
 
-void CarViewer::draw(render::IRenderer& renderer, float aspect) const {
-    core::Vec3 eye{center_.x + dist_ * std::cos(pitch_) * std::cos(yaw_),
-                   center_.y + dist_ * std::cos(pitch_) * std::sin(yaw_),
-                   center_.z + dist_ * std::sin(pitch_)};
-    core::Mat4 view = core::Mat4::lookAt(eye, center_, core::Vec3{0, 0, 1});
-    core::Mat4 proj = core::Mat4::perspective(0.9f, aspect > 0.0f ? aspect : 1.0f,
-                                              std::max(0.05f, dist_ * 0.002f), dist_ * 10.0f + 1000.0f);
-    renderer.setMatrices(view, proj, core::Mat4::identity());
+void CarViewer::drawWith(render::IRenderer& renderer, const core::Mat4& view,
+                         const core::Mat4& proj, const core::Mat4& model) const {
+    renderer.setMatrices(view, proj, model);
     for (const ViewPart& part : viewParts_) {
         renderer.bindTexture(part.texture);
         renderer.drawMesh(part.mesh);
     }
     renderer.bindTexture(0);
+}
+
+void CarViewer::draw(render::IRenderer& renderer, float aspect) const {
+    core::Vec3 eye{center_.x + dist_ * std::cos(pitch_) * std::cos(yaw_),
+                   center_.y + dist_ * std::cos(pitch_) * std::sin(yaw_),
+                   center_.z + dist_ * std::sin(pitch_)};
+    core::Mat4 view = core::Mat4::lookAt(eye, center_, core::Vec3{0, 0, 1});
+    core::Mat4 proj =
+        core::Mat4::perspective(0.9f, aspect > 0.0f ? aspect : 1.0f,
+                                std::max(0.05f, dist_ * 0.002f), dist_ * 10.0f + 1000.0f);
+    drawWith(renderer, view, proj, core::Mat4::identity());
 }
 
 }  // namespace nfsmw::app

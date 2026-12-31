@@ -52,6 +52,8 @@ struct DebugFrameInfo {
     std::uint64_t simTicks = 0;
     const ArchiveBrowserModel* archive = nullptr;  // borrowed, owned by app
     bool viewerActive = false;
+    bool driveActive = false;
+    float driveSpeedKmh = 0.0f;
     std::string viewerCar;
     std::uint64_t viewerParts = 0;
     std::uint64_t viewerVerts = 0;

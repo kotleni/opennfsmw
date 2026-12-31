@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/app.hpp>
+#include <app/drive.hpp>
 #include <app/screenshot.hpp>
 #include <app/viewer.hpp>
 #include <assets/geometry.hpp>
+#include <assets/scenery.hpp>
 #include <assets/texture.hpp>
 #include <assets/texture_info.hpp>
-#include <assets/scenery.hpp>
 #include <assets/track_height.hpp>
 #include <audio/audio_engine.hpp>
 #include <chrono>
@@ -17,6 +18,7 @@
 #include <fs/archive.hpp>
 #include <fstream>
 #include <game/game.hpp>
+#include <game/vehicle.hpp>
 #include <platform/window.hpp>
 #include <render/renderer.hpp>
 
@@ -111,14 +113,27 @@ int runSmokeTest(const AppConfig& config, const std::string& gameDir) {
                 float cx = (trackModel->boundsMin.x + trackModel->boundsMax.x) * 0.5f;
                 float cy = (trackModel->boundsMin.y + trackModel->boundsMax.y) * 0.5f;
                 auto h = assets::sampleHeight(grid, cx, cy);
-                core::logInfo(std::format("smoke: track parts={} instances={} placedParts={} "
-                                          "heightGridTris={} centerHeight={}",
-                                          trackModel->parts.size(), instances.size(), worldParts.size(),
-                                          grid.tris.size(),
-                                          h ? std::to_string(*h) : std::string("none")));
+                core::logInfo(
+                    std::format("smoke: track parts={} instances={} placedParts={} "
+                                "heightGridTris={} centerHeight={}",
+                                trackModel->parts.size(), instances.size(), worldParts.size(),
+                                grid.tris.size(), h ? std::to_string(*h) : std::string("none")));
                 if (!h || worldParts.empty()) carOk = false;
             }
         }
+    }
+
+    {
+        game::ArcadeVehicle sim;
+        sim.reset({0.0f, 0.0f, 0.0f}, 0.0f);
+        game::VehicleInput in;
+        in.throttle = 1.0f;
+        auto ground0 = [](float, float, float) { return std::optional<float>{0.0f}; };
+        for (int i = 0; i < 180; ++i) sim.update(1.0f / 60.0f, in, ground0);
+        float kmh = sim.speedKmh();
+        core::logInfo(std::format("smoke: drive sim speed3s={:.1f}km/h pos=({:.1f},{:.1f})", kmh,
+                                  sim.state().position.x, sim.state().position.y));
+        if (!(kmh > 10.0f) || !std::isfinite(kmh)) carOk = false;
     }
 
     audio->shutdown();
@@ -158,7 +173,13 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
 
     CarViewer viewer;
     bool viewerActive = false;
-    if (config.track) {
+    DriveController drive;
+    bool driveActive = false;
+    if (config.drive) {
+        driveActive =
+            drive.init(game.fileSystem(), *renderer, config.car, config.texture, config.damage);
+        if (!driveActive) return 5;
+    } else if (config.track) {
         viewer.setCameraOverride(config.camDist, config.hasCamTarget, config.camTargetX,
                                  config.camTargetY, config.camPitch);
         viewerActive = viewer.initTrack(game.fileSystem(), *renderer);
@@ -190,7 +211,10 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
 
         accumulator += dt;
         while (accumulator >= kFixedStep) {
-            game.update(kFixedStep);
+            if (driveActive)
+                drive.step(*window, kFixedStep);
+            else
+                game.update(kFixedStep);
             accumulator -= kFixedStep;
         }
 
@@ -212,6 +236,11 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
         info.payloadFiles = game.stats().payloadFiles;
         info.simTicks = game.stats().ticks;
         info.archive = &browserModel;
+        if (driveActive) {
+            drive.updateCamera(static_cast<float>(dt));
+            info.driveActive = true;
+            info.driveSpeedKmh = drive.speedKmh();
+        }
         if (viewerActive) {
             viewer.update(*window);
             info.viewerActive = true;
@@ -268,9 +297,17 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
             core::logInfo(browserModel.status);
         }
         renderer->clear(settings.clearColor);
-        if (viewerActive) {
+        if (driveActive) {
             renderer->setWireframe(settings.wireframe);
-            renderer->setTint(core::Vec3{settings.tint.r, settings.tint.g, settings.tint.b});
+            float aspect = lastHeight > 0 ? static_cast<float>(lastWidth) / lastHeight : 1.0f;
+            drive.draw(*renderer, aspect,
+                       core::Vec3{settings.tint.r, settings.tint.g, settings.tint.b});
+        } else if (viewerActive) {
+            renderer->setWireframe(settings.wireframe);
+            if (config.track)
+                renderer->setTint(core::Vec3{1.0f, 1.0f, 1.0f});
+            else
+                renderer->setTint(core::Vec3{settings.tint.r, settings.tint.g, settings.tint.b});
             float aspect = lastHeight > 0 ? static_cast<float>(lastWidth) / lastHeight : 1.0f;
             viewer.draw(*renderer, aspect);
         }

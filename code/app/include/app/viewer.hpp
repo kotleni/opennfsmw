@@ -3,10 +3,9 @@
 
 #include <assets/geometry.hpp>
 #include <assets/track_height.hpp>
-
-#include <optional>
 #include <cstdint>
 #include <fs/file_system.hpp>
+#include <optional>
 #include <platform/window.hpp>
 #include <render/renderer.hpp>
 #include <string>
@@ -22,9 +21,15 @@ class CarViewer {
               const std::string& textureSubstring, bool showDamage);
     bool initTrack(fs::IFileSystem& fs, render::IRenderer& renderer);
     // dist <= 0 keeps the mode default; target overrides center x/y.
-    void setCameraOverride(float dist, bool hasTarget, float targetX, float targetY, float pitch = -1.0f);
+    void setCameraOverride(float dist, bool hasTarget, float targetX, float targetY,
+                           float pitch = -1.0f);
     void update(const platform::IWindow& window);
     void draw(render::IRenderer& renderer, float aspect) const;
+    // Draws with caller-supplied matrices (drive mode chase camera).
+    void drawWith(render::IRenderer& renderer, const core::Mat4& view, const core::Mat4& proj,
+                  const core::Mat4& model) const;
+    const assets::HeightGrid* heightGrid() const { return heightGrid_ ? &*heightGrid_ : nullptr; }
+    float modelBoundsMinZ() const { return model_ ? model_->boundsMin.z : 0.0f; }
 
     const std::string& carName() const { return car_; }
     std::uint64_t partCount() const { return renderedParts_; }

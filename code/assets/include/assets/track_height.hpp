@@ -25,4 +25,8 @@ HeightGrid buildHeightGrid(const std::vector<GeometryPart>& parts, float cellSiz
 // Highest triangle surface at (x,y) (world x/y plane, z up), if any.
 std::optional<float> sampleHeight(const HeightGrid& grid, float x, float y);
 
+// Highest surface at (x,y) not above ceilingZ (ground following under
+// overpasses/roofs: returns the drivable surface below the ceiling).
+std::optional<float> sampleHeightBelow(const HeightGrid& grid, float x, float y, float ceilingZ);
+
 }  // namespace nfsmw::assets

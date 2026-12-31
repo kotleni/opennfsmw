@@ -150,6 +150,11 @@ class ImguiDebugUI final : public DebugUI {
             if (ImGui::ColorEdit3("paint tint", tint))
                 settings_.tint = {tint[0], tint[1], tint[2], 1.0f};
         }
+        if (info.driveActive) {
+            ImGui::SeparatorText("Drive");
+            ImGui::Text("speed: %.0f km/h", info.driveSpeedKmh);
+            ImGui::TextDisabled("WASD drive, Space handbrake, R respawn");
+        }
         drawArchiveBrowser(info);
         ImGui::End();
         if (settings_.showDemo) ImGui::ShowDemoWindow(&settings_.showDemo);

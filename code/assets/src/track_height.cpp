@@ -63,4 +63,16 @@ std::optional<float> sampleHeight(const HeightGrid& grid, float x, float y) {
     return best;
 }
 
+std::optional<float> sampleHeightBelow(const HeightGrid& grid, float x, float y, float ceilingZ) {
+    auto it = grid.cells.find(cellKey(cellOf(x, grid.cellSize), cellOf(y, grid.cellSize)));
+    if (it == grid.cells.end()) return std::nullopt;
+    std::optional<float> best;
+    for (int index : it->second) {
+        const HeightGrid::Tri& tri = grid.tris[static_cast<size_t>(index)];
+        if (auto z = triHeightAt(tri.v[0], tri.v[1], tri.v[2], x, y); z && *z <= ceilingZ && (!best || *z > *best))
+            best = z;
+    }
+    return best;
+}
+
 }  // namespace nfsmw::assets
