@@ -97,6 +97,18 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   Track textures (raw DXT + TOC leaves) still pending.
 - Next: VPAK decode, then drive mode on the track mesh.
 
+## milestone results (drive mode + track textures)
+
+- Track textures decoded (raw DXT bundles, 3,644 textures) and bound
+  per part by hash; the city renders textured (screenshot-verified).
+- Drive mode (`--drive`): arcade vehicle (engine/brake/drag,
+  speed-tapered steering, grip/handbrake drift, ground following via
+  sampleHeightBelow), chase camera, spawn search on the height grid,
+  HUD speed readout. Verified by physics smoke simulation and an
+  offscreen chase-camera screenshot (spawned in the stadium).
+- Remaining: VPAK car tuning data (research in progress), wheel
+  spin/steer visuals, slope pitch, collisions/barriers, audio.
+
 ## Risks / open questions
 
 - Per-material texture binding needs the geometry↔texture hash/name

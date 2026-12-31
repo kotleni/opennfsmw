@@ -91,6 +91,7 @@ orbit, wheel zoom, R reset); `--no-viewer` gives the empty debug shell:
 SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 30 --screenshot build/car.png
 ./build/release/opennfsmw --track --cam-target 0,-150 --dist 600 --screenshot build/map.png
 ./build/release/opennfsmw --smoke-test --track             # parse track + height-grid check
+./build/release/opennfsmw --drive                          # drive the car on the track (WASD/Space/R)
 ```
 
 Track mode renders `TRACKS/STREAML2RA.BUN` placed by scenery

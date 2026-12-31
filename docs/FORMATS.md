@@ -251,12 +251,15 @@ GEOMETRY.BIN: `0x134002` name like `eLabScenery_L2RA_Library_Walls_PART1.bin`,
   coherently (viewer screenshot) — earlier "explosions" were tile
   solids rendered without their instance transforms, piled at origin.
   Parser result: 46,351 group parts, 19 solids skipped.
-- Textures: bundles mirror the car layout (`0x33310001` name/path,
-  `0x33310002/04/05` TOC leaves, `0x33320001`, `0x33320002` pixels)
-  but pixels are **raw DXT blocks** after a 120-byte `0x11` prefix —
-  no JDLZ, no per-stream trailers. Per-texture dims/offsets live in
-  the `0x33310004/05` TOC leaves (not yet decoded); hashes for
-  material binding presumably in `0x33320001`/TOC entries.
+- Textures: bundles mirror the car layout (`0x33310001` header,
+  `0x33310002` keys, `0x33310004` 124-byte texture records,
+  `0x33310005` 32-byte platform records, `0x33320001` data header,
+  `0x33320002` pixels) but pixels are **raw DXT blocks** after a
+  120-byte `0x11` head — no JDLZ, no per-stream trailers. Record:
+  hash +0x24, placement +0x30, image size +0x38, base size +0x40,
+  u16 dims +0x44/+0x46; format from platform FourCC at comps +0x14
+  (`DXT1`/`DXT3`/`DXT5`) or info byte +0x4A. All 3,644 textures
+  decode (mip0 uploaded; placements 128-aligned in the pixel array).
 - Map extent is genuinely ~±10 km (ocean planes, island interchanges
   at (±7100,−1800)); heights vary −1300…+5500 in raw bounds incl.
   sky-dome parts. `assets::HeightGrid` (spatial hash over triangles)
