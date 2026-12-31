@@ -14,27 +14,43 @@
 namespace nfsmw::app {
 namespace {
 
-// True only when the mip0 DXT3/DXT5 alpha channel is mostly opaque with
-// real variation below it. Uniform alpha (all 0 or all 15, an unused
-// channel) and sparse low alpha (blend-mask textures rendered as opaque
-// colour detail) do not count as transparency.
+// True when the mip0 alpha channel encodes real transparency:
+// bimodal cutout alpha (leaf cards, fences, barriers — texels near 0 or
+// opaque, few in between) or mostly-opaque alpha with variation below it.
+// Uniform alpha (an unused channel) and smooth gradient alpha (blend-mask
+// textures rendered as opaque colour detail) do not count. DXT1 uses its
+// 1-bit alpha: texels are transparent only in 3-colour blocks.
 bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std::byte>& pixels) {
-    if (format == assets::TextureFormat::Dxt1) return false;
     float minA = 1.0f, maxA = 0.0f;
     double sum = 0.0;
-    long long count = 0;
+    long long count = 0, mid = 0, zero = 0;
     size_t blocks = pixels.size() / 16;
+    auto add = [&](float a) {
+        minA = std::min(minA, a);
+        maxA = std::max(maxA, a);
+        sum += a;
+        ++count;
+        if (a > 0.05f && a < 0.95f) ++mid;
+        if (a <= 0.05f) ++zero;
+    };
     for (size_t b = 0; b < blocks; ++b) {
         const std::byte* blk = pixels.data() + b * 16;
-        if (format == assets::TextureFormat::Dxt3) {
+        if (format == assets::TextureFormat::Dxt1) {
+            unsigned c0 =
+                static_cast<unsigned char>(blk[0]) | (static_cast<unsigned char>(blk[1]) << 8);
+            unsigned c1 =
+                static_cast<unsigned char>(blk[2]) | (static_cast<unsigned char>(blk[3]) << 8);
+            std::uint32_t bits = 0;
+            std::memcpy(&bits, blk + 4, 4);
+            for (int i = 0; i < 16; ++i) {
+                unsigned idx = (bits >> (2 * i)) & 3u;
+                add(c0 <= c1 && idx == 3 ? 0.0f : 1.0f);
+            }
+        } else if (format == assets::TextureFormat::Dxt3) {
             for (int i = 0; i < 8; ++i) {
                 unsigned v = static_cast<unsigned char>(blk[i]);
-                float lo = static_cast<float>(v & 0x0Fu) / 15.0f;
-                float hi = static_cast<float>(v >> 4) / 15.0f;
-                minA = std::min(minA, std::min(lo, hi));
-                maxA = std::max(maxA, std::max(lo, hi));
-                sum += lo + hi;
-                count += 2;
+                add(static_cast<float>(v & 0x0Fu) / 15.0f);
+                add(static_cast<float>(v >> 4) / 15.0f);
             }
         } else {  // DXT5: interpolated alpha, 16 texels via 3-bit indices
             unsigned a0 = static_cast<unsigned char>(blk[0]);
@@ -51,17 +67,17 @@ bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std:
             }
             std::uint64_t bits = 0;
             std::memcpy(&bits, blk + 2, 6);
-            for (int i = 0; i < 16; ++i) {
-                float a = static_cast<float>(table[(bits >> (3 * i)) & 7]) / 255.0f;
-                minA = std::min(minA, a);
-                maxA = std::max(maxA, a);
-                sum += a;
-                ++count;
-            }
+            for (int i = 0; i < 16; ++i)
+                add(static_cast<float>(table[(bits >> (3 * i)) & 7]) / 255.0f);
         }
     }
-    if (blocks == 0 || count == 0) return false;
-    return maxA > minA && sum / static_cast<double>(count) >= 0.5;
+    if (blocks == 0 || count == 0 || maxA <= minA) return false;
+    double mean = sum / static_cast<double>(count);
+    double midFrac = static_cast<double>(mid) / static_cast<double>(count);
+    double zeroFrac = static_cast<double>(zero) / static_cast<double>(count);
+    if (midFrac >= 0.6) return false;  // smooth gradient blend mask: opaque
+    if (format == assets::TextureFormat::Dxt1) return zeroFrac >= 0.02;
+    return mean >= 0.5 || midFrac < 0.5;
 }
 
 }  // namespace
