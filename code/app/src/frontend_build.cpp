@@ -252,9 +252,8 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
         } else if (o.typeOt == 2) {
             const bool isNameField = o.hashSH && *o.hashSH == 0xd035e237u;
             std::uint32_t style = o.sjWord.value_or(0);
-            int viewIdx = (style == 5 || style == 6)
-                              ? titleFontView_
-                              : (bodyFontView_ >= 0 ? bodyFontView_ : titleFontView_);
+            int viewIdx = (style == 6) ? titleFontView_
+                                       : (bodyFontView_ >= 0 ? bodyFontView_ : titleFontView_);
             if (o.text && *o.text == "Option title") {
                 built.hasOptionTitle = true;
                 built.optionTitlePos = tr.pos;

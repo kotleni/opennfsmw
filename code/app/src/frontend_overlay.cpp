@@ -221,7 +221,7 @@ std::uint64_t FrontendRunner::buildTextMesh(const std::string& text, float centr
 
 std::uint64_t FrontendRunner::buildTextMeshAt(const FontView& view, const std::string& text,
                                               float x, float y, float scaleX, float scaleY,
-                                              const core::Vec3& color) {
+                                              const core::Vec3& color, bool centre) {
     auto findGlyph = [&](unsigned char ch) -> const assets::FrontendGlyph* {
         auto it = view.glyphs.find(ch);
         if (it != view.glyphs.end()) return it->second;
@@ -234,6 +234,12 @@ std::uint64_t FrontendRunner::buildTextMeshAt(const FontView& view, const std::s
     render::MeshData mesh;
     mesh.transparent = true;
     float penX = x;
+    if (centre) {
+        float total = 0.0f;
+        for (unsigned char ch : text)
+            if (const auto* g = findGlyph(ch)) total += g->advance * scaleX;
+        penX -= total * 0.5f;
+    }
     for (unsigned char ch : text) {
         const assets::FrontendGlyph* gp = findGlyph(ch);
         if (!gp) {
@@ -376,37 +382,93 @@ void FrontendRunner::drawCentreIcon(const BuiltScreen& built, const Focusable* f
         "", "MAIN_CAREER", "MAIN_QUICK_RACE", "MAIN_OPTIONS", "MAIN_CUSTOMIZE", "MAIN_RAP_SHEET"};
     int n = foc->optionN;
     std::string screenName = built.screen ? built.screen->name : std::string();
-    auto drawWithOrder = [&](std::uint64_t mesh, std::uint64_t tex) {
+    float cx = (built.centreX0 + built.centreX1) * 0.5f;
+    float cy = (built.centreY0 + built.centreY1) * 0.5f;
+    float baseSize = built.centreX1 - built.centreX0;
+    auto drawWithOrder = [&](std::uint64_t mesh, std::uint64_t tex, float opacity) {
         if (mesh == 0) return;
         renderer_->setMatrices(core::Mat4::identity(), proj,
                                core::Mat4::translation({0, 0, order * 0.05f}));
         renderer_->bindTexture(tex);
+        // Opacity is baked per-mesh for neighbours; centre uses 1.
+        (void)opacity;
         renderer_->drawMesh(mesh);
         order += 1.0f;
     };
-    if (auto th = textureByHash_.find(scriptHashFE(kIconNames[n]));
-        th != textureByHash_.end() && th->second != 0) {
+    auto iconTexture = [&](int opt) -> std::uint64_t {
+        if (opt < 1 || opt > 5) return 0;
+        if (auto th = textureByHash_.find(scriptHashFE(kIconNames[opt]));
+            th != textureByHash_.end())
+            return th->second;
+        return 0;
+    };
+    auto quadMeshAt = [&](float centreX, float size, const core::Vec3& tint,
+                          float opacity) -> std::uint64_t {
+        core::Vec3 corners[4] = {{centreX - size * 0.5f, cy - size * 0.5f, 0},
+                                 {centreX + size * 0.5f, cy - size * 0.5f, 0},
+                                 {centreX + size * 0.5f, cy + size * 0.5f, 0},
+                                 {centreX - size * 0.5f, cy + size * 0.5f, 0}};
+        core::Vec2 uvs[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        auto mesh = makeQuad(corners, uvs, tint, true);
+        mesh.opacity = opacity;
+        return renderer_->uploadMesh(mesh);
+    };
+    // Carousel neighbours: smaller and more faded with distance from centre.
+    for (int k = -3; k <= 3; ++k) {
+        if (k == 0) continue;
+        int opt = n + k;
+        std::uint64_t tex = iconTexture(opt);
+        if (tex == 0) continue;
+        float scale = std::pow(0.72f, static_cast<float>(std::abs(k)));
+        float opacity = k == -1 || k == 1 ? 0.55f : (std::abs(k) == 2 ? 0.35f : 0.2f);
+        std::string key = screenName + "#" + std::to_string(opt) + "#" + std::to_string(k);
+        std::uint64_t& mesh = carouselMeshes_[key];
+        if (mesh == 0) mesh = quadMeshAt(cx + k * 78.0f, baseSize * scale, {1, 1, 1}, opacity);
+        drawWithOrder(mesh, tex, opacity);
+    }
+    // Centre selected icon.
+    if (std::uint64_t tex = iconTexture(n); tex != 0) {
         auto key = std::make_pair(screenName, n);
         std::uint64_t& mesh = centreIconMeshes_[key];
-        if (mesh == 0) {
-            core::Vec3 corners[4] = {{built.centreX0, built.centreY0, 0},
-                                     {built.centreX1, built.centreY0, 0},
-                                     {built.centreX1, built.centreY1, 0},
-                                     {built.centreX0, built.centreY1, 0}};
-            core::Vec2 uvs[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-            mesh = renderer_->uploadMesh(makeQuad(corners, uvs, {1, 1, 1}, true));
-        }
-        drawWithOrder(mesh, th->second);
+        if (mesh == 0) mesh = quadMeshAt(cx, baseSize, {1, 1, 1}, 1.0f);
+        drawWithOrder(mesh, tex, 1.0f);
     }
-    if (built.hasOptionTitle) {
-        if (auto sit = stringsByHash_.find(scriptHashFE(kTitleKeys[n]));
-            sit != stringsByHash_.end() && !sit->second.empty()) {
-            auto key = std::make_pair(screenName, n);
-            std::uint64_t& mesh = optionTitleMeshes_[key];
-            if (mesh == 0)
-                mesh = buildTextMesh(sit->second, built.optionTitlePos.x, built.optionTitlePos.y,
-                                     built.optionTitleScale, {1, 1, 1});
-            drawWithOrder(mesh, fontTexture_);
+    // Option title in the body font, centred under the icon.
+    if (built.hasOptionTitle && bodyFontView_ >= 0) {
+        const FontView& view = fontViews_[static_cast<size_t>(bodyFontView_)];
+        if (view.texture != 0) {
+            if (auto sit = stringsByHash_.find(scriptHashFE(kTitleKeys[n]));
+                sit != stringsByHash_.end() && !sit->second.empty()) {
+                auto key = std::make_pair(screenName, n);
+                std::uint64_t& mesh = optionTitleMeshes_[key];
+                if (mesh == 0)
+                    mesh = buildTextMeshAt(view, sit->second, built.optionTitlePos.x,
+                                           built.optionTitlePos.y, built.optionTitleScale,
+                                           built.optionTitleScale, {1, 1, 1}, true);
+                drawWithOrder(mesh, view.texture, 1.0f);
+            }
+        }
+    }
+    // Side arrows when more mapped options lie beyond the visible neighbours.
+    if (bodyFontView_ >= 0) {
+        const FontView& view = fontViews_[static_cast<size_t>(bodyFontView_)];
+        if (view.texture != 0) {
+            struct Arrow {
+                const char* glyph;
+                float x;
+                bool show;
+            };
+            Arrow arrows[2] = {{"\xBB", cx + 3 * 78.0f + 30.0f, n + 3 < 5},
+                               {"\xAB", cx - 3 * 78.0f - 30.0f, n - 3 > 1}};
+            for (const Arrow& ar : arrows) {
+                if (!ar.show) continue;
+                std::string key = screenName + "#arrow" + ar.glyph;
+                std::uint64_t& mesh = carouselMeshes_[key];
+                if (mesh == 0)
+                    mesh = buildTextMeshAt(view, ar.glyph, ar.x, cy, 2.2f, 2.2f,
+                                           {1.0f, 0.75f, 0.1f}, true);
+                drawWithOrder(mesh, view.texture, 1.0f);
+            }
         }
     }
 }

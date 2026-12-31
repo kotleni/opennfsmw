@@ -84,7 +84,8 @@ class FrontendRunner {
     std::uint64_t buildTextMesh(const std::string& text, float centreX, float centreY, float scale,
                                 const core::Vec3& color);
     std::uint64_t buildTextMeshAt(const FontView& view, const std::string& text, float x, float y,
-                                  float scaleX, float scaleY, const core::Vec3& color);
+                                  float scaleX, float scaleY, const core::Vec3& color,
+                                  bool centre = false);
     std::uint64_t textureForResource(const assets::FrontendScreen& screen,
                                      std::uint32_t hashOh) const;
     std::string textForObject(const assets::FrontendObject& obj) const;
@@ -118,6 +119,7 @@ class FrontendRunner {
     bool forceNameEntry_ = false;
     const BuiltScreen* nameEntryBuilt_ = nullptr;
     std::map<std::pair<std::string, int>, std::uint64_t> centreIconMeshes_;
+    std::map<std::string, std::uint64_t> carouselMeshes_;
     std::map<std::pair<std::string, int>, std::uint64_t> optionTitleMeshes_;
     std::map<std::string, std::array<std::uint64_t, 4>> centreCornerMeshes_;
     std::optional<Profile> profile_;
