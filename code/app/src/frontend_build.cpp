@@ -151,7 +151,7 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                 obj.stateSA.size() > 12 ? static_cast<unsigned char>(obj.stateSA[12]) : 255;
             for (const auto& prim : obj.primitives) {
                 if (prim.shapeHash != scriptHash("INIT")) continue;
-                if (!ignoreSc) {
+                if (!ignoreSc && screen->name.find("Loading") == std::string::npos) {
                     // INIT Sc follow-on to an alpha-0 state starts hidden.
                     for (const auto& rec : prim.records) {
                         if (rec.tag != 0x6353) continue;  // 'Sc'
@@ -227,13 +227,22 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                 corners[k] = tr.pos + quatRotate(tr.quat, scaled);
                 corners[k].z = 0.0f;  // painter order controls depth, not design z
             }
-            core::Vec2 uvs[4] = {{0, 1}, {ru, 1}, {ru, 0}, {0, 0}};
+            // Same corner/UV convention as the (correct) text path.
+            if (o.hashOh == 0xb04669e3u) {  // MainMenu centre selected-option slot
+                built.hasCentreIcon = true;
+                built.centreX0 = tr.pos.x - w * tr.scale[0] * 0.5f;
+                built.centreY0 = tr.pos.y - h * tr.scale[1] * 0.5f;
+                built.centreX1 = tr.pos.x + w * tr.scale[0] * 0.5f;
+                built.centreY1 = tr.pos.y + h * tr.scale[1] * 0.5f;
+            }
+            core::Vec2 uvs[4] = {{0, 0}, {ru, 0}, {ru, rv}, {0, rv}};
             std::uint64_t tex = textureForResource(o.hashOh);
             if (tex == 0) {
                 ++unresolvedTex;
-                // Missing texture: keep solid-fill overlays (If>=1 or translucent),
-                // skip textured images instead of painting solid blocks.
-                bool solidFill = o.ifWord.value_or(0) >= 1 || effAlpha < 0.999f;
+                // Missing texture: keep solid-fill overlays (If>=1 or dark tint
+                // backdrops/boxes), skip textured images instead of solid blocks.
+                bool solidFill = o.ifWord.value_or(0) >= 1 ||
+                                 std::max({tint.x, tint.y, tint.z}) < 0.35f;
                 if (!solidFill) continue;
             }
             placeQuad(corners, uvs, tex, true);
@@ -243,6 +252,11 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
             int viewIdx = (style == 5 || style == 6)
                               ? titleFontView_
                               : (bodyFontView_ >= 0 ? bodyFontView_ : titleFontView_);
+            if (o.text && *o.text == "Option title") {
+                built.hasOptionTitle = true;
+                built.optionTitlePos = tr.pos;
+                built.optionTitleScale = tr.scale[0];
+            }
             if (isNameField) {
                 built.hasNameField = true;
                 built.nameFieldPos = tr.pos;
@@ -402,7 +416,7 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
         x -= w * 0.5f;
         y -= h * 0.5f;
     };
-    auto makeFocusable = [&](int idx, int action, const std::string& target) {
+    auto makeFocusable = [&](int idx, int action, const std::string& target, int optionN = 0) {
         float x, y, w, h;
         objectRect(idx, x, y, w, h);
         Focusable f;
@@ -413,6 +427,7 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
         f.h = h;
         f.action = action;
         f.screen = target;
+        f.optionN = optionN;
         float cx[4] = {x + 6, x + w - 6, x + w - 6, x + 6};
         float cy[4] = {y + 6, y + 6, y + h - 6, y + h - 6};
         for (int c = 0; c < 4; ++c) {
@@ -461,9 +476,9 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                                            "Track_Select.fng"};
     for (auto& opt : options) {
         if (opt.n == 2)
-            makeFocusable(opt.index, 2, "");
+            makeFocusable(opt.index, 2, "", opt.n);
         else
-            makeFocusable(opt.index, 3, kOptionScreens[opt.n - 1]);
+            makeFocusable(opt.index, 3, kOptionScreens[opt.n - 1], opt.n);
     }
     core::logInfo(
         std::format("frontend: screen {} objects={} items={} textItems={} unresolvedTex={} "

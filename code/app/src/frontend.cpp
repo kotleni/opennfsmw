@@ -11,10 +11,8 @@
 #include <functional>
 #include <unordered_map>
 #include <unordered_set>
-
 namespace nfsmw::app {
 namespace {
-
 std::uint32_t scriptHash(const std::string& text) {
     std::uint32_t h = 0xFFFFFFFFu;
     for (char ch : text) {
@@ -54,9 +52,7 @@ std::vector<std::string> splitTokens(const std::vector<std::byte>& data, size_t 
     if (start < data.size()) out.emplace_back(base + start, base + data.size());
     return out;
 }
-
 }  // namespace
-
 bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
     renderer_ = &renderer;
     data_ = assets::loadFrontend(fs);
@@ -79,34 +75,15 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
             for (auto& t : extra) data_->textures.push_back(std::move(t));
         }
     }
-    // Body font + atlas live in GLOBALA.BUN (title font is in FrontB).
-    if (auto ga = fs::openArchive(fs, "GLOBAL/GLOBALA.BUN")) {
-        auto extra = assets::parseTextures(*ga);
-        for (auto& t : extra) data_->textures.push_back(std::move(t));
-        int fontsAdded = 0;
-        for (size_t i = 0; i < ga->entries().size(); ++i) {
-            if ((ga->entries()[i].typeId & 0x7FFFFFFFu) != 0x30201) continue;
-            auto payload = ga->read(i);
-            if (!payload) continue;
-            auto font = assets::parseFont(*payload);
-            if (!font) continue;
-            bool dup = false;
-            for (const auto& f : data_->fonts) dup = dup || f.name == font->name;
-            if (!dup) {
-                data_->fonts.push_back(std::move(*font));
-                ++fontsAdded;
-            }
-        }
-        core::logInfo(std::format("frontend: GLOBALA merged {} textures, {} fonts", extra.size(),
-                                  fontsAdded));
-    }
+    mergeGlobalTextureBundles(fs);
     for (auto& tex : data_->textures) {
         render::TextureData td;
         td.width = tex.width;
         td.height = tex.height;
-        td.format = tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
-                    : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
-                                                                : render::TextureFormat::Dxt5;
+        td.format = tex.format == assets::TextureFormat::Dxt1    ? render::TextureFormat::Dxt1
+                    : tex.format == assets::TextureFormat::Dxt3  ? render::TextureFormat::Dxt3
+                    : tex.format == assets::TextureFormat::Rgba8 ? render::TextureFormat::Rgba8
+                                                                 : render::TextureFormat::Dxt5;
         td.hasAlpha = tex.format != assets::TextureFormat::Dxt1;
         td.pixels = tex.pixels;
         std::string key = normalizeName(tex.name);
@@ -209,9 +186,12 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
                               data_->textures.size(), data_->fonts.size()));
     return true;
 }
-
 std::string FrontendRunner::textForObject(const assets::FrontendObject& obj) const {
-    if (profile_ && obj.hashSH && *obj.hashSH == 0x0013fdfau) return profile_->name;
+    // Profile-name slot (SH 13fdfa): only where the editor placeholder is a
+    // name (empty or 'little timmy'), not prompt texts reusing the slot.
+    if (profile_ && obj.hashSH && *obj.hashSH == 0x0013fdfau &&
+        (!obj.text || obj.text->empty() || *obj.text == "little timmy"))
+        return profile_->name;
     if (obj.hashSH) {
         if (auto it = stringsByHash_.find(*obj.hashSH); it != stringsByHash_.end())
             return it->second;
@@ -219,13 +199,11 @@ std::string FrontendRunner::textForObject(const assets::FrontendObject& obj) con
     if (obj.text) return *obj.text;
     return {};
 }
-
 std::uint64_t FrontendRunner::textureForResource(std::uint32_t hashOh) const {
     // Ot1 Oh is the script hash of the texture record name (== record hash).
     if (auto it = textureByHash_.find(hashOh); it != textureByHash_.end()) return it->second;
     return 0;
 }
-
 void FrontendRunner::drawScreen(const BuiltScreen& built, int focusIndex, int windowW,
                                 int windowH) {
     float aspect =
@@ -250,16 +228,21 @@ void FrontendRunner::drawScreen(const BuiltScreen& built, int focusIndex, int wi
     if (focusIndex >= 0 && focusIndex < static_cast<int>(built.focusables.size()) &&
         cornerTexture_ != 0) {
         const Focusable& f = built.focusables[static_cast<size_t>(focusIndex)];
+        drawCentreIcon(built, &f, proj, order);
         renderer_->setMatrices(core::Mat4::identity(), proj,
                                core::Mat4::translation({0, 0, order * 0.05f}));
         renderer_->bindTexture(cornerTexture_);
-        for (int c = 0; c < 4; ++c) renderer_->drawMesh(f.corners[c]);
+        if (f.optionN > 0 && built.hasCentreIcon) {
+            const auto& cc = centreCorners(built);
+            for (int c = 0; c < 4; ++c) renderer_->drawMesh(cc[static_cast<size_t>(c)]);
+        } else {
+            for (int c = 0; c < 4; ++c) renderer_->drawMesh(f.corners[c]);
+        }
     }
     if (inventoryOpen_) drawInventory(proj, order);
     if (nameEntryOpen_) drawNameEntry(proj, order);
     renderer_->bindTexture(0);
 }
-
 FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFrames,
                                            const std::string& screenshotPath) {
     bool wideAspect = window.width() * 4 >= window.height() * 7;
@@ -280,7 +263,7 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
             nameEntryOpen_ = true;
         }
     }
-    int focusIndex = 0;
+    int focusIndex = initialFocusIndex(*current);
     std::string prevKeys;
     int frame = 0;
     while (!window.shouldClose()) {
@@ -319,7 +302,6 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                        platform::Key::KeyU,   platform::Key::KeyV,   platform::Key::KeyX,
                        platform::Key::KeyY,   platform::Key::KeyZ,   platform::Key::R})
             if (window.isKeyDown(k)) prevKeys += static_cast<char>(k);
-
         bool advancedFromTitle = false;
         bool nameEntryJustOpened = false;
         const std::string topName = stack.back();
@@ -343,7 +325,7 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                 stack.push_back("MainMenu.fng");
                 current = showScreen("MainMenu.fng");
             }
-            focusIndex = 0;
+            focusIndex = initialFocusIndex(*current);
             advancedFromTitle = true;
         }
         bool nameEntryHandled = false;
@@ -410,7 +392,7 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                     forceShowOp_ = 0;
                     stack.push_back("MainMenu.fng");
                     current = showScreen("MainMenu.fng");
-                    focusIndex = 0;
+                    focusIndex = initialFocusIndex(*current);
                 }
             } else if (!nameEntryJustOpened && back) {
                 nameEntryOpen_ = false;
@@ -456,7 +438,7 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                 if (const BuiltScreen* next = showScreen(f.screen)) {
                     stack.push_back(f.screen);
                     current = next;
-                    focusIndex = 0;
+                    focusIndex = initialFocusIndex(*next);
                 }
             }
         }
@@ -495,5 +477,4 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
     }
     return Result::Exit;
 }
-
 }  // namespace nfsmw::app

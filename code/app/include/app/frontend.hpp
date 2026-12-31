@@ -43,6 +43,7 @@ class FrontendRunner {
         int objectIndex = -1;
         float x = 0, y = 0, w = 0, h = 0;  // absolute rect in design units
         int action = 0;                    // 0 none, 1 exit, 2 drive, 3 show screen
+        int optionN = 0;                   // OPTION_n slot number when applicable
         std::string screen;                // target screen for action 3
         std::uint64_t corners[4] = {0, 0, 0, 0};
     };
@@ -55,6 +56,12 @@ class FrontendRunner {
         core::Vec3 nameFieldPos;
         float nameFieldScaleX = 1, nameFieldScaleY = 1;
         int nameFieldFont = -1;
+        // MainMenu centre selected-option slot + title label anchor.
+        bool hasCentreIcon = false;
+        float centreX0 = 0, centreY0 = 0, centreX1 = 0, centreY1 = 0;
+        bool hasOptionTitle = false;
+        core::Vec3 optionTitlePos;
+        float optionTitleScale = 1;
     };
     struct FontView {
         const assets::FrontendFont* font = nullptr;
@@ -69,6 +76,11 @@ class FrontendRunner {
     void openInventory();
     void drawInventory(const core::Mat4& proj, float& order);
     void drawNameEntry(const core::Mat4& proj, float& order);
+    void mergeGlobalTextureBundles(fs::IFileSystem& fs);
+    void drawCentreIcon(const BuiltScreen& built, const Focusable* foc, const core::Mat4& proj,
+                        float& order);
+    const std::array<std::uint64_t, 4>& centreCorners(const BuiltScreen& built);
+    static int initialFocusIndex(const BuiltScreen& built);
     std::uint64_t buildTextMesh(const std::string& text, float centreX, float centreY, float scale,
                                 const core::Vec3& color);
     std::uint64_t buildTextMeshAt(const FontView& view, const std::string& text, float x, float y,
@@ -104,6 +116,9 @@ class FrontendRunner {
     std::string startScreen_;
     bool forceNameEntry_ = false;
     const BuiltScreen* nameEntryBuilt_ = nullptr;
+    std::map<std::pair<std::string, int>, std::uint64_t> centreIconMeshes_;
+    std::map<std::pair<std::string, int>, std::uint64_t> optionTitleMeshes_;
+    std::map<std::string, std::array<std::uint64_t, 4>> centreCornerMeshes_;
     std::optional<Profile> profile_;
     std::filesystem::path profilePath_;
     bool nameEntryOpen_ = false;

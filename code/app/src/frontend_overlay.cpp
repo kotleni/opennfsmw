@@ -3,8 +3,24 @@
 #include <app/frontend.hpp>
 #include <cctype>
 #include <cmath>
+#include <core/log.hpp>
+#include <format>
 
 namespace nfsmw::app {
+
+namespace {
+
+std::uint32_t scriptHashFE(const std::string& text) {
+    std::uint32_t h = 0xFFFFFFFFu;
+    for (char ch : text) {
+        unsigned char c = static_cast<unsigned char>(ch);
+        if (c >= 'a' && c <= 'z') c = static_cast<unsigned char>(c - 'a' + 'A');
+        h = h * 33u + c;
+    }
+    return h;
+}
+
+}  // namespace
 
 namespace {
 
@@ -312,6 +328,117 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showNameEntryScreen() {
     }
     builtByName_.erase("MC_Bootup.fng");
     return showScreen("MC_Bootup.fng");
+}
+
+int FrontendRunner::initialFocusIndex(const BuiltScreen& built) {
+    for (int i = 0; i < static_cast<int>(built.focusables.size()); ++i)
+        if (built.focusables[static_cast<size_t>(i)].optionN == 1) return i;
+    return 0;
+}
+
+const std::array<std::uint64_t, 4>& FrontendRunner::centreCorners(const BuiltScreen& built) {
+    std::string key = built.screen ? built.screen->name : std::string();
+    auto it = centreCornerMeshes_.find(key);
+    if (it != centreCornerMeshes_.end()) return it->second;
+    std::array<std::uint64_t, 4> meshes{};
+    float w = built.centreX1 - built.centreX0, h = built.centreY1 - built.centreY0;
+    float cx[4] = {built.centreX0 + 6, built.centreX1 - 6, built.centreX1 - 6, built.centreX0 + 6};
+    float cy[4] = {built.centreY0 + 6, built.centreY0 + 6, built.centreY1 - 6, built.centreY1 - 6};
+    (void)w;
+    (void)h;
+    for (int c = 0; c < 4; ++c) {
+        float cs = std::cos(static_cast<float>(c) * 1.5707963f);
+        float sn = std::sin(static_cast<float>(c) * 1.5707963f);
+        core::Vec3 corners[4];
+        for (int k = 0; k < 4; ++k) {
+            float lx = (k == 1 || k == 2) ? 6.0f : -6.0f;
+            float ly = (k >= 2) ? 6.0f : -6.0f;
+            corners[k] = {cx[c] + lx * cs - ly * sn, cy[c] + lx * sn + ly * cs, 0};
+        }
+        core::Vec2 uvs[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        meshes[static_cast<size_t>(c)] =
+            renderer_->uploadMesh(makeQuad(corners, uvs, {1, 1, 1}, true));
+    }
+    centreCornerMeshes_[key] = meshes;
+    return centreCornerMeshes_[key];
+}
+
+void FrontendRunner::drawCentreIcon(const BuiltScreen& built, const Focusable* foc,
+                                    const core::Mat4& proj, float& order) {
+    if (!built.hasCentreIcon || !foc || foc->optionN < 1 || foc->optionN > 5) return;
+    static const char* kIconNames[] = {"",
+                                       "MAIN_ICON_CAREER",
+                                       "MAIN_ICON_QUICK_RACE",
+                                       "MAIN_ICON_OPTIONS",
+                                       "MAIN_ICON_CUSTOMIZE_CAR",
+                                       "MAIN_ICON_BOUNTY"};
+    static const char* kTitleKeys[] = {
+        "", "MAIN_CAREER", "MAIN_QUICK_RACE", "MAIN_OPTIONS", "MAIN_CUSTOMIZE", "MAIN_RAP_SHEET"};
+    int n = foc->optionN;
+    std::string screenName = built.screen ? built.screen->name : std::string();
+    auto drawWithOrder = [&](std::uint64_t mesh, std::uint64_t tex) {
+        if (mesh == 0) return;
+        renderer_->setMatrices(core::Mat4::identity(), proj,
+                               core::Mat4::translation({0, 0, order * 0.05f}));
+        renderer_->bindTexture(tex);
+        renderer_->drawMesh(mesh);
+        order += 1.0f;
+    };
+    if (auto th = textureByHash_.find(scriptHashFE(kIconNames[n]));
+        th != textureByHash_.end() && th->second != 0) {
+        auto key = std::make_pair(screenName, n);
+        std::uint64_t& mesh = centreIconMeshes_[key];
+        if (mesh == 0) {
+            core::Vec3 corners[4] = {{built.centreX0, built.centreY0, 0},
+                                     {built.centreX1, built.centreY0, 0},
+                                     {built.centreX1, built.centreY1, 0},
+                                     {built.centreX0, built.centreY1, 0}};
+            core::Vec2 uvs[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+            mesh = renderer_->uploadMesh(makeQuad(corners, uvs, {1, 1, 1}, true));
+        }
+        drawWithOrder(mesh, th->second);
+    }
+    if (built.hasOptionTitle) {
+        if (auto sit = stringsByHash_.find(scriptHashFE(kTitleKeys[n]));
+            sit != stringsByHash_.end() && !sit->second.empty()) {
+            auto key = std::make_pair(screenName, n);
+            std::uint64_t& mesh = optionTitleMeshes_[key];
+            if (mesh == 0)
+                mesh = buildTextMesh(sit->second, built.optionTitlePos.x, built.optionTitlePos.y,
+                                     built.optionTitleScale, {1, 1, 1});
+            drawWithOrder(mesh, fontTexture_);
+        }
+    }
+}
+
+void FrontendRunner::mergeGlobalTextureBundles(fs::IFileSystem& fs) {
+    // Frontend backdrop/dynamic textures (CAREER_XNEG etc.) live in DYNTEX.BIN.
+    if (auto dt = fs::openArchive(fs, "GLOBAL/DYNTEX.BIN")) {
+        auto extra = assets::parseTextures(*dt);
+        core::logInfo(std::format("frontend: DYNTEX merged {} textures", extra.size()));
+        for (auto& t : extra) data_->textures.push_back(std::move(t));
+    }
+    // Body font + atlas live in GLOBALA.BUN (title font is in FrontB).
+    if (auto ga = fs::openArchive(fs, "GLOBAL/GLOBALA.BUN")) {
+        auto extra = assets::parseTextures(*ga);
+        for (auto& t : extra) data_->textures.push_back(std::move(t));
+        int fontsAdded = 0;
+        for (size_t i = 0; i < ga->entries().size(); ++i) {
+            if ((ga->entries()[i].typeId & 0x7FFFFFFFu) != 0x30201) continue;
+            auto payload = ga->read(i);
+            if (!payload) continue;
+            auto font = assets::parseFont(*payload);
+            if (!font) continue;
+            bool dup = false;
+            for (const auto& f : data_->fonts) dup = dup || f.name == font->name;
+            if (!dup) {
+                data_->fonts.push_back(std::move(*font));
+                ++fontsAdded;
+            }
+        }
+        core::logInfo(std::format("frontend: GLOBALA merged {} textures, {} fonts", extra.size(),
+                                  fontsAdded));
+    }
 }
 
 }  // namespace nfsmw::app

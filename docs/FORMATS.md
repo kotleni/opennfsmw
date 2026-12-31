@@ -413,6 +413,17 @@ use the title font, others the body font. Initial visibility comes
 from the `INIT` scrp colour track (`To`/`Kd` records; `Kd` packs
 little-endian as `0x644b`) multiplied up the `PA` chain, with an
 `INIT` `Sc` follow-on to an alpha-0 state also starting hidden.
+Some texture streams are uncompressed D3DFMT_A8R8G8B8/X8R8G8B8
+(format word 21/20 at trailer+144, BGRA byte order) instead of DXT;
+the same enum appears in raw-bundle FourCC fields (e.g.
+`GLOBALA.BUN`'s bundle holds `MW_LOGO`, `FONT_MW_BODY` atlas,
+`BASEPOLY`). `GLOBAL/DYNTEX.BIN` carries the FE backdrop textures
+(`CAREER_XNEG` etc.) as JDLZ streams. MainMenu's centre slot
+(`Oh 0xb04669e3`, 64x64 at (136,157)) is a runtime-swapped selected
+option icon: the focused `OPTION_n` shows its `MAIN_ICON_*` texture
+there with the matching `MAIN_*` string as the option title
+(`OPTION_1..5` mapped; the `OPTION_*` pool itself is parked at
+y=323 in INIT and only displayed via the centre slot).
 
 ## 4. Known unknowns / next format targets
 
