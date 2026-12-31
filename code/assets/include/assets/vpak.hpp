@@ -44,8 +44,17 @@ struct CarTuning {
     float dragCoefficient = 0.35f;
     float aeroCoefficient = 0.25f;
     float aeroCg = 50.0f;
-    std::array<float, 2> travel{6.5f, 6.5f};      // inches
-    std::array<float, 2> rideHeight{8.5f, 8.5f};  // inches
+    std::array<float, 2> travel{6.5f, 6.5f};         // inches
+    std::array<float, 2> rideHeight{8.5f, 8.5f};     // inches
+    std::array<float, 2> springStiffness{430, 420};  // lb/in
+    std::array<float, 2> springProgression{9, 9};    // per metre
+    std::array<float, 2> shockStiffness{65, 60};     // lb*s/in, compression
+    std::array<float, 2> shockExtStiffness{80, 80};  // lb*s/in, extension
+    std::array<float, 2> shockValving{24, 24};       // in/s
+    std::array<float, 2> shockDigression{0.3f, 0.3f};
+    float shockBlowout = 8.0f;                        // multiple of vehicle weight
+    std::array<float, 2> swaybarStiffness{300, 320};  // lb/in
+    float rollCenter = 9.0f;                          // inches
     // tires + brakes
     std::array<float, 2> rimSize{18, 18};         // inches
     std::array<float, 2> sectionWidth{315, 315};  // mm

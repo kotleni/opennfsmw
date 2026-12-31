@@ -9,6 +9,7 @@ namespace {
 
 constexpr float kInch = 0.0254f;
 constexpr float kRadPerRpm = 0.10471976f;
+constexpr float kLbInToNm = 175.1268f;  // lbf per inch, in N/m (and N*s/m)
 
 float tableLookup(const float* values, int count, float x, float lo, float hi) {
     if (count <= 0) return 0.0f;
@@ -47,6 +48,24 @@ void ArcadeVehicle::computeDerived() {
     float dFront = frontF - cgF_, dRear = cgF_ - rearF;
     yawInertia_ = std::max(
         params_.massKg * 1.1f * (bias * dFront * dFront + (1.0f - bias) * dRear * dRear), 1.0f);
+    // Suspension rates and the static compression per wheel solving
+    // (1 + c*prog)*k*c = static axle load per wheel (stable quadratic).
+    float gAbs = std::abs(params_.gravity);
+    if (gAbs < 0.1f) gAbs = 9.81f;
+    for (int a = 0; a < 2; ++a) {
+        float k = std::max(params_.springStiffness[a] * kLbInToNm, 1.0f);
+        springK_[a] = k;
+        springProg_[a] = std::max(params_.springProgression[a], 0.0f);
+        float staticWheel = params_.massKg * gAbs * (a == 0 ? bias : 1.0f - bias) * 0.5f;
+        float disc = std::sqrt(k * k + 4.0f * springProg_[a] * k * staticWheel);
+        suspC0_[a] = 2.0f * staticWheel / (k + disc);
+        damperBump_[a] = std::max(params_.shockStiffness[a] * kLbInToNm, 0.0f);
+        damperExt_[a] = std::max(params_.shockExtStiffness[a] * kLbInToNm, 0.0f);
+        shockValve_[a] = std::max(params_.shockValving[a] * kInch, 0.0f);
+        shockDigrExp_[a] = 1.0f - std::clamp(params_.shockDigression[a], 0.0f, 0.95f);
+        swayK_[a] = std::max(params_.swaybarStiffness[a] * kLbInToNm, 0.0f);
+    }
+    blowoutForce_ = std::max(params_.shockBlowout, 0.0f) * 9.81f * params_.massKg;
     // Wheel arms (FL, FR, RL, RR), right-positive lateral offsets.
     bool haveOffsets = false;
     for (const auto& o : params_.tireOffsets)
@@ -125,6 +144,10 @@ void ArcadeVehicle::reset(const core::Vec3& position, float yaw) {
     transAccelSmooth_ = 0.0f;
     steerSmooth_ = 0.0f;
     driftValue_ = 0.0f;
+    comp_ = {};
+    compPrev_ = {};
+    compPrevValid_ = {};
+    wheelLoad_ = {};
     wheelAv_ = {};
     traction_ = {1, 1, 1, 1};
     slip_ = {};

@@ -51,11 +51,20 @@ struct VehicleParams {
     float dragCoefficient = 0.34f;
     float aeroCoefficient = 0.25f;
     float aeroCg = 47.0f;
-    std::array<float, 2> travel{6.5f, 6.5f};      // inches
-    std::array<float, 2> rideHeight{8.5f, 8.5f};  // inches
-    std::array<float, 2> rimSize{18, 18};         // inches
-    std::array<float, 2> sectionWidth{315, 315};  // mm
-    std::array<float, 2> aspectRatio{30, 30};     // percent
+    std::array<float, 2> travel{6.5f, 6.5f};         // inches
+    std::array<float, 2> rideHeight{8.5f, 8.5f};     // inches
+    std::array<float, 2> springStiffness{430, 420};  // lb/in
+    std::array<float, 2> springProgression{9, 9};    // per metre
+    std::array<float, 2> shockStiffness{65, 60};     // lb*s/in, compression
+    std::array<float, 2> shockExtStiffness{80, 80};  // lb*s/in, extension
+    std::array<float, 2> shockValving{24, 24};       // in/s
+    std::array<float, 2> shockDigression{0.3f, 0.3f};
+    float shockBlowout = 8.0f;                        // multiple of vehicle weight
+    std::array<float, 2> swaybarStiffness{300, 320};  // lb/in
+    float rollCenter = 9.0f;                          // inches
+    std::array<float, 2> rimSize{18, 18};             // inches
+    std::array<float, 2> sectionWidth{315, 315};      // mm
+    std::array<float, 2> aspectRatio{30, 30};         // percent
     std::array<float, 2> gripScale{1, 1};
     std::array<float, 2> staticGrip{2.0f, 2.0f};
     std::array<float, 2> dynamicGrip{1.8f, 1.8f};
@@ -81,6 +90,11 @@ struct VehicleState {
     int gear = 2;
     float rpm = 900.0f;
     float steerAngleRad = 0.0f;  // average front wheel angle, + left
+    float steerLeftRad = 0.0f;
+    float steerRightRad = 0.0f;
+    float pitchRad = 0.0f;              // body pitch, + nose up
+    float rollRad = 0.0f;               // body roll, + roll right (right side compressed)
+    std::array<float, 4> wheelSpeed{};  // rad/s, FL FR RL RR
     int wheelsOnGround = 0;
     bool fellOut = false;
 };
@@ -89,10 +103,10 @@ struct VehicleState {
 // torque curve with clutch and automatic gearbox, per-wheel tire
 // forces with a friction ellipse, speed-sensitive steering with
 // Ackermann geometry and smoothed input, aerodynamic drag/downforce,
-// longitudinal and lateral load transfer, a yaw-rate stability assist
-// scaled by the tuning yaw-control table, and ground contact probed
-// at the four wheels. Suspension spring/damper load dynamics and
-// body pitch/roll are not modelled yet.
+// per-wheel spring/damper/anti-roll-bar loads with longitudinal and
+// lateral transfer, derived body pitch/roll, a yaw-rate stability
+// assist scaled by the tuning yaw-control table, and ground contact
+// probed at the four wheels.
 class ArcadeVehicle {
    public:
     using GroundFn = std::function<std::optional<WheelGround>(float x, float y, float ceilingZ)>;
@@ -134,6 +148,9 @@ class ArcadeVehicle {
         float yawTorque = 0;
     };
     TireResult computeTireForces(float dt, const TireContext& ctx);
+    void computeSuspensionLoads(float dt, std::array<Probe, 4>& probes, float downforce,
+                                float transferLongAxle,
+                                const std::array<float, 2>& latTransferAxle);
     float peakLatPerLoad(float avgWheelLoad, float gripBoost) const;
     void computeDerived();
     float torqueFtLb(float rpm) const;
@@ -162,6 +179,20 @@ class ArcadeVehicle {
     float transAccelSmooth_ = 0.0f;
     float steerSmooth_ = 0.0f;
     float driftValue_ = 0.0f;
+    // Suspension derived values (per axle) and per-wheel state (FL FR RL RR).
+    std::array<float, 2> springK_{};
+    std::array<float, 2> springProg_{};
+    std::array<float, 2> suspC0_{};  // static compression per wheel, metres
+    std::array<float, 2> damperBump_{};
+    std::array<float, 2> damperExt_{};
+    std::array<float, 2> shockValve_{};  // m/s
+    std::array<float, 2> shockDigrExp_{};
+    std::array<float, 2> swayK_{};
+    float blowoutForce_ = 0.0f;
+    std::array<float, 4> comp_{};
+    std::array<float, 4> compPrev_{};
+    std::array<bool, 4> compPrevValid_{};
+    std::array<float, 4> wheelLoad_{};
     std::array<float, 4> wheelAv_{};
     std::array<float, 4> traction_{1, 1, 1, 1};
     std::array<float, 4> slip_{};

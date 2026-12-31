@@ -73,8 +73,6 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
             continue;
         probes[i] = {true, g->height, g->normal, g->lateralGrip, g->driveGrip, g->rollingResistance,
                      0};
-        float staticLoad = params_.massKg * gAbs * (axle == 0 ? biasFrac : 1.0f - biasFrac) * 0.5f;
-        probes[i].load = staticLoad;
         ++groundedCount;
     }
     state_.wheelsOnGround = groundedCount;
@@ -152,6 +150,8 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     float steerL = steerRadTarget >= 0 ? inside : -outside;
     float steerR = steerRadTarget >= 0 ? outside : -inside;
     state_.steerAngleRad = (steerL + steerR) * 0.5f;
+    state_.steerLeftRad = steerL;
+    state_.steerRightRad = steerR;
 
     // Automatic reverse engagement at standstill.
     if (shiftTimer_ <= 0.0f) {
@@ -183,22 +183,13 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         params_.massKg * accelLongPrev_ * cgHeight / std::max(params_.wheelBase, 0.1f);
     // Lateral transfer from last step's lateral acceleration: turning
     // left loads the right-hand wheels (armR positive side).
-    float latTransferAxle[2] = {0.0f, 0.0f};
+    std::array<float, 2> latTransferAxle{0.0f, 0.0f};
     for (int a = 0; a < 2; ++a) {
         float axleMass = params_.massKg * (a == 0 ? biasFrac : 1.0f - biasFrac);
         latTransferAxle[a] =
             axleMass * accelLatPrev_ * cgHeight / std::max(params_.trackWidth[a], 0.1f);
     }
-    for (int i = 0; i < 4; ++i) {
-        if (!probes[i].loaded) continue;
-        int axle = i < 2 ? 0 : 1;
-        float share = axle == 0 ? params_.aeroCg * 0.01f : 1.0f - params_.aeroCg * 0.01f;
-        probes[i].load += downforce * share * 0.5f;
-        probes[i].load += (axle == 0 ? -transferN : transferN) * 0.5f;
-        probes[i].load +=
-            (armR_[i] >= 0.0f ? latTransferAxle[axle] : -latTransferAxle[axle]) * 0.5f;
-        probes[i].load = std::max(probes[i].load, 0.0f);
-    }
+    computeSuspensionLoads(dt, probes, downforce, transferN, latTransferAxle);
 
     // Engine and drivetrain tick (reads previous-step wheel speeds).
     int gear = state_.gear;
@@ -394,6 +385,7 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     ctx.handbrake = input.handbrake;
     ctx.steerIn = steerIn;
     TireResult tireResult = computeTireForces(dt, ctx);
+    state_.wheelSpeed = wheelAv_;
     core::Vec2 totalForce = tireResult.force;
     float yawTorque = tireResult.yawTorque;
 

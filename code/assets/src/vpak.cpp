@@ -18,7 +18,6 @@ std::uint16_t rd16(const std::byte* p) {
     return static_cast<std::uint16_t>(static_cast<std::uint16_t>(p[0]) |
                                       (static_cast<std::uint16_t>(p[1]) << 8));
 }
-
 float rdf(const std::byte* p) {
     std::uint32_t bits = rd32(p);
     float f;
@@ -34,12 +33,10 @@ struct FieldDef {
     std::uint16_t maxCount = 0;
     std::uint8_t flags = 0;
 };
-
 struct ClassDef {
     std::uint32_t layoutSize = 0;
     std::map<std::uint32_t, FieldDef> fields;
 };
-
 struct Collection {
     std::uint32_t classKey = 0;
     std::uint32_t key = 0;
@@ -54,7 +51,6 @@ struct Collection {
     };
     std::vector<Entry> entries;
 };
-
 struct Vault {
     std::span<const std::byte> bin;
     std::span<const std::byte> vlt;
@@ -67,7 +63,6 @@ struct Vault {
         return raw;
     }
 };
-
 struct ExportRec {
     std::uint32_t id = 0;
     std::uint32_t type = 0;
@@ -76,7 +71,6 @@ struct ExportRec {
 };
 
 bool chunkIs(const std::byte* p, const char* fourcc) { return std::memcmp(p, fourcc, 4) == 0; }
-
 bool parseVaultChunks(Vault& vault, std::vector<ExportRec>& exports) {
     const std::byte* base = vault.vlt.data();
     size_t size = vault.vlt.size();
@@ -130,23 +124,19 @@ bool parseVaultChunks(Vault& vault, std::vector<ExportRec>& exports) {
     }
     return true;
 }
-
 struct VpakDb {
     Vault vault;
     std::unordered_map<std::uint32_t, std::string> typeNames;
     std::unordered_map<std::uint32_t, ClassDef> classes;
     std::unordered_map<std::uint64_t, Collection> collections;
 };
-
 std::uint64_t collId(std::uint32_t classKey, std::uint32_t key) {
     return (static_cast<std::uint64_t>(classKey) << 32) | key;
 }
-
 const Collection* findCollection(const VpakDb& db, std::uint32_t classKey, std::uint32_t key) {
     auto it = db.collections.find(collId(classKey, key));
     return it == db.collections.end() ? nullptr : &it->second;
 }
-
 std::string readBinString(const Vault& vault, std::uint32_t binOffset) {
     if (binOffset >= vault.bin.size()) return {};
     const char* start = reinterpret_cast<const char*>(vault.bin.data() + binOffset);
@@ -466,6 +456,15 @@ std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
             P(*t, "WALL_FRICTION", out.wallFriction);
             P(*t, "GROUND_FRICTION", out.groundFriction);
             if (auto v = A(*t, "OBJ_ELASTICITY"); v.size() >= 3) out.objElasticityZ = v[2];
+            P(*t, "SPRING_STIFFNESS", out.springStiffness);
+            P(*t, "SPRING_PROGRESSION", out.springProgression);
+            P(*t, "SHOCK_STIFFNESS", out.shockStiffness);
+            P(*t, "SHOCK_EXT_STIFFNESS", out.shockExtStiffness);
+            P(*t, "SHOCK_VALVING", out.shockValving);
+            P(*t, "SHOCK_DIGRESSION", out.shockDigression);
+            P(*t, "SWAYBAR_STIFFNESS", out.swaybarStiffness);
+            if (auto v = F(*t, "SHOCK_BLOWOUT")) out.shockBlowout = *v;
+            if (auto v = F(*t, "ROLL_CENTER")) out.rollCenter = *v;
         }
     }
     if (const Collection* ecar = findCollection(*db, vltHash("ecar"), carKey)) {
