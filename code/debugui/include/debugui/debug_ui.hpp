@@ -11,7 +11,7 @@
 namespace nfsmw::debugui {
 
 struct DebugSettings {
-    core::Color clearColor{0.06f, 0.06f, 0.10f, 1.0f};
+    core::Color clearColor{0.42f, 0.60f, 0.82f, 1.0f};
     bool showDemo = false;
     bool wireframe = false;
     core::Color tint{0.72f, 0.74f, 0.78f, 1.0f};  // paint tint multiplied into sampled textures

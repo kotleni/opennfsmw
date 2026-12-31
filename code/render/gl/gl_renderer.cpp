@@ -44,11 +44,21 @@ void main() {
     vec3 tex = uUseTexture > 0 ? texture(uTex, vUv).rgb : vec3(1.0);
     vec3 n = normalize(vNormal);
     vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
-    float diff = max(dot(n, lightDir), 0.12);
+    float diff = max(dot(n, lightDir), 0.0);
+    // Authored vertex colours sit well below 1.0 (grey ~0.25 on world
+    // geometry, ~0.7 on car parts): lifting keeps their variation (and
+    // true blacks) without crushing diffuse albedo fourfold. Textured
+    // surfaces get the stronger lift; clay keeps vertex colour as albedo.
+    vec3 vcol = uUseTexture > 0 ? mix(vec3(0.35), vec3(1.0), pow(vColor, vec3(0.30)))
+                                : sqrt(vColor);
+    // Hemisphere ambient (sky above, ground bounce below) + directional sun.
+    float hemi = n.z * 0.5 + 0.5;
+    vec3 ambient = mix(vec3(0.34, 0.32, 0.28), vec3(0.55, 0.62, 0.72), hemi);
+    vec3 sun = vec3(1.0) * diff;
     // Textures carry baked shading (paint interiors etc.): light them flatter.
-    float light = uUseTexture > 0 ? (0.82 + 0.33 * diff) : (0.38 + 0.72 * diff);
+    vec3 light = uUseTexture > 0 ? (vec3(1.0) + vec3(0.35) * diff) : (ambient + sun);
     vec3 tinted = uUseTexture > 0 ? tex * uTint : tex;
-    outColor = vec4(tinted * vColor * light, 1.0);
+    outColor = vec4(tinted * vcol * light, 1.0);
 }
 )";
 
