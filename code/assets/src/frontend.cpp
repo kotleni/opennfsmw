@@ -467,6 +467,33 @@ std::optional<FrontendData> loadFrontend(const fs::IFileSystem& fileSystem) {
         if (!out.screens.emplace(key, std::move(*screen)).second)
             core::logWarn(std::format("frontend: duplicate screen name {}", key));
     }
+    // Global screens (loading/pause) live in the thin/wide bundles as raw or
+    // JDLZ 0x30203/0x30210 leaves; FrontB names win on duplicates.
+    for (const char* bundlePath :
+         {"GLOBAL/THINSCREEN_GLOBAL.BUN", "GLOBAL/WIDESCREEN_GLOBAL.BUN"}) {
+        auto bundle = fs::openArchive(fileSystem, bundlePath);
+        if (!bundle) continue;
+        for (size_t i = 0; i < bundle->entries().size(); ++i) {
+            std::uint32_t type = bundle->entries()[i].typeId & 0x7FFFFFFFu;
+            if (type != 0x30203 && type != 0x30210) continue;
+            auto payload = bundle->read(i);
+            if (!payload) continue;
+            std::optional<FrontendScreen> screen;
+            if (type == 0x30203) {
+                screen = parseScreen(*payload);
+            } else if (payload->size() >= 8 && std::memcmp(payload->data() + 4, "JDLZ", 4) == 0) {
+                if (auto plain = fs::decompressJdlz(
+                        std::span<const std::byte>(payload->data() + 4, payload->size() - 4)))
+                    screen = parseScreen(*plain);
+            }
+            if (screen && !screen->name.empty()) {
+                std::string key = screen->name;
+                out.screens.emplace(key, std::move(*screen));
+            } else {
+                ++out.skippedScreenChunks;
+            }
+        }
+    }
     if (out.screens.empty() && out.fonts.empty() && out.textures.empty()) return std::nullopt;
     return out;
 }
