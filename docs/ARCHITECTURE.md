@@ -37,10 +37,10 @@ drop-in addition rather than a rewrite.
 | `code/app` | entry point, config (game dir autodetect: `./game`, `-game-dir`), fixed-timestep loop, backend factories | — |
 | `code/core` | logging, own math (Vec3/Mat4/Quat), time, event queue | none (header-light, portable) |
 | `code/platform` | window creation, input events, GL context | `platform_sdl3` (SDL3) |
-| `code/render` | scene submission, meshes/textures, draw | `render_gl` (OpenGL), `render_null` (headless), Vulkan later behind same `IRenderer` |
+| `code/render` | scene submission, meshes/textures, draw | `render_gl` (OpenGL via SDL proc-address loader, lambert shader), `render_null` (headless), Vulkan later behind same `IRenderer` |
 | `code/audio` | music/SFX playback, streaming | `audio_miniaudio` |
 | `code/fs` | virtual FS: mount loose dirs and archive files, list/read entries | loose; archives (chunk-stream `.bun/.bin`, `.big` SCHl segments, JDLZ/VPAK raw) behind `openArchive` + `ArchiveFileSystem` |
-| `code/assets` | format parsers producing engine-side data (meshes, textures, car defs, audio banks) | pure parsers, no GL/SDL headers |
+| `code/assets` | format parsers producing engine-side data (car geometry submeshes; texture inventory — pixels pending JDLZ) | pure parsers, no GL/SDL headers |
 | `code/game` | world, arcade vehicle physics (original model, tuned by observation), camera, frontend state machine | — |
 | `code/debugui` | ImGui panels: asset/archive browser, scene stats, cvars | ImGui + SDL3/OpenGL backends |
 | `code/net` | multiplayer interface placeholder | none yet |
@@ -62,6 +62,6 @@ drop-in addition rather than a rewrite.
   `docs/FORMATS.md` from observation (hexdump + Ghidra on
   `speed.exe`); no EA code or assets enter the repo.
 
-Status: done — extraction, docs base, C++ scaffold, and
-fs archive readers + browser (modules as tabled above; `code/assets`
-parsers for leaf payloads arrive in milestone). See `docs/ROADMAP.md`.
+Status: done — extraction, scaffold, archive readers +
+browser, car geometry parser + viewer (textures pending the JDLZ
+codec; pivot transforms pending). See `docs/ROADMAP.md`.

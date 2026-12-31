@@ -11,7 +11,7 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
 | 1 | Unpack installer ISO into `game/`, inventory, docs base | ✅ done |
 | 2 | C++20/CMake scaffold: `code/` layout, SDL3 platform driver, ImGui debug shell, miniaudio driver stub, null renderer | ✅ done |
 | 3 | `IFileSystem` + BIG/bun/bin container readers; ImGui archive browser; `bigtool` list/extract for inspection | ✅ done |
-| 4 | Texture + mesh parsers; static car/track viewer behind `IRenderer` (OpenGL driver; Vulkan later) | |
+| 4 | Texture + mesh parsers; static car viewer behind `IRenderer` (OpenGL driver; Vulkan later) | ✅ done (textures pending JDLZ) |
 | 5 | Gameplay: car data parsing, original arcade physics, chase camera, engine/music audio, frontend state machine | |
 | 6+ | Polish, subtitles/movies (.vp6) as needed, network interface implementation if scoped | |
 
@@ -64,10 +64,27 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
 - Bug found & fixed: loose-FS root containment broke on trailing
   separators (`absolute(".")`); now component-wise.
 
+## milestone results
+
+- Car geometry fully parsed: 36-byte vertices (pos/normal/color/uv)
+  at the end of `0x134b01`, u16 indices in `0x134b03`; self-validating
+  parser (0x11 prefixes + unit normals) — 911GT2: 95 parts, 30,459
+  verts, 24,623 tris, zero skipped. See FORMATS 3.6.
+- `IRenderer` gained meshes/textures/matrices/wireframe/capture;
+  OpenGL driver (SDL proc-address loader, lambert shader) renders
+  the merged car; `--viewer --car NAME` orbit camera (drag/wheel/R);
+  `--screenshot` writes PNG (verified visually offscreen).
+- Textures: TEXTURES.BIN inventory works (names + 10 JDLZ streams),
+  but pixel decode is blocked on the JDLZ codec — candidate search
+  failed; `speed.exe` is packed so no static loader RE. Dedicated
+  codec derivation is queued before milestone audio/gameplay needs it.
+- Local-space parts (tires/brakes) render at the origin pending
+  pivot-hierarchy decoding (FORMATS 3.6).
+
 ## Risks / open questions
 
-- Leaf payloads inside chunks may themselves be compressed (unknown
-  until milestone looks at geometry/texture leaves).
+- JDLZ derivation may take a focused effort (bit-packed tokens);
+  known-plaintext pairs (`.lzc`↔`.bin`) are the tool.
 - Textures inside `TEXTURES.BIN` may need a custom decoder; budget a
   discovery spike in milestone
 - Patch 1.3 (`nfsmwpatch1.3.zip` next to the ISO) not applied — base

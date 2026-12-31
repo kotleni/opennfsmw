@@ -78,7 +78,19 @@ The debug shell's **Archive browser** panel opens game-relative
 archives, lists chunk entries, and extracts the selected entry to
 `build/extracted/<archive>/<entry>`. `--smoke-test` also opens five
 preset archives (.bun/.bin/.big/VPAK/.lzc) and verifies first-entry
-reads; exit code 4 = archive check failed.
+reads; exit code 4 = archive check failed, 5 = car parse failed.
+
+Car viewer:
+
+```bash
+./build/release/opennfsmw --viewer --car 911GT2            # drag orbit, wheel zoom, R reset
+SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --viewer --frames 30 --screenshot build/car.png
+```
+
+Textures are not sampled yet (JDLZ codec pending — see
+`docs/FORMATS.md` 3.7); the viewer shades geometry with vertex
+colors. Tire/brake parts render at the origin (pivot transforms
+pending, FORMATS 3.6).
 
 ## Vendored dependencies
 
@@ -90,6 +102,7 @@ modified in place (see `AGENTS.md`). Entries appear here as they land:
 |---|---|---|---|---|
 | Dear ImGui | 1.92.9b (`f1cc2ae`) | github.com/ocornut/imgui tag `v1.92.9b` | MIT (`thirdparty/imgui/LICENSE.txt`) | `code/debugui` (+ SDL3/OpenGL3 backends; examples/docs/misc excluded) |
 | stb_truetype | `21866938` (nothings/stb HEAD at pin time) | github.com/nothings/stb | public domain / MIT (`thirdparty/stb/LICENSE`) | reserved: render text module |
+| stb_image_write | `21866938` (same pin) | github.com/nothings/stb | public domain / MIT | `--screenshot` PNG writer (app) |
 | miniaudio | 0.11.26 | github.com/mackron/miniaudio tag `0.11.26` | public domain / MIT-0 (in-file) | `code/audio` driver |
 
 Update procedure: replace the vendored tree with the new pinned

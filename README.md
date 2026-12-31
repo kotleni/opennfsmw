@@ -5,7 +5,7 @@ Planned stack: SDL3 (windowing/input), OpenGL now / Vulkan later
 Everything sits behind driver interfaces (`code/render`, `code/audio`,
 `code/fs`, `code/platform`, …) so backends can be swapped.
 
-## Status: milestone — archive readers + browser
+## Status: milestone — car geometry viewer
 
 The installer ISO parses as ISO9660/Joliet with two numbered ZIP64
 payload archives (`0compressed.zip`, `1compressed.zip`). Both are
@@ -34,8 +34,10 @@ cmake --preset release && cmake --build --preset release
 ```
 
 milestone decoded the `.bun`/`.bin` recursive chunk-stream format
-(669 files validated) and `.big` SCHl sample segments; the debug
-shell's archive browser and `bigtool` can list/extract entries. See
+(669 files validated) and `.big` SCHl sample segments; milestone adds
+the car geometry parser (36-byte vertices, 911GT2: 95 parts /
+24,623 tris) and an orbit viewer (`--viewer --car 911GT2`), verified
+with offscreen screenshots. Textures await the JDLZ codec. See
 `docs/FORMATS.md`.
 
 ## Docs

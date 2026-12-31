@@ -138,13 +138,60 @@ data in milestone; revisit with targeted hexdump work then.
 - `.abk` (`ABKC`), `.gin` (`Gnsu`) — audio banks/grains, layout TBD.
 - `.dyn`, `.mxb`, `.evt`, `.mpf`, `.hoo`, `.fx`, `.loc`, `.csi`, locales — TBD.
 
+### 3.6 Car geometry (`CARS/*/GEOMETRY.BIN`) — confirmed
+
+Chunk tree: one `0x134000` container holding ~95 part groups
+(`0x134010`), each with:
+
+| Type | Meaning (observed) |
+|---|---|
+| `0x134011` | part header: counts/hashes, local bounds (vec4 min at +32, vec4 max at +48), transform block at +64 (identity-ish for body parts), part name string at the end (e.g. `C911GT2_BASE_A`) |
+| `0x134012`/`0x134013` | u64 hash pairs (material/parent references) |
+| `0x13401a` (some parts) | pivot/node records (80-byte: hash + 4×4 matrix; translations like wheel pivots) — hierarchy not yet decoded |
+| `0x134100` (container) | one submesh: `0x134900` header, `0x134b02`, `0x134b03`, `0x134b01`, `0x134c02` material-name leaves (e.g. `WINDOW_FRONT`) |
+
+Submesh vertex/index data:
+
+- `0x134b03` = u16 indices, optionally preceded by an 8-byte `0x11`
+  prefix. `0x134900` stride field (word 2) is consistently `0x12`
+  (= 18 u16 = 36 bytes).
+- `0x134b01` = vertices at the **end** of the payload (36-byte stride)
+  behind a variable-length `0x11`-filled prefix:
+  `pos f32×3 | normal f32×3 | color u32 | uv f32×2`.
+  Vertex count = maxIndex+1. Parser validates candidates
+  (index prefix + `0x11` vertex prefix + unit normals) — parses
+  95/95 parts of 911GT2 (30,459 verts / 24,623 tris), bounds
+  x −2.37…2.16 (length), y ±0.97 (width), z −0.32…1.15 (height);
+  car forward is +X.
+- **Transforms:** most parts (body, glass, decals) are already in car
+  space. Tires/brakes (and per-wheel details) are in local space
+  around the origin — placement comes from the pivot hierarchy
+  (`0x13401a` records + hash links in `0x134012/013`), not yet
+  decoded; the viewer shows them at the origin. milestone
+- Same `0x134100` submesh structure appears in track bundles
+  (`TRACKS/STREAML2RA.BUN` has ~20k such submeshes) — the parser is
+  generic over the chunk tree; track streaming/culling is later.
+
+### 3.7 Car textures (`CARS/*/TEXTURES.BIN`) — inventory only
+
+Top container `0x33300000` → `0x33310000` (name leaves: internal name
+`CARTEXTURES`, source path `Global\Pipeline\CarTemplateTextures_<car>.tpk`)
+and `0x33320000` → `0x33320002` pixel blob holding **10 JDLZ streams**
+(decompressed sizes observed: 0x1009c, 0x809c, 0x2009c, 0x409c… =
+texture bytes + ~156-byte inner header). Pixel decode is blocked on
+the JDLZ codec (3.3): candidate-family search (LZSS/token variants)
+against the `gameplay.lzc`↔`gameplay.bin` known pair found no match —
+the format is likely bit-packed; needs a dedicated derivation pass.
+`speed.exe` itself is **packed** (entry point in a protector stub
+section), so static Ghidra loader RE is unavailable without unpacking.
+
 ## 4. Known unknowns / next format targets
 
-1. Leaf-payload sub-formats inside chunks: geometry vertex/index
-   layout (`CARS/*/GEOMETRY.BIN` leaves), texture encoding (`TEXTURES.BIN`
-   leaves, likely DXT variants — milestone, blocks the viewer).
-2. `.big` index region after the sample segments; `SCDl` sample codec.
-3. JDLZ block decompression; VPAK TOC.
-4. `.mus` song/chunk index + codec; `.abk`/`.gin` sample formats.
-5. `*.loc`, subtitle files, attributes tables — text/table formats,
+1. JDLZ block codec (blocks car textures and `.lzc` use).
+2. Pivot hierarchy transforms (`0x13401a` records + hash links) for
+   wheels/brakes/driver placement; then track scenery streaming.
+3. `.big` index region after the sample segments; `SCDl` sample codec.
+4. VPAK TOC.
+5. `.mus` song/chunk index + codec; `.abk`/`.gin` sample formats.
+6. `*.loc`, subtitle files, attributes tables — text/table formats,
    probably easy early wins when frontend work starts.
