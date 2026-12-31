@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 add_library(fs STATIC
   loose/loose_file_system.cpp
+  jdlz/jdlz.cpp
   archive/archive.cpp
   archive/chunk_archive.cpp
   archive/big_archive.cpp

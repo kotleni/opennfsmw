@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+#include <fs/jdlz.hpp>
 #include <utility>
 
 #include "archive_internal.hpp"
@@ -43,12 +44,20 @@ std::unique_ptr<IArchive> openArchive(const IFileSystem& fs, const std::filesyst
     auto data = fs.read(rel);
     if (!data) return nullptr;
     std::string fileName = rel.filename().string();
-    if (archive_detail::startsWith(*data, "SCHl")) return archive_detail::makeBigArchive(std::move(*data));
-    if (archive_detail::startsWith(*data, "JDLZ"))
-        return archive_detail::makeRawArchive(std::move(*data), fileName + " (JDLZ-compressed)", "JDLZ (.lzc)");
+    if (archive_detail::startsWith(*data, "SCHl"))
+        return archive_detail::makeBigArchive(std::move(*data));
+    if (archive_detail::startsWith(*data, "JDLZ")) {
+        if (auto plain = decompressJdlz(*data); plain)
+            return archive_detail::makeRawArchive(std::move(*plain), rel.stem().string() + ".bin",
+                                                  "JDLZ (.lzc)");
+        return archive_detail::makeRawArchive(std::move(*data), fileName + " (JDLZ-corrupt)",
+                                              "JDLZ (.lzc)");
+    }
     if (archive_detail::startsWith(*data, "VPAK"))
-        return archive_detail::makeRawArchive(std::move(*data), fileName, "VPAK (raw, TOC not decoded)");
-    if (auto chunked = archive_detail::makeChunkArchive(std::vector<std::byte>(*data)); chunked) return chunked;
+        return archive_detail::makeRawArchive(std::move(*data), fileName,
+                                              "VPAK (raw, TOC not decoded)");
+    if (auto chunked = archive_detail::makeChunkArchive(std::vector<std::byte>(*data)); chunked)
+        return chunked;
     return archive_detail::makeRawArchive(std::move(*data), fileName, "raw");
 }
 
