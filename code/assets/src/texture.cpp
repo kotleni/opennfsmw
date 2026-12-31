@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <assets/texture.hpp>
 #include <core/log.hpp>
+#include <algorithm>
 #include <cstring>
 #include <format>
+#include <map>
 #include <fs/jdlz.hpp>
 
 namespace nfsmw::assets {
@@ -49,12 +51,94 @@ std::optional<DecodedTexture> decodeStream(const std::vector<std::byte>& plain) 
     return tex;
 }
 
+std::optional<TextureFormat> formatFromFourCc(std::uint32_t fourcc) {
+    switch (fourcc) {
+        case 0x31545844u: return TextureFormat::Dxt1;  // 'DXT1'
+        case 0x33545844u: return TextureFormat::Dxt3;  // 'DXT3'
+        case 0x35545844u: return TextureFormat::Dxt5;  // 'DXT5'
+        default: return std::nullopt;
+    }
+}
+
+std::optional<TextureFormat> formatFromTexComp(std::uint8_t value) {
+    switch (value) {
+        case 0x22: return TextureFormat::Dxt1;
+        case 0x24: return TextureFormat::Dxt3;
+        case 0x26: return TextureFormat::Dxt5;
+        default: return std::nullopt;
+    }
+}
+
+struct TextureBundle {
+    std::optional<size_t> info04;    // 124-byte records
+    std::optional<size_t> comps05;   // 32-byte records
+    std::optional<size_t> pixels02;  // raw pixel array
+};
+
+// Raw track bundles: per-texture 124-byte records (hash +36, placement
+// +48, image size +56, base size +64, u16 dims +68) indexed alongside
+// 32-byte platform records (D3DFORMAT FourCC at +20). Pixel data sits
+// after a 120-byte 0x11 head at the record's placement offset.
+void parseRawBundles(const fs::IArchive& archive, std::vector<DecodedTexture>& out,
+                     std::vector<size_t>& rawPixelEntries) {
+    std::map<std::string, TextureBundle> bundles;
+    for (size_t i = 0; i < archive.entries().size(); ++i) {
+        const std::string& name = archive.entries()[i].name;
+        size_t slash = name.find('/');
+        if (slash == std::string::npos) continue;
+        std::string bundleKey = name.substr(0, slash);
+        if (bundleKey.rfind("t33300000_", 0) != 0) continue;
+        std::uint32_t type = archive.entries()[i].typeId & 0x7fffffffu;
+        TextureBundle& b = bundles[bundleKey];
+        if (type == 0x33310004) b.info04 = i;
+        else if (type == 0x33310005) b.comps05 = i;
+        else if (type == 0x33320002) b.pixels02 = i;
+    }
+    for (auto& [key, bundle] : bundles) {
+        (void)key;
+        if (!bundle.info04 || !bundle.comps05 || !bundle.pixels02) continue;
+        auto infos = archive.read(*bundle.info04);
+        auto comps = archive.read(*bundle.comps05);
+        auto pixels = archive.read(*bundle.pixels02);
+        if (!infos || !comps || !pixels) continue;
+        size_t count = infos->size() / 124;
+        if (comps->size() < count * 32) continue;
+        rawPixelEntries.push_back(*bundle.pixels02);
+        for (size_t r = 0; r < count; ++r) {
+            size_t base = r * 124;
+            DecodedTexture tex;
+            tex.hash = readU32(*infos, base + 36);
+            std::int32_t placement = static_cast<std::int32_t>(readU32(*infos, base + 48));
+            std::int32_t imageSize = static_cast<std::int32_t>(readU32(*infos, base + 56));
+            std::int32_t baseSize = static_cast<std::int32_t>(readU32(*infos, base + 64));
+            tex.width = readU16(*infos, base + 68);
+            tex.height = readU16(*infos, base + 70);
+            auto fmt = formatFromFourCc(readU32(*comps, r * 32 + 20));
+            if (!fmt) fmt = formatFromTexComp(static_cast<std::uint8_t>((*infos)[base + 74]));
+            if (!fmt || tex.width <= 0 || tex.height <= 0 || placement < 0 || baseSize <= 0) continue;
+            tex.format = *fmt;
+            size_t nameLength = 0;
+            while (nameLength < 24 && (*infos)[base + 12 + nameLength] != std::byte{0}) ++nameLength;
+            tex.name.assign(reinterpret_cast<const char*>(infos->data() + base + 12), nameLength);
+            size_t start = 120 + static_cast<size_t>(placement);
+            if (start > pixels->size() || static_cast<size_t>(baseSize) > pixels->size() - start) continue;
+            (void)imageSize;
+            tex.pixels.assign(pixels->begin() + static_cast<long>(start),
+                              pixels->begin() + static_cast<long>(start + static_cast<size_t>(baseSize)));
+            out.push_back(std::move(tex));
+        }
+    }
+}
+
 }  // namespace
 
 std::vector<DecodedTexture> parseTextures(const fs::IArchive& archive) {
     std::vector<DecodedTexture> out;
+    std::vector<size_t> rawPixelEntries;
+    parseRawBundles(archive, out, rawPixelEntries);
     for (size_t i = 0; i < archive.entries().size(); ++i) {
         if ((archive.entries()[i].typeId & 0x7fffffffu) != 0x33320002) continue;
+        if (std::find(rawPixelEntries.begin(), rawPixelEntries.end(), i) != rawPixelEntries.end()) continue;
         auto blob = archive.read(i);
         if (!blob) continue;
         size_t pos = 0;
