@@ -5,7 +5,7 @@ Planned stack: SDL3 (windowing/input), OpenGL now / Vulkan later
 Everything sits behind driver interfaces (`code/render`, `code/audio`,
 `code/fs`, `code/platform`, …) so backends can be swapped.
 
-## Status: milestone — scaffold builds and runs
+## Status: milestone — archive readers + browser
 
 The installer ISO parses as ISO9660/Joliet with two numbered ZIP64
 payload archives (`0compressed.zip`, `1compressed.zip`). Both are
@@ -28,9 +28,15 @@ and runs against that payload:
 
 ```bash
 cmake --preset release && cmake --build --preset release
-./build/release/opennfsmw --smoke-test   # headless check
+./build/release/opennfsmw --smoke-test   # headless check incl. archive presets
 ./build/release/opennfsmw                # windowed debug shell (Esc closes)
+./build/release/bigtool list game/CARS/911GT2/GEOMETRY.BIN
 ```
+
+milestone decoded the `.bun`/`.bin` recursive chunk-stream format
+(669 files validated) and `.big` SCHl sample segments; the debug
+shell's archive browser and `bigtool` can list/extract entries. See
+`docs/FORMATS.md`.
 
 ## Docs
 

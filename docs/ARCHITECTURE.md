@@ -39,7 +39,7 @@ drop-in addition rather than a rewrite.
 | `code/platform` | window creation, input events, GL context | `platform_sdl3` (SDL3) |
 | `code/render` | scene submission, meshes/textures, draw | `render_gl` (OpenGL), `render_null` (headless), Vulkan later behind same `IRenderer` |
 | `code/audio` | music/SFX playback, streaming | `audio_miniaudio` |
-| `code/fs` | virtual FS: mount loose dirs and archive files, list/read entries | `fs_loose`, `fs_big` (… per discovered container) |
+| `code/fs` | virtual FS: mount loose dirs and archive files, list/read entries | loose; archives (chunk-stream `.bun/.bin`, `.big` SCHl segments, JDLZ/VPAK raw) behind `openArchive` + `ArchiveFileSystem` |
 | `code/assets` | format parsers producing engine-side data (meshes, textures, car defs, audio banks) | pure parsers, no GL/SDL headers |
 | `code/game` | world, arcade vehicle physics (original model, tuned by observation), camera, frontend state machine | — |
 | `code/debugui` | ImGui panels: asset/archive browser, scene stats, cvars | ImGui + SDL3/OpenGL backends |
@@ -62,6 +62,6 @@ drop-in addition rather than a rewrite.
   `docs/FORMATS.md` from observation (hexdump + Ghidra on
   `speed.exe`); no EA code or assets enter the repo.
 
-Status: done — extraction, docs base, and the C++ scaffold
-(platform/render/audio/fs/game/debugui/app modules as tabled above;
-`code/assets` arrives in milestone). See `docs/ROADMAP.md`.
+Status: done — extraction, docs base, C++ scaffold, and
+fs archive readers + browser (modules as tabled above; `code/assets`
+parsers for leaf payloads arrive in milestone). See `docs/ROADMAP.md`.

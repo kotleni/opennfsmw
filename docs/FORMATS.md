@@ -34,7 +34,7 @@ questions (which reader consumes which container, offsets, codec).
   redist, `Support/…` manuals. `common_filelist.txt` enumerates the
   root files an install copies; `bin.dat` holds one 128-hex-digit
   token (installer bookkeeping — not needed by the engine).
-- `00000000.256` is a BMP (autorun backdrop). `00000001.TMP`
+- `00000000.256` is a BMP (autorun background). `00000001.TMP`
   (20,482,048 B) and `00000002.TMP` (317,440 B, zero-filled head)
   sit next to the payload zips; purpose unknown, likely installer
   scratch/licence data. Not part of `game/` payload.
@@ -64,36 +64,87 @@ By extension (payload): `.bin` ×690, `.abk` ×301, `.gin` ×160,
 `SOUND/PFDATA/MW_Music.mus` (534 MB), `TRACKS/STREAML2RA.BUN`
 (533 MB).
 
-## 3. Container/codec observations (first bytes)
+## 3. Container/codec observations
 
-| Format | First bytes (hex/ascii) | Where | Status |
-|---|---|---|---|
-| `.big` | `53 43 48 6c` (`SCHl`), then `20 00 00 00` | `SOUND/SPEECH/copspeech.big`, `SOUND/STREAMS/NISAudio.big` | only 2 files, ~190 MB each. **Hypothesis:** EA BIG-family archive; header/entry layout TBD in milestone |
-| `.mus` | `fa ce a5 8c` + zeros | `SOUND/PFDATA/MW_Music.mus` (sole file, 534 MB) | music stream container; internal track/chunk layout TBD. |
-| `.vp6` | `4d 56 68 64` (`MVhd`) + `36 50 56` (`6PV` chunk?) | `MOVIES/*.vp6` | EA VP6 video; decode likely out of scope until frontend needs it. |
-| `.abk` | `41 42 4b 43` (`ABKC`) `01 01 01 00` | `SOUND/**/*.abk` (301) | audio bank (engine/voice/FX). Entry layout TBD. |
-| `.gin` | `47 6e 73 75` (`Gnsu`) | `SOUND/ENGINE/*.gin` (160) | per-car engine sound grains; layout TBD. |
-| `.bun` | no magic; repeating `40 13 80 …` pattern early in file | `TRACKS/*.BUN`, `GLOBAL/*.BUN`, `FRONTEND/*.BUN` | bundle container; possibly compressed streams inside ("@\x13\x80" repeats suggest chunked data). Layout TBD milestone4. |
-| `.bin` | no magic; per-car bundles show similar `40 13 80` patterns | `CARS/*/*.BIN`, `TRACKS/L2RA/…`, minimaps `MINI_MAP_*.BIN`, `VINYLS.BIN` (some 0-byte) | generic per-system packs (geometry/textures/vinyls/minimaps). Sub-format per directory TBD. |
-| `.lzc` | (not yet probed) | `GLOBAL/GlobalB.lzc`, `InGameB.lzc`, `gameplay.lzc`, `FRONTEND/FrontB.lzc` | **Hypothesis:** compressed companions of same-stem `.BUN`/`.bin` — loader likely tries `<name>.bin` then `<name>.lzc` (decompress). TBD. |
-| `.dyn`, `.mxb`, `.evt`, `.mpf`, `.hoo`, `.fx`, `.loc`, `.csi`, locale ext | unprobed | various | TBD as subsystems need them. |
+### 3.1 `.bun` / most `.bin`: recursive chunk stream (confirmed, milestone)
 
-Recurring `40 13 80` byte pattern at the head of `GEOMETRY.BIN` and
-`STREAML2RA.BUN` hints at a shared chunk framing used by several
-binary packs — first thing to check in the milestone4 format work.
-EA titles of this era commonly use a dictionary-based compression for
-such streams; treat as hypothesis only until bytes confirm it.
+A `.bun`/`.bin` file is a sequence of chunks tiling the file exactly:
+
+```
+u32 type (LE) | u32 payloadSize (LE) | payload[payloadSize]
+```
+
+- `type & 0x80000000` set ⇒ **container**: payload is itself a chunk
+  stream (recursion depth in practice ≤ ~4). Clear ⇒ **leaf** data.
+- `type == 0` chunks are short spacing/padding records.
+- Leaf types seen (masked): `0x134000…` scenery/car packs (`STREAM*.BUN`,
+  `CARS/*/*.BIN`: containers `0x134000`/`0x134001`, leaves `0x134002…`),
+  `0x33300000…` global/frontend bundles, `0x3b901`, `0x30201`… others.
+- Our reader (`code/fs/archive/chunk_archive.cpp`) flattens leaves to
+  entries named by chunk path, e.g.
+  `t134000_0/t134001_1/t134002_0`. **Validated byte-exact tiling on all
+  669 non-empty `.bun`/`.bin` payload files** (≈205k leaf entries in
+  `TRACKS/STREAML2RA.BUN` alone). Ghidra loader hunt was inconclusive
+  (path strings are reached indirectly); tiling proof is stronger.
+- Inside leaf payloads live the real sub-formats: geometry, textures,
+  names (`GEOMETRY.BIN`/`DEFAULT` name chunks), paths
+  (`Global\GlobalMessageTextures.tpk` inside a `0x33310001` leaf).
+  Decoding those is milestone 86 `.bin` files are empty (0 bytes —
+  placeholder entries, e.g. `CARS/*/VINYLS.BIN` for some cars).
+
+### 3.2 `.big` (×2): SCHl sample-segment stream (framing confirmed)
+
+`SOUND/SPEECH/copspeech.big` (193 MB) and `SOUND/STREAMS/NISAudio.big`
+(184 MB) are streams of 4-char chunks `[id4][u32 totalSize]` (size
+includes the 8-byte header):
+
+```
+SCHl(32|36) SCCl(12) SCDl(...) xN SCEl(8)  [zero padding]  SCHl ...
+```
+
+- Each `SCHl…SCEl` run is one sample segment (first segment of
+  copspeech = 108,404 bytes, 296 `SCDl` blocks). Our reader lists
+  segments `sample_00000…`; sample/codec semantics are milestone
+- After 80 segments in copspeech (34 in NISAudio) the stream changes
+  character (index-like tables: `HrIn…` patterns, `0xff` runs) — that
+  region and beyond is exposed as one raw `trailing_00080` entry.
+  Segment framing is proven only up to that point (hypothesis: an
+  index section follows the samples; TBD when audio is tackled).
+
+### 3.3 `.lzc`: JDLZ-compressed companions (header confirmed)
+
+Magic `JDLZ`, then `u32 0x1002`, `u32 decompressedSize` (equals the
+same-stem `.bun`/`.bin` size exactly, e.g. `gameplay.lzc` →
+2,103,680), `u32` compressed size, then compressed blocks.
+Our package ships both plain and compressed companions, so milestone
+exposes `.lzc` as one raw entry (format `JDLZ (.lzc)`); decompressor
+is future work.
+
+### 3.4 `VPAK` files (header words only)
+
+`GLOBAL/gameplay.bin`, `attributes.bin`, `FE_ATTRIB.bin` start `VPAK`
+then u32s, e.g. attributes: `[1, 0x40, 3, 0, 0x55b7f, 0x52a10, 0x80,
+0x55c00…]`, gameplay: `[0x110, 0x1580, 0x1332, …]`. TOC entry layout
+not yet decoded — milestone exposes one raw entry. Needed for gameplay
+data in milestone; revisit with targeted hexdump work then.
+
+### 3.5 Not containers (browser shows raw)
+
+- `GLOBAL/*MemoryFile.bin` — raw memory images (word `0x53219999`).
+- `SOUND/NISREVDATA/*.bin` — raw tables (small counts, `0x3e8` strides).
+- `.mus` (`fa ce a5 8c` + zeros; `SOUND/PFDATA/MW_Music.mus`, 534 MB) —
+  music stream, layout TBD.
+- `.vp6` (`MVhd` …) EA VP6 video — decode only if frontend needs it.
+- `.abk` (`ABKC`), `.gin` (`Gnsu`) — audio banks/grains, layout TBD.
+- `.dyn`, `.mxb`, `.evt`, `.mpf`, `.hoo`, `.fx`, `.loc`, `.csi`, locales — TBD.
 
 ## 4. Known unknowns / next format targets
 
-1. `.bun`/`.bin` chunk framing + possible compression (blocks the
-   track/car viewer — milestone).
-2. `.big` (`SCHl`) entry table (blocks speech/NIS audio browsing).
-3. Texture encoding inside `TEXTURES.BIN` / `GLOBAL/*TEX*.BIN`
-   (likely DXT variants; confirm by dimensions in headers).
-4. `.mus` song/chunk index + codec; `.abk`/`.gin` sample formats
-   (EA ADPCM-family hypotheses to verify).
-5. `gameplay.bin` structure — car/track tuning data likely lives here
-   and in `CARS/<model>/` packs; needed for milestone physics tuning.
-6. `attributes.bin`, `FE_ATTRIB.bin`, `*.loc` — text/table formats,
-   probably easiest early wins for the asset browser.
+1. Leaf-payload sub-formats inside chunks: geometry vertex/index
+   layout (`CARS/*/GEOMETRY.BIN` leaves), texture encoding (`TEXTURES.BIN`
+   leaves, likely DXT variants — milestone, blocks the viewer).
+2. `.big` index region after the sample segments; `SCDl` sample codec.
+3. JDLZ block decompression; VPAK TOC.
+4. `.mus` song/chunk index + codec; `.abk`/`.gin` sample formats.
+5. `*.loc`, subtitle files, attributes tables — text/table formats,
+   probably easy early wins when frontend work starts.

@@ -66,6 +66,20 @@ no audio device is *not* a failure).
 Headless GL check without a display:
 `SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 60`.
 
+Archive tool:
+
+```bash
+./build/release/bigtool list game/CARS/911GT2/GEOMETRY.BIN
+./build/release/bigtool extract game/GLOBAL/GLOBALA.BUN 0 out.bin
+./build/release/bigtool extract-all game/GLOBAL/GLOBALA.BUN build/extracted/GLOBALA.BUN
+```
+
+The debug shell's **Archive browser** panel opens game-relative
+archives, lists chunk entries, and extracts the selected entry to
+`build/extracted/<archive>/<entry>`. `--smoke-test` also opens five
+preset archives (.bun/.bin/.big/VPAK/.lzc) and verifies first-entry
+reads; exit code 4 = archive check failed.
+
 ## Vendored dependencies
 
 Policy: system SDL3/Mesa only; everything small vendored into

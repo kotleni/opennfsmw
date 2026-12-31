@@ -10,7 +10,7 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
 | 0 | Repo base: git, GPL-2.0 `LICENSE`, `.gitignore`, `AGENTS.md` | ✅ (with milestone) |
 | 1 | Unpack installer ISO into `game/`, inventory, docs base | ✅ done |
 | 2 | C++20/CMake scaffold: `code/` layout, SDL3 platform driver, ImGui debug shell, miniaudio driver stub, null renderer | ✅ done |
-| 3 | `IFileSystem` + BIG/bun/bin container readers; ImGui archive browser; `bigtool` list/extract for inspection | |
+| 3 | `IFileSystem` + BIG/bun/bin container readers; ImGui archive browser; `bigtool` list/extract for inspection | ✅ done |
 | 4 | Texture + mesh parsers; static car/track viewer behind `IRenderer` (OpenGL driver; Vulkan later) | |
 | 5 | Gameplay: car data parsing, original arcade physics, chase camera, engine/music audio, frontend state machine | |
 | 6+ | Polish, subtitles/movies (.vp6) as needed, network interface implementation if scoped | |
@@ -46,12 +46,28 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   offscreen headless run of the GL+ImGui path (`--frames 60`) on Mesa
   GL 4.6 core. Gotcha found & fixed: SDL3 `SDL_Init` returns `bool`.
 
+## milestone results
+
+- `.bun`/`.bin` = recursive `[u32 type][u32 size]` chunk stream
+  (container flag `0x80000000`); reader in `code/fs/archive/`,
+  validated byte-exact on all 669 non-empty payload files
+  (STREAML2RA.BUN alone: 204,948 leaf entries). Leaf sub-formats
+  (geometry/textures) are milestone
+- `.big` = `SCHl…SCEl` sample-segment stream (80 segments decoded in
+  copspeech + raw trailing region); `.lzc` = JDLZ (raw for now);
+  VPAK = raw entry (TOC later). Details in `docs/FORMATS.md`.
+- `ArchiveFileSystem` adapts any archive to `IFileSystem`.
+  `bigtool list|extract|extract-all` built and verified against real
+  files; ImGui archive browser (open/list/extract to
+  `build/extracted/`) in the debug shell; smoke test checks 5 preset
+  archives (exit 4 on failure).
+- Bug found & fixed: loose-FS root containment broke on trailing
+  separators (`absolute(".")`); now component-wise.
+
 ## Risks / open questions
 
-- `.bun`/`.bin` internal framing and compression unknown — milestone
-  starts with hexdump/Ghidra format work; viewer milestone depends on
-  it. Mitigation: browser milestone only needs container
-  listing, not full decode.
+- Leaf payloads inside chunks may themselves be compressed (unknown
+  until milestone looks at geometry/texture leaves).
 - Textures inside `TEXTURES.BIN` may need a custom decoder; budget a
   discovery spike in milestone
 - Patch 1.3 (`nfsmwpatch1.3.zip` next to the ISO) not applied — base
