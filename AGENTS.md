@@ -76,5 +76,10 @@ milestone); driver implementations live next to their subsystem, e.g.
   `docs/ASSET_INVENTORY.md` with `tools/inventory.py`.
 - Verify extractor changes with `--dry-run` first, then a full run;
   both ZIP payloads must match their central-directory byte counts.
-- Keep commits focused; subject line states the area
-  (e.g. `feat(resources): unpack installer ISO`, `docs: note .big header`).
+- **Branches/commits:** no remote. Develop on `dev`; `master` stays at
+  the last completed milestone baseline. Agents commit their own changes,
+  one focused commit per logical change, in Conventional Commits style:
+  `type(scope): summary` — e.g. `feat(resources): unpack installer ISO`,
+  `feat(render): add GL mesh submission`, `docs(formats): note .big header`,
+  `chore(build): bump vendored ImGui`. Types: `feat`, `fix`, `docs`,
+  `refactor`, `test`, `chore`.
