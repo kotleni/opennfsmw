@@ -87,12 +87,14 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
 - Pivot probe: `0x13401a` records and header matrices identified, but
   part→pivot linkage unresolved; front tires/brakes are placed by
   measured arch geometry instead (see FORMATS 3.6). Paint tint added.
-- Track: STREAML2RA.BUN structure decoded (3305 zones, 20,377 groups,
-  477 texture bundles). Parser generalized (multi-submesh groups,
-  per-submesh stride detection, header transforms at +64/+72).
-  12,677 submeshes parse (7,681 packed-format ones skipped), whole
-  map renders merged in `--track` mode; height grid built + smoke
-  verified. Track textures (raw DXT + TOC leaves) pending.
+- Track: STREAML2RA.BUN structure decoded (3305 zones, 20,377 solids,
+  477 texture bundles). Parser rewritten around shading groups
+  (per-effect strides 36/44/60, per-run vertex buffers, fill-by-offset
+  alignment): 46,351 group parts, 19 solids skipped. Placement via
+  scenery instances (77,783 parsed/resolved) — the full city renders
+  coherently in `--track` mode (screenshot-verified: skyscrapers,
+  highways, interchanges). Height grid built from placed parts.
+  Track textures (raw DXT + TOC leaves) still pending.
 - Next: VPAK decode, then drive mode on the track mesh.
 
 ## Risks / open questions

@@ -5,12 +5,15 @@
 #include <cstdint>
 #include <fs/archive.hpp>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace nfsmw::assets {
 
 struct GeometryPart {
-    std::string name;
+    std::string name;  // solid name (shared by all shading groups of the solid)
+    std::uint32_t solidHash = 0;
+    std::uint32_t diffuseHash = 0;  // resolved diffuse texture hash for this group, 0 = none
     std::vector<std::uint32_t> textureHashes;  // u32s from the 0x134012 chunk (trailer hashes)
     std::vector<core::Vec3> positions;
     std::vector<core::Vec3> normals;
@@ -21,7 +24,8 @@ struct GeometryPart {
 
 struct GeometryModel {
     std::string name;
-    std::vector<GeometryPart> parts;
+    std::vector<GeometryPart> parts;  // one per shading group, local space
+    std::unordered_map<std::uint32_t, std::vector<size_t>> solidParts;  // solid hash -> part indices
     core::Vec3 boundsMin;
     core::Vec3 boundsMax;
     std::uint64_t totalVertices = 0;
@@ -32,9 +36,8 @@ struct GeometryModel {
 using CarModel = GeometryModel;
 
 // Parses any chunk-stream geometry archive (car GEOMETRY.BIN, track
-// STREAM bundles) opened via fs::openArchive. Per-submesh vertex stride
-// is detected; header transforms (identity for cars) are applied.
-// Returns nullopt if no recognizable submeshes are found.
+// STREAM bundles) opened via fs::openArchive, producing one part per
+// shading group in solid-local space. Returns nullopt if no solid parses.
 std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::string modelName);
 std::optional<GeometryModel> parseCarGeometry(const fs::IArchive& archive, std::string carName);
 

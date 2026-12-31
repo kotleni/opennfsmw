@@ -6,6 +6,7 @@
 #include <assets/geometry.hpp>
 #include <assets/texture.hpp>
 #include <assets/texture_info.hpp>
+#include <assets/scenery.hpp>
 #include <assets/track_height.hpp>
 #include <audio/audio_engine.hpp>
 #include <chrono>
@@ -104,17 +105,18 @@ int runSmokeTest(const AppConfig& config, const std::string& gameDir) {
                 core::logError("smoke: track geometry parse failed");
                 carOk = false;
             } else {
-                assets::HeightGrid grid = assets::buildHeightGrid(*trackModel);
+                auto instances = assets::parseSceneryInstances(*trackArchive);
+                auto worldParts = assets::buildWorldParts(*trackModel, instances);
+                assets::HeightGrid grid = assets::buildHeightGrid(worldParts);
                 float cx = (trackModel->boundsMin.x + trackModel->boundsMax.x) * 0.5f;
                 float cy = (trackModel->boundsMin.y + trackModel->boundsMax.y) * 0.5f;
                 auto h = assets::sampleHeight(grid, cx, cy);
-                core::logInfo(
-                    std::format("smoke: track parts={} verts={} tris={} heightGridTris={} "
-                                "centerHeight={}",
-                                trackModel->parts.size(), trackModel->totalVertices,
-                                trackModel->totalIndices / 3, grid.tris.size(),
-                                h ? std::to_string(*h) : std::string("none")));
-                if (!h) carOk = false;
+                core::logInfo(std::format("smoke: track parts={} instances={} placedParts={} "
+                                          "heightGridTris={} centerHeight={}",
+                                          trackModel->parts.size(), instances.size(), worldParts.size(),
+                                          grid.tris.size(),
+                                          h ? std::to_string(*h) : std::string("none")));
+                if (!h || worldParts.empty()) carOk = false;
             }
         }
     }

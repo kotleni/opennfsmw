@@ -26,10 +26,10 @@ std::optional<float> triHeightAt(const core::Vec3& a, const core::Vec3& b, const
 
 }  // namespace
 
-HeightGrid buildHeightGrid(const GeometryModel& model, float cellSize) {
+HeightGrid buildHeightGrid(const std::vector<GeometryPart>& parts, float cellSize) {
     HeightGrid grid;
     grid.cellSize = cellSize;
-    for (const GeometryPart& part : model.parts) {
+    for (const GeometryPart& part : parts) {
         size_t triCount = part.indices.size() / 3;
         for (size_t t = 0; t < triCount; ++t) {
             HeightGrid::Tri tri;

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/viewer.hpp>
+#include <assets/scenery.hpp>
 #include <assets/texture.hpp>
 #include <cmath>
 #include <core/log.hpp>
@@ -211,11 +212,18 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
             if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
         }
     }
+    // World placement comes from scenery instances (shared solids are
+    // placed per instance; world-baked solids carry identity instances).
+    std::vector<assets::SceneryInstance> instances = assets::parseSceneryInstances(*archive);
+    std::vector<assets::GeometryPart> worldParts = assets::buildWorldParts(*model_, instances);
+    core::logInfo(std::format("viewer: track instances {} ({} placed parts)", instances.size(),
+                              worldParts.size()));
+    if (worldParts.empty()) worldParts = model_->parts;
     // Merge parts by texture to keep draw calls sane (~20k submeshes).
     // Camera framing uses bounds of rendered parts only (excludes sky/ocean scale).
     core::Vec3 camMn{1e30f, 1e30f, 1e30f}, camMx{-1e30f, -1e30f, -1e30f};
     std::map<std::uint64_t, render::MeshData> merged;
-    for (const assets::GeometryPart& part : model_->parts) {
+    for (const assets::GeometryPart& part : worldParts) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
         // Skip panorama backdrops (PAN_*/SKYDOME): legit giant silhouette
         // cards that read as debris from orbit views; remain in the model.
@@ -226,10 +234,15 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         renderedVerts_ += part.positions.size();
         renderedIndices_ += part.indices.size();
         std::uint64_t textureId = 0;
-        for (std::uint32_t hash : part.textureHashes) {
-            if (auto it = textureByHash.find(hash); it != textureByHash.end()) {
-                textureId = it->second;
-                break;
+        if (part.diffuseHash != 0) {
+            if (auto it = textureByHash.find(part.diffuseHash); it != textureByHash.end()) textureId = it->second;
+        }
+        if (textureId == 0) {
+            for (std::uint32_t hash : part.textureHashes) {
+                if (auto it = textureByHash.find(hash); it != textureByHash.end()) {
+                    textureId = it->second;
+                    break;
+                }
             }
         }
         for (const core::Vec3& p : part.positions) {
@@ -250,7 +263,7 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     }
     for (auto& [textureId, mesh] : merged)
         viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
-    heightGrid_ = assets::buildHeightGrid(*model_);
+    heightGrid_ = assets::buildHeightGrid(worldParts);
     if (camMn.x < camMx.x) {
         camCenter_ = (camMn + camMx) * 0.5f;
         camRadius_ = std::max((camMx - camMn).length() * 0.5f, 0.5f);

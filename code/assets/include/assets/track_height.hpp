@@ -20,7 +20,7 @@ struct HeightGrid {
     std::unordered_map<long long, std::vector<int>> cells;  // (cx,cz) packed -> tri indices
 };
 
-HeightGrid buildHeightGrid(const GeometryModel& model, float cellSize = 8.0f);
+HeightGrid buildHeightGrid(const std::vector<GeometryPart>& parts, float cellSize = 8.0f);
 
 // Highest triangle surface at (x,y) (world x/y plane, z up), if any.
 std::optional<float> sampleHeight(const HeightGrid& grid, float x, float y);
