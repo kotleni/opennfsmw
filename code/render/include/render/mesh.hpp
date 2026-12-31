@@ -18,7 +18,7 @@ struct MeshData {
     std::vector<std::uint32_t> indices;  // empty = non-indexed triangle soup
 };
 
-enum class TextureFormat { Rgba8, Dxt1, Dxt5 };
+enum class TextureFormat { Rgba8, Dxt1, Dxt3, Dxt5 };
 
 struct TextureData {
     int width = 0;

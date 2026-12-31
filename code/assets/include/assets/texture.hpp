@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <fs/archive.hpp>
+#include <string>
+#include <vector>
+
+namespace nfsmw::assets {
+
+enum class TextureFormat { Dxt1, Dxt3, Dxt5 };
+
+struct DecodedTexture {
+    std::string name;
+    int width = 0;
+    int height = 0;
+    TextureFormat format = TextureFormat::Dxt1;
+    std::vector<std::byte> pixels;  // DXT blocks, no trailer
+};
+
+// Decodes every JDLZ texture stream in a TEXTURES.BIN-style archive
+// (pixel blob in the 0x33320002 leaf; 156-byte trailer per stream:
+// name at +12, pixel size at +56, u16 width/height at +68, format
+// magic "DXT1"/"DXT3"/"DXT5" at +144). Malformed streams are skipped.
+std::vector<DecodedTexture> parseTextures(const fs::IArchive& archive);
+
+}  // namespace nfsmw::assets

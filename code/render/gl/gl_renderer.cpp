@@ -49,6 +49,7 @@ void main() {
 )";
 
 constexpr GLenum kDxt1 = 0x83F1;  // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+constexpr GLenum kDxt3 = 0x83F2;  // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
 constexpr GLenum kDxt5 = 0x83F3;  // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
 
 bool compileShader(const GlFunctions& gl, GLenum type, const char* source, GLuint& out,
@@ -222,7 +223,9 @@ std::uint64_t GlRenderer::uploadTexture(const TextureData& texture) {
         gl_.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, texture.width, texture.height, 0, GL_RGBA,
                        GL_UNSIGNED_BYTE, texture.pixels.data());
     } else {
-        GLenum compressed = texture.format == TextureFormat::Dxt1 ? kDxt1 : kDxt5;
+        GLenum compressed = texture.format == TextureFormat::Dxt1   ? kDxt1
+                            : texture.format == TextureFormat::Dxt3 ? kDxt3
+                                                                    : kDxt5;
         gl_.compressedTexImage2D(GL_TEXTURE_2D, 0, compressed, texture.width, texture.height, 0,
                                  static_cast<GLsizei>(texture.pixels.size()),
                                  texture.pixels.data());
