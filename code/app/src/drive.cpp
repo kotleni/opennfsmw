@@ -8,6 +8,7 @@
 #include <core/log.hpp>
 #include <format>
 #include <fs/archive.hpp>
+#include <numbers>
 
 namespace nfsmw::app {
 namespace {
@@ -185,6 +186,8 @@ void DriveController::respawn() {
         if (bestScore < 1e29f) break;
     }
     vehicle_.reset(spawn, yaw);
+    prevPosition_ = vehicle_.state().position;
+    prevYaw_ = vehicle_.state().yaw;
     airTime_ = 0.0f;
     lastGroundZ_ = spawn.z;
     cameraInit_ = false;
@@ -201,6 +204,8 @@ void DriveController::step(const platform::IWindow& window, float dt) {
     const assets::HeightGrid* grid = trackViewer_.heightGrid();
     core::Vec3 prevPos = vehicle_.state().position;
     float prevYaw = vehicle_.state().yaw;
+    prevPosition_ = prevPos;
+    prevYaw_ = prevYaw;
     vehicle_.update(
         dt, readInput(window),
         [this, world, grid](float x, float y, float ceiling) -> std::optional<game::WheelGround> {
@@ -237,34 +242,71 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         respawn();
 }
 
+void DriveController::setInterpolation(float alpha) {
+    interpolationAlpha_ = std::clamp(alpha, 0.0f, 1.0f);
+}
+
+DriveController::Pose DriveController::interpolatedPose() const {
+    const game::VehicleState& s = vehicle_.state();
+    float alpha = std::clamp(interpolationAlpha_, 0.0f, 1.0f);
+    if (alpha >= 1.0f) return Pose{s.position, s.yaw};
+    if (alpha <= 0.0f) return Pose{prevPosition_, prevYaw_};
+    Pose pose;
+    pose.position = prevPosition_ + (s.position - prevPosition_) * alpha;
+    constexpr float kPi = std::numbers::pi_v<float>;
+    float delta = std::fmod(s.yaw - prevYaw_ + kPi, 2.0f * kPi);
+    if (delta < 0.0f) delta += 2.0f * kPi;
+    delta -= kPi;
+    pose.yaw = prevYaw_ + delta * alpha;
+    return pose;
+}
+
 void DriveController::updateCamera(float frameDt) {
     if (!active_) return;
     const game::VehicleState& s = vehicle_.state();
-    float cy = std::cos(s.yaw), sy = std::sin(s.yaw);
-    core::Vec3 desired{s.position.x - cy * 9.0f, s.position.y - sy * 9.0f, s.position.z + 3.2f};
+    Pose pose = interpolatedPose();
+    // Look ahead along the velocity so the chase camera tracks motion
+    // instead of trailing it; the offset is capped so it stays a lead,
+    // not a teleport, at high speed.
+    core::Vec2 look{s.velocity.x * 0.12f, s.velocity.y * 0.12f};
+    float lookLen = std::sqrt(look.x * look.x + look.y * look.y);
+    if (lookLen > 2.0f) {
+        look.x *= 2.0f / lookLen;
+        look.y *= 2.0f / lookLen;
+    }
+    float lookZ = std::clamp(s.verticalVelocity * 0.12f, -1.0f, 1.0f);
+    core::Vec3 anchor{pose.position.x + look.x, pose.position.y + look.y, pose.position.z + lookZ};
+    float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
+    core::Vec3 desired{anchor.x - cy * 9.0f, anchor.y - sy * 9.0f, anchor.z + 3.2f};
     if (!cameraInit_) {
         cameraPos_ = desired;
         cameraInit_ = true;
         return;
     }
-    float k = 1.0f - std::exp(-frameDt * 4.0f);
-    cameraPos_ = cameraPos_ + (desired - cameraPos_) * k;
+    // Exponential smoothing is frame-rate independent; the stiffer
+    // rates keep the camera close without overshoot.
+    float kx = 1.0f - std::exp(-frameDt * 14.0f);
+    float kz = 1.0f - std::exp(-frameDt * 20.0f);
+    cameraPos_.x += (desired.x - cameraPos_.x) * kx;
+    cameraPos_.y += (desired.y - cameraPos_.y) * kx;
+    cameraPos_.z += (desired.z - cameraPos_.z) * kz;
 }
 
 void DriveController::draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint) {
     if (!active_) return;
-    const game::VehicleState& s = vehicle_.state();
-    float cy = std::cos(s.yaw), sy = std::sin(s.yaw);
-    core::Vec3 look{s.position.x + cy * 4.0f, s.position.y + sy * 4.0f, s.position.z + 1.2f};
+    Pose pose = interpolatedPose();
+    float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
+    core::Vec3 look{pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
+                    pose.position.z + 1.2f};
     core::Mat4 view = core::Mat4::lookAt(cameraPos_, look, core::Vec3{0, 0, 1});
     core::Mat4 proj = core::Mat4::perspective(1.0f, aspect > 0.0f ? aspect : 1.0f, 0.1f, 4000.0f);
     renderer.setTint(core::Vec3{1.0f, 1.0f, 1.0f});
     trackViewer_.drawWith(renderer, view, proj, core::Mat4::identity());
     renderer.setTint(carTint);
-    core::Vec3 carPos = s.position;
+    core::Vec3 carPos = pose.position;
     carPos.z -= carViewer_.modelBoundsMinZ();
-    core::Mat4 pose = core::Mat4::translation(carPos) * core::Mat4::rotationZ(s.yaw);
-    carViewer_.drawWith(renderer, view, proj, pose);
+    core::Mat4 carPose = core::Mat4::translation(carPos) * core::Mat4::rotationZ(pose.yaw);
+    carViewer_.drawWith(renderer, view, proj, carPose);
 }
 
 }  // namespace nfsmw::app

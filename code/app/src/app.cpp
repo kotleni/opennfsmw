@@ -235,6 +235,7 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
                 game.update(kFixedStep);
             accumulator -= kFixedStep;
         }
+        if (driveActive) drive.setInterpolation(static_cast<float>(accumulator / kFixedStep));
 
         if (window->width() != lastWidth || window->height() != lastHeight) {
             lastWidth = window->width();
