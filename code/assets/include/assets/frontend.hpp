@@ -129,6 +129,21 @@ struct FrontendData {
     int skippedScreenChunks = 0;  // 0x30210 leaves with unsupported/undecodable codec
 };
 
+// One car available in the frontend vehicle lists (from FE_ATTRIB):
+// collection name (lowercase car key), manufacturer and region
+// collection names, and list cost.
+struct FrontendVehicle {
+    std::string name;
+    std::string manufacturer;
+    std::string region;
+    std::int32_t cost = 0;
+};
+
+// Reads the vehicle inventory from GLOBAL/FE_ATTRIB.bin using class
+// definitions from GLOBAL/attributes.bin (multi-pack VPAK): the
+// vehicles root's region -> manufacturer -> car collection tree.
+std::vector<FrontendVehicle> loadFrontendVehicles(const fs::IFileSystem& fileSystem);
+
 // Loads FRONTEND/FrontB.lzc from the game filesystem: decompresses the
 // JDLZ wrapper, parses the inner chunk stream, decodes its texture
 // bundles, 0x30201 font packages and 0x30210 screens. Returns nullopt
