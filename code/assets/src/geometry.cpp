@@ -59,6 +59,14 @@ std::optional<std::pair<std::string, std::uint32_t>> splitEntry(const std::strin
 }
 
 std::string partNameFromHeader(const std::vector<std::byte>& data) {
+    // Name is a NUL-terminated string at fixed offset 160 (to end of chunk).
+    if (data.size() > 160) {
+        std::string name;
+        for (size_t i = 160; i < data.size() && data[i] != std::byte{0}; ++i)
+            name.push_back(static_cast<char>(data[i]));
+        if (name.size() >= 4) return name;
+    }
+    // Fallback: longest printable run (older/odd headers).
     std::string best;
     std::string current;
     for (std::byte b : data) {
