@@ -5,12 +5,66 @@
 #include <assets/texture.hpp>
 #include <cmath>
 #include <core/log.hpp>
+#include <cstring>
 #include <format>
 #include <fs/archive.hpp>
 #include <map>
 #include <unordered_set>
 
 namespace nfsmw::app {
+namespace {
+
+// True only when the mip0 DXT3/DXT5 alpha channel is mostly opaque with
+// real variation below it. Uniform alpha (all 0 or all 15, an unused
+// channel) and sparse low alpha (blend-mask textures rendered as opaque
+// colour detail) do not count as transparency.
+bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std::byte>& pixels) {
+    if (format == assets::TextureFormat::Dxt1) return false;
+    float minA = 1.0f, maxA = 0.0f;
+    double sum = 0.0;
+    long long count = 0;
+    size_t blocks = pixels.size() / 16;
+    for (size_t b = 0; b < blocks; ++b) {
+        const std::byte* blk = pixels.data() + b * 16;
+        if (format == assets::TextureFormat::Dxt3) {
+            for (int i = 0; i < 8; ++i) {
+                unsigned v = static_cast<unsigned char>(blk[i]);
+                float lo = static_cast<float>(v & 0x0Fu) / 15.0f;
+                float hi = static_cast<float>(v >> 4) / 15.0f;
+                minA = std::min(minA, std::min(lo, hi));
+                maxA = std::max(maxA, std::max(lo, hi));
+                sum += lo + hi;
+                count += 2;
+            }
+        } else {  // DXT5: interpolated alpha, 16 texels via 3-bit indices
+            unsigned a0 = static_cast<unsigned char>(blk[0]);
+            unsigned a1 = static_cast<unsigned char>(blk[1]);
+            unsigned table[8];
+            table[0] = a0;
+            table[1] = a1;
+            if (a0 > a1) {
+                for (int i = 1; i <= 6; ++i) table[i + 1] = ((7 - i) * a0 + i * a1) / 7;
+            } else {
+                for (int i = 1; i <= 4; ++i) table[i + 1] = ((5 - i) * a0 + i * a1) / 5;
+                table[6] = 0;
+                table[7] = 255;
+            }
+            std::uint64_t bits = 0;
+            std::memcpy(&bits, blk + 2, 6);
+            for (int i = 0; i < 16; ++i) {
+                float a = static_cast<float>(table[(bits >> (3 * i)) & 7]) / 255.0f;
+                minA = std::min(minA, a);
+                maxA = std::max(maxA, a);
+                sum += a;
+                ++count;
+            }
+        }
+    }
+    if (blocks == 0 || count == 0) return false;
+    return maxA > minA && sum / static_cast<double>(count) >= 0.5;
+}
+
+}  // namespace
 
 bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
                      const std::string& textureSubstring, bool showDamage) {
@@ -42,7 +96,7 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                     tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
                     : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
                                                                 : render::TextureFormat::Dxt5;
-                data.hasAlpha = tex.format != assets::TextureFormat::Dxt1;
+                data.hasAlpha = decodedTextureHasAlpha(tex.format, tex.pixels);
                 data.pixels = std::move(tex.pixels);
                 std::uint64_t id = renderer.uploadTexture(data);
                 if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
@@ -254,7 +308,7 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
             data.format = tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
                           : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
                                                                       : render::TextureFormat::Dxt5;
-            data.hasAlpha = tex.format != assets::TextureFormat::Dxt1;
+            data.hasAlpha = decodedTextureHasAlpha(tex.format, tex.pixels);
             data.pixels = std::move(tex.pixels);
             std::uint64_t id = renderer.uploadTexture(data);
             if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
