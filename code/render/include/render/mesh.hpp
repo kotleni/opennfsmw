@@ -17,6 +17,7 @@ struct MeshData {
     std::vector<core::Vec3> colors;
     std::vector<std::uint32_t> indices;  // empty = non-indexed triangle soup
     bool transparent = false;
+    float opacity = 1.0f;  // multiplies sampled alpha (frontend SA alpha)
 };
 
 enum class TextureFormat { Rgba8, Dxt1, Dxt3, Dxt5 };

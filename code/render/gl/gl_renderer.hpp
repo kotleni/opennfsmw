@@ -37,6 +37,7 @@ class GlRenderer final : public IRenderer {
         std::uint32_t indexCount = 0;
         std::uint32_t vertexCount = 0;
         bool transparent = false;
+        float opacity = 1.0f;
     };
 
     bool compileProgram();

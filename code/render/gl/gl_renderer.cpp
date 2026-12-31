@@ -186,6 +186,7 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
     makeBuffer(2, mesh.uvs, 2);
     makeBuffer(3, mesh.colors, 3);
     out.transparent = mesh.transparent;
+    out.opacity = mesh.opacity;
     out.vertexCount = static_cast<std::uint32_t>(mesh.positions.size());
     out.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
     if (!mesh.indices.empty()) {
@@ -225,8 +226,8 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
         texHasAlpha = alphaIt != textureHasAlpha_.end() && alphaIt->second;
     }
     bool transparent = mesh.transparent || texHasAlpha;
-    float alphaScale = 1.0f;
-    if (mesh.transparent && !(useTexture && texHasAlpha)) alphaScale = kTransparentAlpha;
+    float alphaScale = mesh.opacity;
+    if (mesh.transparent && !(useTexture && texHasAlpha)) alphaScale *= kTransparentAlpha;
     if (GLint loc = gl_.getUniformLocation(program_, "uTex"); loc >= 0) gl_.uniform1i(loc, 0);
     if (GLint loc = gl_.getUniformLocation(program_, "uUseTexture"); loc >= 0)
         gl_.uniform1i(loc, useTexture ? 1 : 0);
