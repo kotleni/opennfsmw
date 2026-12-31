@@ -348,6 +348,25 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
             if (triCount > 0 && dotSum / static_cast<double>(triCount) < 0.65) return std::nullopt;
         }
 
+        // Wrong-stream pairings (indices from one 0x134b01 stream applied
+        // to another) connect distant vertices: reject when most local
+        // triangles span >50 m (legit roads/cables stay mostly below).
+        {
+            size_t longTris = 0;
+            size_t triCount = out.part.indices.size() / 3;
+            auto dist2 = [](const core::Vec3& u, const core::Vec3& v) {
+                float dx = u.x - v.x, dy = u.y - v.y, dz = u.z - v.z;
+                return dx * dx + dy * dy + dz * dz;
+            };
+            for (size_t t = 0; t < triCount; ++t) {
+                const core::Vec3& a = out.part.positions[out.part.indices[t * 3]];
+                const core::Vec3& b = out.part.positions[out.part.indices[t * 3 + 1]];
+                const core::Vec3& c = out.part.positions[out.part.indices[t * 3 + 2]];
+                if (dist2(a, b) > 2500.0f || dist2(b, c) > 2500.0f || dist2(c, a) > 2500.0f) ++longTris;
+            }
+            if (triCount > 0 && longTris * 2 > triCount) return std::nullopt;
+        }
+
         if (auto transform = headerTransform(header011); transform) {
             const core::Mat4& m = *transform;
             auto xform = [&m](const core::Vec3& p) {

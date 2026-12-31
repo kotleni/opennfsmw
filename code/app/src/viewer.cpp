@@ -212,26 +212,16 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         }
     }
     // Merge parts by texture to keep draw calls sane (~20k submeshes).
+    // Camera framing uses bounds of rendered parts only (excludes sky/ocean scale).
+    core::Vec3 camMn{1e30f, 1e30f, 1e30f}, camMx{-1e30f, -1e30f, -1e30f};
     std::map<std::uint64_t, render::MeshData> merged;
     for (const assets::GeometryPart& part : model_->parts) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
         // Skip panorama backdrops (PAN_*/SKYDOME): legit giant silhouette
         // cards that read as debris from orbit views; remain in the model.
-        if (part.name.find("PAN_") != std::string::npos || part.name.find("SKYDOME") != std::string::npos)
+        if (part.name.find("PAN_") != std::string::npos || part.name.find("SKYDOME") != std::string::npos ||
+            part.name.find("SHADOWTEST") != std::string::npos || part.name.find("OCEAN") != std::string::npos)
             continue;
-        // Skip sky-dome/ocean-scale parts in the static viewer (they
-        // dominate every framing); they remain in the parsed model.
-        core::Vec3 mn = part.positions.empty() ? core::Vec3{} : part.positions.front();
-        core::Vec3 mx = mn;
-        for (const core::Vec3& p : part.positions) {
-            mn.x = std::min(mn.x, p.x);
-            mn.y = std::min(mn.y, p.y);
-            mn.z = std::min(mn.z, p.z);
-            mx.x = std::max(mx.x, p.x);
-            mx.y = std::max(mx.y, p.y);
-            mx.z = std::max(mx.z, p.z);
-        }
-        if (mx.x - mn.x > 2500.0f || mx.y - mn.y > 2500.0f || mx.z - mn.z > 2500.0f) continue;
         ++renderedParts_;
         renderedVerts_ += part.positions.size();
         renderedIndices_ += part.indices.size();
@@ -241,6 +231,14 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
                 textureId = it->second;
                 break;
             }
+        }
+        for (const core::Vec3& p : part.positions) {
+            camMn.x = std::min(camMn.x, p.x);
+            camMn.y = std::min(camMn.y, p.y);
+            camMn.z = std::min(camMn.z, p.z);
+            camMx.x = std::max(camMx.x, p.x);
+            camMx.y = std::max(camMx.y, p.y);
+            camMx.z = std::max(camMx.z, p.z);
         }
         render::MeshData& out = merged[textureId];
         std::uint32_t offset = static_cast<std::uint32_t>(out.positions.size());
@@ -253,6 +251,11 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     for (auto& [textureId, mesh] : merged)
         viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
     heightGrid_ = assets::buildHeightGrid(*model_);
+    if (camMn.x < camMx.x) {
+        camCenter_ = (camMn + camMx) * 0.5f;
+        camRadius_ = std::max((camMx - camMn).length() * 0.5f, 0.5f);
+        hasCamBounds_ = true;
+    }
     resetCamera();
     core::logInfo(std::format("viewer: track {} loaded ({} parts, {} verts, {} draw groups)", car_,
                               partCount(), vertexCount(), viewParts_.size()));
@@ -263,6 +266,10 @@ void CarViewer::resetCamera() {
     center_ = (model_->boundsMin + model_->boundsMax) * 0.5f;
     core::Vec3 size = model_->boundsMax - model_->boundsMin;
     radius_ = std::max(size.length() * 0.5f, 0.5f);
+    if (hasCamBounds_) {
+        center_ = camCenter_;
+        radius_ = camRadius_;
+    }
     yaw_ = 0.7f;
     pitch_ = trackMode_ ? 0.85f : 0.32f;
     dist_ = radius_ * (trackMode_ ? 1.15f : 2.4f);

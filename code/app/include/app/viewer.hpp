@@ -45,6 +45,9 @@ class CarViewer {
     };
     std::vector<ViewPart> viewParts_;
     bool trackMode_ = false;
+    bool hasCamBounds_ = false;
+    core::Vec3 camCenter_{};
+    float camRadius_ = 0.0f;
     std::optional<assets::HeightGrid> heightGrid_;
     float distOverride_ = 0.0f;
     float pitchOverride_ = -1.0f;
