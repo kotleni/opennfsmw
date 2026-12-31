@@ -14,6 +14,12 @@ struct VehicleInput {
     bool handbrake = false;
 };
 
+struct VehicleParams {
+    float engineAccel = 13.0f;  // m/s^2 at standstill (tapers to top speed)
+    float topSpeed = 78.0f;     // m/s
+    float brakeDecel = 22.0f;   // m/s^2
+};
+
 struct VehicleState {
     core::Vec3 position{};  // world, z up; z is the ground contact point
     core::Vec2 velocity{};  // world x/y planar velocity
@@ -31,12 +37,14 @@ class ArcadeVehicle {
     using GroundHeightFn = std::function<std::optional<float>(float x, float y, float ceilingZ)>;
 
     void reset(const core::Vec3& position, float yaw);
+    void setParams(const VehicleParams& params) { params_ = params; }
     void update(float dt, const VehicleInput& input, const GroundHeightFn& groundAt);
     const VehicleState& state() const { return state_; }
     float speedKmh() const;
 
    private:
     VehicleState state_;
+    VehicleParams params_;
 };
 
 }  // namespace nfsmw::game

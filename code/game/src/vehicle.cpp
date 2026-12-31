@@ -6,9 +6,6 @@
 namespace nfsmw::game {
 namespace {
 
-constexpr float kTopSpeed = 78.0f;     // m/s (~280 km/h)
-constexpr float kEngineAccel = 13.0f;  // m/s^2 at standstill
-constexpr float kBrakeDecel = 22.0f;
 constexpr float kReverseAccel = 9.0f;
 constexpr float kReverseTopSpeed = 14.0f;
 constexpr float kDrag = 0.12f;          // linear drag coefficient
@@ -39,10 +36,11 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundHeig
     float speedR = state_.velocity.x * right.x + state_.velocity.y * right.y;
 
     // Longitudinal forces along forward axis.
-    float accel = input.throttle * kEngineAccel * std::max(0.0f, 1.0f - speedF / kTopSpeed);
+    float accel =
+        input.throttle * params_.engineAccel * std::max(0.0f, 1.0f - speedF / params_.topSpeed);
     if (input.brake > 0.0f) {
         if (speedF > 0.5f)
-            accel -= input.brake * kBrakeDecel;
+            accel -= input.brake * params_.brakeDecel;
         else if (speedF > -kReverseTopSpeed)
             accel -= input.brake * kReverseAccel;
     }
@@ -57,7 +55,7 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundHeig
     state_.velocity.y -= right.y * speedR * kill;
 
     // Steering: yaw rate grows with speed to a point, then tapers; flips in reverse.
-    float speedTaper = 1.35f - 0.9f * std::min(1.0f, std::abs(speedF) / kTopSpeed);
+    float speedTaper = 1.35f - 0.9f * std::min(1.0f, std::abs(speedF) / params_.topSpeed);
     float yawRate = input.steer * std::clamp(speedF / 5.0f, -1.0f, 1.0f) * speedTaper;
     if (input.handbrake && std::abs(speedF) > 3.0f) yawRate *= 1.6f;
     state_.yaw += yawRate * dt;
