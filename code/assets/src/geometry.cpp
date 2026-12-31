@@ -152,10 +152,11 @@ std::optional<core::Mat4> tryHeaderTransform(const std::vector<std::byte>& heade
 // matrix at +64 or +72 depending on the header layout word at +12.
 // Nullopt when neither offset holds a plausible rigid transform.
 std::optional<core::Mat4> headerTransform(const std::vector<std::byte>& header011) {
-    for (size_t base : {size_t{64}, size_t{72}}) {
-        if (auto m = tryHeaderTransform(header011, base)) return m;
-    }
-    return std::nullopt;
+    // Header variant word at +12 selects the matrix offset: low byte 0x16
+    // means the +64 layout (cars, track variant A); otherwise +72.
+    if (header011.size() < 16) return std::nullopt;
+    size_t base = (readU32(header011, 12) & 0xFFu) == 0x16u ? 64 : 72;
+    return tryHeaderTransform(header011, base);
 }
 
 std::optional<core::Mat4> tryHeaderTransform(const std::vector<std::byte>& header011, size_t base) {
@@ -188,6 +189,30 @@ std::optional<core::Mat4> tryHeaderTransform(const std::vector<std::byte>& heade
 struct ParsedSubmesh {
     GeometryPart part;
 };
+
+// Mean |dot(faceNormal, avg vertex normal)| over triangles; ~1 for
+// coherent pairings, lower for mismatched vertex/index streams.
+float normalCoherence(const GeometryPart& part) {
+    double sum = 0.0;
+    size_t triCount = part.indices.size() / 3;
+    size_t counted = 0;
+    for (size_t t = 0; t < triCount; ++t) {
+        const core::Vec3& a = part.positions[part.indices[t * 3]];
+        const core::Vec3& b = part.positions[part.indices[t * 3 + 1]];
+        const core::Vec3& c = part.positions[part.indices[t * 3 + 2]];
+        core::Vec3 face = cross(b - a, c - a);
+        float len = face.length();
+        if (len < 1e-9f) continue;
+        core::Vec3 avg = (part.normals[part.indices[t * 3]] + part.normals[part.indices[t * 3 + 1]] +
+                          part.normals[part.indices[t * 3 + 2]]) *
+                         (1.0f / 3.0f);
+        float alen = avg.length();
+        if (alen < 1e-9f) continue;
+        sum += std::abs(dot(face * (1.0f / len), avg * (1.0f / alen)));
+        ++counted;
+    }
+    return counted > 0 ? static_cast<float>(sum / static_cast<double>(counted)) : 0.0f;
+}
 
 std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
                                           const std::vector<std::byte>& b03,
@@ -379,9 +404,12 @@ std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::str
         // 0x11 prefix words and the 0x12 stride field) selects the vertex
         // layout. Only classes validated against geometry coherence are
         // accepted; packed-track formats are skipped pending decode.
-        if (auto fit = chunks.find(0x134900);
-            fit != chunks.end() && !fit->second.empty()) {
-            if (auto i900 = archive.read(fit->second.front()); i900 && i900->size() >= 16) {
+        {
+            auto fit = chunks.find(0x134900);
+            std::optional<std::vector<std::byte>> i900;
+            if (fit != chunks.end() && !fit->second.empty()) i900 = archive.read(fit->second.front());
+            bool known = false;
+            if (i900 && i900->size() >= 16) {
                 size_t words = i900->size() / 4;
                 size_t at = 0;
                 while (at < words && readU32(*i900, at * 4) == 0x11111111u) ++at;
@@ -389,13 +417,14 @@ std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::str
                     std::uint32_t flags = readU32(*i900, (at + 3) * 4);
                     // Only the standard 36-byte float layout is decoded:
                     // car-family declarations (low byte 0x80) and track
-                    // 0x4000. Packed layouts (other flags) are skipped.
-                    bool known = (flags & 0xFFu) == 0x80u || flags == 0x4000u;
-                    if (!known) {
-                        ++model.skippedParts;
-                        continue;
-                    }
+                    // 0x4000. Packed layouts (other flags, or no readable
+                    // i900 declaration) are skipped.
+                    known = (flags & 0xFFu) == 0x80u || flags == 0x4000u;
                 }
+            }
+            if (!known) {
+                ++model.skippedParts;
+                continue;
             }
         }
         auto b01It = chunks.find(0x134b01);
@@ -411,19 +440,26 @@ std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::str
                 i900ptr = &i900data;
             }
         }
-        // Try each vertex stream against the index buffer(s); the first
-        // combination passing validation wins.
+        // Try each vertex stream against the index buffer(s) and keep
+        // the pairing with the best normal coherence: wrong pairings
+        // (e.g. LOD/shadow stream with another stream's indices) can
+        // pass hard gates yet produce spike triangles.
         std::optional<ParsedSubmesh> parsed;
+        float bestCoherence = -1.0f;
         for (size_t b01Idx : b01It->second) {
             auto b01 = archive.read(b01Idx);
             if (!b01) continue;
             for (size_t b03Idx : b03It->second) {
                 auto b03 = archive.read(b03Idx);
                 if (!b03) continue;
-                parsed = parseSubmesh(*b01, *b03, header, i900ptr);
-                if (parsed) break;
+                auto cand = parseSubmesh(*b01, *b03, header, i900ptr);
+                if (!cand) continue;
+                float coherence = normalCoherence(cand->part);
+                if (coherence > bestCoherence) {
+                    bestCoherence = coherence;
+                    parsed = std::move(cand);
+                }
             }
-            if (parsed) break;
         }
         if (!parsed) {
             ++model.skippedParts;
