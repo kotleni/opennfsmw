@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <map>
 #include <render/renderer.hpp>
+
+#include "gl_loader.hpp"
 
 namespace nfsmw::render {
 
-// Minimal OpenGL driver: viewport + clear only.
-// Real mesh/texture submission lands in milestone behind this interface.
+// OpenGL driver: lambert-shaded textured triangle meshes.
+// A Vulkan driver can replace this behind the same IRenderer interface.
 class GlRenderer final : public IRenderer {
    public:
     bool init(const RendererDesc& desc) override;
@@ -15,10 +18,37 @@ class GlRenderer final : public IRenderer {
     void endFrame() override;
     void resize(int width, int height) override;
     void clear(const core::Color& color) override;
+    std::uint64_t uploadMesh(const MeshData& mesh) override;
+    void drawMesh(std::uint64_t meshId) override;
+    std::uint64_t uploadTexture(const TextureData& texture) override;
+    void bindTexture(std::uint64_t textureId) override;
+    void setMatrices(const core::Mat4& view, const core::Mat4& projection,
+                     const core::Mat4& model) override;
+    void setWireframe(bool enabled) override;
+    std::optional<FrameCapture> captureFrame() override;
     RendererStats stats() const override;
     RenderAPI api() const override { return RenderAPI::OpenGL; }
 
    private:
+    struct GlMesh {
+        GLuint vao = 0;
+        GLuint position = 0, normal = 0, uv = 0, color = 0, indices = 0;
+        std::uint32_t indexCount = 0;
+        std::uint32_t vertexCount = 0;
+    };
+
+    bool compileProgram();
+    void deleteMesh(GlMesh& mesh);
+
+    GlFunctions gl_;
+    GLuint program_ = 0;
+    std::map<std::uint64_t, GlMesh> meshes_;
+    std::map<std::uint64_t, GLuint> textures_;
+    std::uint64_t nextId_ = 1;
+    std::uint64_t boundTexture_ = 0;
+    core::Mat4 view_ = core::Mat4::identity();
+    core::Mat4 projection_ = core::Mat4::identity();
+    core::Mat4 model_ = core::Mat4::identity();
     RendererStats stats_{};
     int width_ = 0;
     int height_ = 0;

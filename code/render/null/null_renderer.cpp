@@ -24,6 +24,26 @@ void NullRenderer::resize(int width, int height) {
 
 void NullRenderer::clear(const core::Color&) { ++stats_.clears; }
 
+std::uint64_t NullRenderer::uploadMesh(const MeshData&) {
+    ++stats_.meshes;
+    return nextId_++;
+}
+
+void NullRenderer::drawMesh(std::uint64_t) { ++stats_.drawCalls; }
+
+std::uint64_t NullRenderer::uploadTexture(const TextureData&) {
+    ++stats_.textures;
+    return nextId_++;
+}
+
+void NullRenderer::bindTexture(std::uint64_t textureId) { boundTexture_ = textureId; }
+
+void NullRenderer::setMatrices(const core::Mat4&, const core::Mat4&, const core::Mat4&) {}
+
+void NullRenderer::setWireframe(bool enabled) { wireframe_ = enabled; }
+
+std::optional<FrameCapture> NullRenderer::captureFrame() { return std::nullopt; }
+
 RendererStats NullRenderer::stats() const { return stats_; }
 
 }  // namespace nfsmw::render
