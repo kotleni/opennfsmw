@@ -16,12 +16,14 @@ struct AppConfig {
     std::string car = "PUNTO";
     std::string
         texture;  // viewer texture mode: "" = per-part auto, "NONE" = clay, else forced substring
-    bool damage = false;     // viewer: include DAMAGE* variant parts (off = clean body)
-    bool track = false;      // static track viewer instead of the car viewer
-    bool drive = false;      // drive mode: track + car under arcade physics
-    bool frontend = false;   // start in the data-driven frontend (menus)
-    float camDist = 0.0f;    // camera distance override (0 = mode default)
-    float camPitch = -1.0f;  // camera pitch override (-1 = mode default)
+    bool damage = false;          // viewer: include DAMAGE* variant parts (off = clean body)
+    bool track = false;           // static track viewer instead of the car viewer
+    bool drive = false;           // drive mode: track + car under arcade physics
+    bool frontend = false;        // start in the data-driven frontend (menus)
+    std::string startScreen;      // frontend dev: initial screen override
+    bool forceNameEntry = false;  // frontend dev: open name entry immediately
+    float camDist = 0.0f;         // camera distance override (0 = mode default)
+    float camPitch = -1.0f;       // camera pitch override (-1 = mode default)
     bool hasCamTarget = false;
     float camTargetX = 0.0f, camTargetY = 0.0f;
     std::string screenshot;  // write PNG on exit (needs GL renderer)

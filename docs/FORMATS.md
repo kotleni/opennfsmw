@@ -400,7 +400,19 @@ local profile exists, `MC_ProfileManager.fng` with a name-entry
 overlay → MainMenu. Profiles use our own save format
 (`save/profile.txt`, key=value) until the original save layout is
 reversed; a new profile owns the starter `PUNTO`. The profile name
-fills the `SH` text slot with hash `0x0013fdfa`.
+fills the `SH` text slot with hash `0x0013fdfa`. New-profile entry
+uses `MC_Bootup.fng` itself: its name-entry group (`Enter Name:`
+label + input box, field `SH` `0xd035e237`) is shown while the
+generic-message sibling group is hidden. Screen building notes
+(confirmed by dump): texture lookup is `Oh` == bundle record hash
+(== script hash of the record name); unresolved `Ot1` images are
+skipped, solid fills (`If>=1` or translucent SA) still draw with
+SA alpha as mesh opacity. The body font (`FONT_MW_BODY`) lives in
+`GLOBAL/GLOBALA.BUN` (`0x30201` + texture bundle); `Sj` 5/6 texts
+use the title font, others the body font. Initial visibility comes
+from the `INIT` scrp colour track (`To`/`Kd` records; `Kd` packs
+little-endian as `0x644b`) multiplied up the `PA` chain, with an
+`INIT` `Sc` follow-on to an alpha-0 state also starting hidden.
 
 ## 4. Known unknowns / next format targets
 

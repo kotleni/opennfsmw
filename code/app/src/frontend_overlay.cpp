@@ -203,19 +203,51 @@ std::uint64_t FrontendRunner::buildTextMesh(const std::string& text, float centr
     return mesh.positions.empty() ? 0 : renderer_->uploadMesh(mesh);
 }
 
+std::uint64_t FrontendRunner::buildTextMeshAt(const FontView& view, const std::string& text,
+                                              float x, float y, float scaleX, float scaleY,
+                                              const core::Vec3& color) {
+    auto findGlyph = [&](unsigned char ch) -> const assets::FrontendGlyph* {
+        auto it = view.glyphs.find(ch);
+        if (it != view.glyphs.end()) return it->second;
+        if (ch >= 'a' && ch <= 'z') {
+            auto up = view.glyphs.find(static_cast<unsigned char>(ch - 'a' + 'A'));
+            if (up != view.glyphs.end()) return up->second;
+        }
+        return nullptr;
+    };
+    render::MeshData mesh;
+    mesh.transparent = true;
+    float penX = x;
+    for (unsigned char ch : text) {
+        const assets::FrontendGlyph* gp = findGlyph(ch);
+        if (!gp) {
+            penX += 8.0f * scaleX;
+            continue;
+        }
+        const auto& g = *gp;
+        float gw = g.width * scaleX, gh = g.height * scaleY;
+        float x0 = penX + g.bearingX * scaleX;
+        float y0 = y - view.cellH * scaleY * 0.5f + g.topOffset * scaleY;
+        core::Vec3 corners[4] = {
+            {x0, y0, 0}, {x0 + gw, y0, 0}, {x0 + gw, y0 + gh, 0}, {x0, y0 + gh, 0}};
+        float u0 = g.atlasX / view.atlasW, v0 = g.atlasY / view.atlasH;
+        float u1 = (g.atlasX + g.width) / view.atlasW, v1 = (g.atlasY + g.height) / view.atlasH;
+        core::Vec2 uvs[4] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+        std::uint32_t base = static_cast<std::uint32_t>(mesh.positions.size());
+        for (int k = 0; k < 4; ++k) {
+            mesh.positions.push_back(corners[k]);
+            mesh.normals.push_back({0, 0, 1});
+            mesh.uvs.push_back(uvs[k]);
+            mesh.colors.push_back(color);
+        }
+        mesh.indices.insert(mesh.indices.end(),
+                            {base, base + 1, base + 2, base, base + 2, base + 3});
+        penX += g.advance * scaleX;
+    }
+    return mesh.positions.empty() ? 0 : renderer_->uploadMesh(mesh);
+}
+
 void FrontendRunner::drawNameEntry(const core::Mat4& proj, float& order) {
-    if (namePanelMesh_ == 0) {
-        core::Vec3 panel[4] = {{-280, -80, 0}, {280, -80, 0}, {280, 90, 0}, {-280, 90, 0}};
-        core::Vec2 zeroUv[4] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
-        namePanelMesh_ =
-            renderer_->uploadMesh(makeQuad(panel, zeroUv, {0.02f, 0.03f, 0.06f}, true));
-        namePromptMesh_ = buildTextMesh("ENTER YOUR NAME", 0, -35, 1.0f, {1, 1, 1});
-    }
-    if (nameBuffer_ != nameTextCached_) {
-        nameTextCached_ = nameBuffer_;
-        nameTextMesh_ =
-            buildTextMesh(nameBuffer_.empty() ? "_" : nameBuffer_ + "_", 0, 25, 1.4f, {1, 1, 1});
-    }
     auto drawWithOrder = [&](std::uint64_t mesh, std::uint64_t tex) {
         if (mesh == 0) return;
         renderer_->setMatrices(core::Mat4::identity(), proj,
@@ -224,9 +256,62 @@ void FrontendRunner::drawNameEntry(const core::Mat4& proj, float& order) {
         renderer_->drawMesh(mesh);
         order += 1.0f;
     };
+    const BuiltScreen* built = nameEntryBuilt_;
+    if (built && built->hasNameField && built->nameFieldFont >= 0) {
+        const FontView& view = fontViews_[static_cast<size_t>(built->nameFieldFont)];
+        if (view.texture != 0) {
+            if (nameBuffer_ != nameTextCached_) {
+                nameTextCached_ = nameBuffer_;
+                nameTextMesh_ =
+                    buildTextMeshAt(view, nameBuffer_, built->nameFieldPos.x, built->nameFieldPos.y,
+                                    built->nameFieldScaleX, built->nameFieldScaleY, {1, 1, 1});
+            }
+            drawWithOrder(nameTextMesh_, view.texture);
+            return;
+        }
+    }
+    if (namePanelMesh_ == 0) {
+        core::Vec3 panel[4] = {{-280, -80, 0}, {280, -80, 0}, {280, 90, 0}, {-280, 90, 0}};
+        core::Vec2 zeroUv[4] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
+        namePanelMesh_ =
+            renderer_->uploadMesh(makeQuad(panel, zeroUv, {0.02f, 0.03f, 0.06f}, true));
+        namePromptMesh_ = buildTextMesh("ENTER YOUR NAME", 0, -35, 0.9f, {1, 1, 1});
+    }
+    if (nameBuffer_ != nameTextCached_) {
+        nameTextCached_ = nameBuffer_;
+        nameTextMesh_ =
+            buildTextMesh(nameBuffer_.empty() ? "_" : nameBuffer_ + "_", 0, 25, 0.9f, {1, 1, 1});
+    }
     drawWithOrder(namePanelMesh_, 0);
     drawWithOrder(namePromptMesh_, fontTexture_);
     drawWithOrder(nameTextMesh_, fontTexture_);
+}
+
+const FrontendRunner::BuiltScreen* FrontendRunner::showNameEntryScreen() {
+    auto it = data_->screens.find("MC_Bootup.fng");
+    if (it == data_->screens.end()) return showScreen("MC_ProfileManager.fng");
+    const auto& objs = it->second.objects;
+    std::unordered_map<std::uint32_t, int> byOp;
+    for (int i = 0; i < static_cast<int>(objs.size()); ++i) byOp[objs[i].hashOP] = i;
+    forceHiddenOps_.clear();
+    forceShowOp_ = 0;
+    for (const auto& o : objs) {
+        if (o.typeOt != 2 || !o.paramPA || !o.text ||
+            o.text->find("Enter Name") == std::string::npos)
+            continue;
+        auto git = byOp.find(*o.paramPA);
+        if (git == byOp.end() || !objs[static_cast<size_t>(git->second)].paramPA) break;
+        std::uint32_t groupOp = *o.paramPA;
+        forceShowOp_ = groupOp;
+        std::uint32_t rootOp = *objs[static_cast<size_t>(git->second)].paramPA;
+        for (const auto& sibling : objs)
+            if (sibling.typeOt == 5 && sibling.paramPA && *sibling.paramPA == rootOp &&
+                sibling.hashOP != groupOp)
+                forceHiddenOps_.insert(sibling.hashOP);
+        break;
+    }
+    builtByName_.erase("MC_Bootup.fng");
+    return showScreen("MC_Bootup.fng");
 }
 
 }  // namespace nfsmw::app

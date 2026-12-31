@@ -199,6 +199,8 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
     if (config.frontend) {
         FrontendRunner runner;
         if (!runner.init(game.fileSystem(), *renderer)) return 5;
+        runner.setStartScreen(config.startScreen);
+        runner.setForceNameEntry(config.forceNameEntry);
         if (runner.run(*window, config.maxFrames, config.screenshot) ==
             FrontendRunner::Result::Exit) {
             debugUi->shutdown();

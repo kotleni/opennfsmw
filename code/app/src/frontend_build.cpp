@@ -129,53 +129,71 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
     };
     for (int i = 0; i < static_cast<int>(objs.size()); ++i) computeAbs(i, 0);
 
-    // Font glyph lookup and atlas texture.
-    std::unordered_map<unsigned, const assets::FrontendGlyph*> glyphByCode;
-    std::uint64_t fontTexture = 0;
-    float atlasW = 512, atlasH = 512, cellH = 32;
-    if (titleFont_) {
-        for (const auto& g : titleFont_->glyphs) {
-            glyphByCode[g.code] = &g;
-            cellH = std::max(cellH, static_cast<float>(g.topOffset + g.height));
-        }
-        std::string want = normalizeName(titleFont_->bitmapName);
-        size_t dot = titleFont_->bitmapName.find_last_of('.');
-        if (dot != std::string::npos) want = normalizeName(titleFont_->bitmapName.substr(0, dot));
-        std::string stem = want.empty() ? std::string("MWTITLE") : want;
-        for (const auto& [name, id] : textureByNormalizedName_) {
-            if (name == stem || name.find(stem) != std::string::npos) {
-                fontTexture = id;
-                break;
-            }
-        }
-        for (const auto& t : data_->textures) {
-            if (normalizeName(t.name) == stem ||
-                normalizeName(t.name).find(stem) != std::string::npos) {
-                atlasW = static_cast<float>(std::max(t.width, 1));
-                atlasH = static_cast<float>(std::max(t.height, 1));
-                break;
-            }
-        }
-    }
-
     std::vector<DrawItem> items;
-    int unresolvedTex = 0, textItems = 0;
+    int unresolvedTex = 0, textItems = 0, hiddenItems = 0;
     for (int i = 0; i < static_cast<int>(objs.size()); ++i) {
         const auto& o = objs[i];
         const AbsTransform& tr = abs[i];
-        unsigned alpha = o.stateSA.size() > 12 ? static_cast<unsigned char>(o.stateSA[12]) : 255;
-        if (alpha == 0 || tr.scale[2] == 0.0f) continue;
-        // Hidden at INIT when the INIT state's colour track starts at alpha 0.
-        bool hiddenAtInit = false;
-        for (const auto& prim : o.primitives) {
-            if (prim.shapeHash != scriptHash("INIT")) continue;
+        // Effective alpha: INIT-state colour track (Kd tag packs 'K','d'
+        // little-endian as 0x644b), else SA alpha; ancestors multiply.
+        auto stateColourAlpha = [&](const assets::FrontendPrimitive& prim, int& alpha) -> bool {
             for (size_t r = 0; r + 1 < prim.records.size(); ++r) {
                 if (prim.records[r].tag == 0x6f54 && prim.records[r].word(0) == 0 &&
-                    prim.records[r + 1].tag == 0x646b && prim.records[r + 1].word(4) == 0)
-                    hiddenAtInit = true;
+                    prim.records[r + 1].tag == 0x644b) {
+                    alpha = static_cast<int>(prim.records[r + 1].word(4) & 0xFF);
+                    return true;
+                }
+            }
+            return false;
+        };
+        auto ownInitAlpha = [&](const assets::FrontendObject& obj, bool ignoreSc) -> int {
+            int saAlpha =
+                obj.stateSA.size() > 12 ? static_cast<unsigned char>(obj.stateSA[12]) : 255;
+            for (const auto& prim : obj.primitives) {
+                if (prim.shapeHash != scriptHash("INIT")) continue;
+                if (!ignoreSc) {
+                    // INIT Sc follow-on to an alpha-0 state starts hidden.
+                    for (const auto& rec : prim.records) {
+                        if (rec.tag != 0x6353) continue;  // 'Sc'
+                        for (const auto& target : obj.primitives) {
+                            int ta = 0;
+                            if (target.shapeHash == rec.word(0) && stateColourAlpha(target, ta) &&
+                                ta == 0)
+                                return 0;
+                        }
+                    }
+                }
+                int a = 0;
+                if (stateColourAlpha(prim, a)) return a;
+            }
+            return saAlpha;
+        };
+        float effAlpha = 1.0f;
+        bool forceHidden = false;
+        bool forceShow = false;
+        {
+            int cur = i;
+            for (int depth = 0; depth < 16 && cur >= 0; ++depth) {
+                if (forceHiddenOps_.count(objs[static_cast<size_t>(cur)].hashOP))
+                    forceHidden = true;
+                // MainMenu: prompt-bar variant (OP ea545) duplicates the always-on
+                // Game Stats/Quit button containers at the same spot; keep buttons.
+                if (screen->name == "MainMenu.fng" &&
+                    objs[static_cast<size_t>(cur)].hashOP == 0xea545)
+                    forceHidden = true;
+                if (forceShowOp_ != 0 && objs[static_cast<size_t>(cur)].hashOP == forceShowOp_)
+                    forceShow = true;
+                effAlpha *= ownInitAlpha(objs[static_cast<size_t>(cur)], forceShow) / 255.0f;
+                auto pit = objs[static_cast<size_t>(cur)].paramPA
+                               ? indexByOp.find(*objs[static_cast<size_t>(cur)].paramPA)
+                               : indexByOp.end();
+                cur = pit == indexByOp.end() ? -1 : pit->second;
             }
         }
-        if (hiddenAtInit) continue;
+        if (forceHidden || effAlpha <= 0.001f || tr.scale[2] == 0.0f) {
+            ++hiddenItems;
+            continue;
+        }
         core::Vec3 tint{static_cast<float>(static_cast<unsigned char>(o.stateSA[0])) / 255.0f,
                         o.stateSA.size() > 4
                             ? static_cast<float>(static_cast<unsigned char>(o.stateSA[4])) / 255.0f
@@ -186,7 +204,9 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
         auto placeQuad = [&](const core::Vec3 corners[4], const core::Vec2 uvs[4],
                              std::uint64_t tex, bool transparent) {
             DrawItem item;
-            item.mesh = renderer_->uploadMesh(quadMesh(corners, uvs, tint, transparent));
+            auto mesh = quadMesh(corners, uvs, tint, transparent);
+            mesh.opacity = effAlpha;
+            item.mesh = renderer_->uploadMesh(mesh);
             item.texture = tex;
             item.z = tr.pos.z;
             item.typeOt = static_cast<int>(o.typeOt);
@@ -194,9 +214,8 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
             items.push_back(item);
         };
         if (o.typeOt == 1) {
-            float w = saFloat(o, 14) * std::abs(tr.scale[0]),
-                  h = saFloat(o, 15) * std::abs(tr.scale[1]);
-            if (w <= 0 || h <= 0) continue;
+            float w = saFloat(o, 14), h = saFloat(o, 15);
+            if (w == 0.0f || h == 0.0f) continue;
             float ru = saFloat(o, 19), rv = saFloat(o, 20);
             if (ru == 0.0f) ru = 1.0f;
             if (rv == 0.0f) rv = 1.0f;
@@ -204,24 +223,58 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                 {-w / 2, -h / 2, 0}, {w / 2, -h / 2, 0}, {w / 2, h / 2, 0}, {-w / 2, h / 2, 0}};
             core::Vec3 corners[4];
             for (int k = 0; k < 4; ++k) {
-                corners[k] = tr.pos + quatRotate(tr.quat, local[k]);
+                core::Vec3 scaled{local[k].x * tr.scale[0], local[k].y * tr.scale[1], 0};
+                corners[k] = tr.pos + quatRotate(tr.quat, scaled);
                 corners[k].z = 0.0f;  // painter order controls depth, not design z
             }
             core::Vec2 uvs[4] = {{0, 1}, {ru, 1}, {ru, 0}, {0, 0}};
-            std::uint64_t tex = textureForResource(*screen, o.hashOh);
-            if (tex == 0) ++unresolvedTex;
-            placeQuad(corners, uvs, tex, tex == 0 && alpha < 255);
-        } else if (o.typeOt == 2 && titleFont_ && fontTexture != 0) {
+            std::uint64_t tex = textureForResource(o.hashOh);
+            if (tex == 0) {
+                ++unresolvedTex;
+                // Missing texture: keep solid-fill overlays (If>=1 or translucent),
+                // skip textured images instead of painting solid blocks.
+                bool solidFill = o.ifWord.value_or(0) >= 1 || effAlpha < 0.999f;
+                if (!solidFill) continue;
+            }
+            placeQuad(corners, uvs, tex, true);
+        } else if (o.typeOt == 2) {
+            const bool isNameField = o.hashSH && *o.hashSH == 0xd035e237u;
+            std::uint32_t style = o.sjWord.value_or(0);
+            int viewIdx = (style == 5 || style == 6)
+                              ? titleFontView_
+                              : (bodyFontView_ >= 0 ? bodyFontView_ : titleFontView_);
+            if (isNameField) {
+                built.hasNameField = true;
+                built.nameFieldPos = tr.pos;
+                built.nameFieldScaleX = tr.scale[0];
+                built.nameFieldScaleY = tr.scale[1];
+                built.nameFieldFont = viewIdx;
+            }
+            if (viewIdx < 0) continue;
+            const FontView& view = fontViews_[static_cast<size_t>(viewIdx)];
+            if (view.texture == 0) {
+                ++unresolvedTex;
+                continue;
+            }
+            if (isNameField) continue;  // runner draws typed text there
+            // Editor placeholder texts are runtime slots (option title, buttons).
+            if (o.text && (*o.text == "Option title" || *o.text == "Button 1" ||
+                           *o.text == "Button 2" || *o.text == "Button 3"))
+                continue;
             std::string text = textForObject(o);
             if (text.empty()) continue;
             float ts = saFloat(o, 14);
             if (ts == 0.0f) ts = 1.0f;
+            float tsy = saFloat(o, 15);
+            if (tsy == 0.0f) tsy = ts;
+            float parentScaleX = tr.scale[0] / ts;
+            float parentScaleY = tr.scale[1] / tsy;
             auto findGlyph = [&](unsigned char ch) -> const assets::FrontendGlyph* {
-                auto it = glyphByCode.find(ch);
-                if (it != glyphByCode.end()) return it->second;
+                auto it = view.glyphs.find(ch);
+                if (it != view.glyphs.end()) return it->second;
                 if (ch >= 'a' && ch <= 'z') {
-                    auto up = glyphByCode.find(static_cast<unsigned char>(ch - 'a' + 'A'));
-                    if (up != glyphByCode.end()) return up->second;
+                    auto up = view.glyphs.find(static_cast<unsigned char>(ch - 'a' + 'A'));
+                    if (up != view.glyphs.end()) return up->second;
                 }
                 return nullptr;
             };
@@ -229,43 +282,49 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
             for (unsigned char ch : text) {
                 if (const auto* g = findGlyph(ch)) total += g->advance * ts;
             }
-            std::uint32_t style = o.sjWord.value_or(0);
             float startX = tr.pos.x;
-            if (style == 1 || style == 5 || style == 6)
-                startX -= total * 0.5f;
+            float wrapW0 = o.swWord.value_or(0);
+            if (style == 6 && wrapW0 == 0)
+                startX -= total * parentScaleX;  // Sj6 label with no box: right-aligned
+            else if (style == 1 || style == 5 || style == 6)
+                startX -= total * 0.5f * parentScaleX;
             else if (style == 2)
-                startX -= total;
+                startX -= total * parentScaleX;
             float wrapW = o.swWord.value_or(0);
             float penX = startX, penY = tr.pos.y;
             render::MeshData mesh;
             mesh.transparent = true;
+            mesh.opacity = effAlpha;
             for (unsigned char ch : text) {
                 if (ch == '\n') {
                     penX = startX;
-                    penY += cellH * 1.25f * ts;
+                    penY += view.cellH * 1.25f * ts * parentScaleY;
                     continue;
                 }
                 const assets::FrontendGlyph* gp = findGlyph(ch);
                 if (!gp) continue;
                 const auto& g = *gp;
-                if (wrapW > 0 && penX + g.advance * ts > startX + wrapW && penX > startX &&
-                    ch == ' ') {
+                if (wrapW > 0 && penX + g.advance * ts * parentScaleX > startX + wrapW &&
+                    penX > startX && ch == ' ') {
                     penX = startX;
-                    penY += cellH * 1.25f * ts;
+                    penY += view.cellH * 1.25f * ts * parentScaleY;
                 }
                 float gw = g.width * ts, gh = g.height * ts;
-                float x0 = penX + g.bearingX * ts;
-                float y0 = penY - cellH * ts * 0.5f + g.topOffset * ts;
-                core::Vec3 local[4] = {{x0 - tr.pos.x, y0 - tr.pos.y, 0},
-                                       {x0 + gw - tr.pos.x, y0 - tr.pos.y, 0},
-                                       {x0 + gw - tr.pos.x, y0 + gh - tr.pos.y, 0},
-                                       {x0 - tr.pos.x, y0 + gh - tr.pos.y, 0}};
-                float u0 = g.atlasX / atlasW, v0 = g.atlasY / atlasH;
-                float u1 = (g.atlasX + g.width) / atlasW, v1 = (g.atlasY + g.height) / atlasH;
+                float x0 = penX + g.bearingX * ts * parentScaleX;
+                float y0 = penY - view.cellH * ts * parentScaleY * 0.5f +
+                           static_cast<float>(g.topOffset) * ts * parentScaleY;
+                core::Vec3 local[4] = {
+                    {x0 - tr.pos.x, y0 - tr.pos.y, 0},
+                    {x0 + gw * parentScaleX - tr.pos.x, y0 - tr.pos.y, 0},
+                    {x0 + gw * parentScaleX - tr.pos.x, y0 + gh * parentScaleY - tr.pos.y, 0},
+                    {x0 - tr.pos.x, y0 + gh * parentScaleY - tr.pos.y, 0}};
+                float u0 = g.atlasX / view.atlasW, v0 = g.atlasY / view.atlasH;
+                float u1 = (g.atlasX + g.width) / view.atlasW,
+                      v1 = (g.atlasY + g.height) / view.atlasH;
                 core::Vec2 guv[4] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
                 std::uint32_t base = static_cast<std::uint32_t>(mesh.positions.size());
                 for (int k = 0; k < 4; ++k) {
-                    core::Vec3 corner = tr.pos + quatRotate(tr.quat, local[k]);
+                    core::Vec3 corner = tr.pos + quatRotate(tr.quat, {local[k].x, local[k].y, 0});
                     corner.z = 0.0f;
                     mesh.positions.push_back(corner);
                     mesh.normals.push_back({0, 0, 1});
@@ -274,13 +333,13 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                 }
                 mesh.indices.insert(mesh.indices.end(),
                                     {base, base + 1, base + 2, base, base + 2, base + 3});
-                penX += g.advance * ts;
+                penX += g.advance * ts * parentScaleX;
             }
             if (!mesh.positions.empty()) {
                 ++textItems;
                 DrawItem item;
                 item.mesh = renderer_->uploadMesh(mesh);
-                item.texture = fontTexture;
+                item.texture = view.texture;
                 item.z = tr.pos.z;
                 item.typeOt = 2;
                 item.order = i;
@@ -288,6 +347,7 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
             }
         }
     }
+
     std::sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) {
         if (a.z != b.z) return a.z > b.z;
         if (a.typeOt != b.typeOt) return a.typeOt < b.typeOt;
@@ -407,9 +467,9 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
     }
     core::logInfo(
         std::format("frontend: screen {} objects={} items={} textItems={} unresolvedTex={} "
-                    "focusables={}",
+                    "focusables={} hidden={}",
                     screen->name, objs.size(), built.items.size(), textItems, unresolvedTex,
-                    built.focusables.size()));
+                    built.focusables.size(), hiddenItems));
     std::string key = screen->name;
     builtByName_[key] = std::move(built);
     return &builtByName_[key];

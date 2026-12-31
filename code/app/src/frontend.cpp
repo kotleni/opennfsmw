@@ -24,7 +24,6 @@ std::uint32_t scriptHash(const std::string& text) {
     }
     return h;
 }
-
 std::string normalizeName(const std::string& name) {
     std::string out;
     for (char ch : name) {
@@ -34,7 +33,6 @@ std::string normalizeName(const std::string& name) {
     }
     return out;
 }
-
 std::string stemOf(const std::string& resource) {
     size_t slash = resource.find_last_of("\\/");
     std::string base = slash == std::string::npos ? resource : resource.substr(slash + 1);
@@ -42,7 +40,6 @@ std::string stemOf(const std::string& resource) {
     if (dot != std::string::npos) base = base.substr(0, dot);
     return normalizeName(base);
 }
-
 std::vector<std::string> splitTokens(const std::vector<std::byte>& data, size_t offset) {
     std::vector<std::string> out;
     if (offset >= data.size()) return out;
@@ -82,6 +79,27 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
             for (auto& t : extra) data_->textures.push_back(std::move(t));
         }
     }
+    // Body font + atlas live in GLOBALA.BUN (title font is in FrontB).
+    if (auto ga = fs::openArchive(fs, "GLOBAL/GLOBALA.BUN")) {
+        auto extra = assets::parseTextures(*ga);
+        for (auto& t : extra) data_->textures.push_back(std::move(t));
+        int fontsAdded = 0;
+        for (size_t i = 0; i < ga->entries().size(); ++i) {
+            if ((ga->entries()[i].typeId & 0x7FFFFFFFu) != 0x30201) continue;
+            auto payload = ga->read(i);
+            if (!payload) continue;
+            auto font = assets::parseFont(*payload);
+            if (!font) continue;
+            bool dup = false;
+            for (const auto& f : data_->fonts) dup = dup || f.name == font->name;
+            if (!dup) {
+                data_->fonts.push_back(std::move(*font));
+                ++fontsAdded;
+            }
+        }
+        core::logInfo(std::format("frontend: GLOBALA merged {} textures, {} fonts", extra.size(),
+                                  fontsAdded));
+    }
     for (auto& tex : data_->textures) {
         render::TextureData td;
         td.width = tex.width;
@@ -93,12 +111,12 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
         td.pixels = tex.pixels;
         std::string key = normalizeName(tex.name);
         std::uint64_t id = renderer.uploadTexture(td);
-        if (!textureByNormalizedName_.count(key)) textureByNormalizedName_[key] = id;
-    }
-    for (auto& font : data_->fonts) {
-        if (normalizeName(font.name).find("TITLE") != std::string::npos) titleFont_ = &font;
-        std::string atlasKey = normalizeName(font.bitmapName);
-        (void)atlasKey;
+        if (!textureByNormalizedName_.count(key)) {
+            textureByNormalizedName_[key] = id;
+            // Ot1 Oh == scriptHash(texture name) == bundle record hash.
+            textureByHash_[tex.hash] = id;
+            textureByHash_[scriptHash(normalizeName(stemOf(tex.name)))] = id;
+        }
     }
     if (auto corner = textureByNormalizedName_.find("CORNERCROSSHAIR");
         corner != textureByNormalizedName_.end())
@@ -125,25 +143,53 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
         }
         core::logInfo(std::format("frontend: {} garage vehicles", vehicles_.size()));
     }
-    if (titleFont_) {
-        for (const auto& g : titleFont_->glyphs) glyphByCode_[g.code] = &g;
-        std::string stem = normalizeName(
-            titleFont_->bitmapName.substr(0, titleFont_->bitmapName.find_last_of('.')));
-        for (const auto& [name, id] : textureByNormalizedName_) {
-            if (name == stem || name.find(stem) != std::string::npos) {
-                fontTexture_ = id;
+    for (auto& font : data_->fonts) {
+        FontView view;
+        view.font = &font;
+        std::string fname = normalizeName(font.name);
+        view.isTitle = fname.find("TITLE") != std::string::npos;
+        view.cellH = 1.0f;
+        for (const auto& g : font.glyphs) {
+            view.glyphs[g.code] = &g;
+            view.cellH = std::max(view.cellH, static_cast<float>(g.topOffset + g.height));
+        }
+        std::string stem = normalizeName(stemOf(font.bitmapName));
+        if (auto it = textureByNormalizedName_.find(stem); it != textureByNormalizedName_.end())
+            view.texture = it->second;
+        else
+            for (const auto& [name, id] : textureByNormalizedName_)
+                if (name.find(stem) != std::string::npos) {
+                    view.texture = id;
+                    break;
+                }
+        for (const auto& t : data_->textures) {
+            std::string tn = normalizeName(t.name);
+            if (tn == stem || tn.find(stem) != std::string::npos) {
+                view.atlasW = static_cast<float>(std::max(t.width, 1));
+                view.atlasH = static_cast<float>(std::max(t.height, 1));
                 break;
             }
         }
-        for (const auto& t : data_->textures) {
-            if (normalizeName(t.name) == stem ||
-                normalizeName(t.name).find(stem) != std::string::npos) {
-                atlasW_ = static_cast<float>(std::max(t.width, 1));
-                atlasH_ = static_cast<float>(std::max(t.height, 1));
-                break;
-            }
+        int idx = static_cast<int>(fontViews_.size());
+        fontViews_.push_back(std::move(view));
+        if (fontViews_.back().isTitle) {
+            if (titleFontView_ < 0) titleFontView_ = idx;
+        } else if (fname.find("BODY") != std::string::npos) {
+            bodyFontView_ = idx;
+        } else if (bodyFontView_ < 0 && fname.find("NUMBER") == std::string::npos) {
+            bodyFontView_ = idx;
         }
     }
+    if (titleFontView_ >= 0) {
+        const FontView& tv = fontViews_[static_cast<size_t>(titleFontView_)];
+        titleFont_ = tv.font;
+        glyphByCode_ = tv.glyphs;
+        fontTexture_ = tv.texture;
+        atlasW_ = tv.atlasW;
+        atlasH_ = tv.atlasH;
+    }
+    core::logInfo(std::format("frontend: fonts={} bodyView={} titleView={}", fontViews_.size(),
+                              bodyFontView_, titleFontView_));
     // String tables: token-index aligned keys/values after a binary index.
     if (auto labels = fs.read("LANGUAGES/Labels.bin"); labels) {
         if (auto english = fs.read("LANGUAGES/English.bin"); english) {
@@ -174,54 +220,9 @@ std::string FrontendRunner::textForObject(const assets::FrontendObject& obj) con
     return {};
 }
 
-std::uint64_t FrontendRunner::textureForResource(const assets::FrontendScreen& screen,
-                                                 std::uint32_t hashOh) const {
-    auto upperCopy = [](std::string s) {
-        for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        return s;
-    };
-    auto lookupByStem = [&](const std::string& want) -> std::uint64_t {
-        if (auto it = textureByNormalizedName_.find(want); it != textureByNormalizedName_.end())
-            return it->second;
-        for (const auto& [name, id] : textureByNormalizedName_) {
-            if (name.rfind(want, 0) == 0 || name.find(want) != std::string::npos) return id;
-        }
-        return 0;
-    };
-    for (const std::string& resource : screen.resources) {
-        size_t slash = resource.find_last_of("\\/");
-        std::string base = slash == std::string::npos ? resource : resource.substr(slash + 1);
-        size_t dot = base.find_last_of('.');
-        std::string stemOrig = dot == std::string::npos ? base : base.substr(0, dot);
-        std::string want = stemOf(resource);
-        if (scriptHash(upperCopy(stemOrig)) == hashOh || scriptHash(want) == hashOh ||
-            scriptHash(upperCopy(base)) == hashOh)
-            return lookupByStem(want);
-    }
-    for (const auto& tex : data_->textures) {
-        if (tex.hash == hashOh || scriptHash(normalizeName(tex.name)) == hashOh)
-            return lookupByStem(normalizeName(tex.name));
-    }
-    // RsRq requests carry the texture record hash for their resource.
-    {
-        size_t offset = 0;
-        for (size_t i = 0; i < screen.resources.size(); ++i) {
-            const std::string& resource = screen.resources[i];
-            size_t slash = resource.find_last_of("\\/");
-            std::string base = slash == std::string::npos ? resource : resource.substr(slash + 1);
-            size_t dot = base.find_last_of('.');
-            std::string stemOrig = dot == std::string::npos ? base : base.substr(0, dot);
-            if (i < screen.resourceRequests.size() &&
-                screen.resourceRequests[i].nameOffset == offset &&
-                scriptHash(upperCopy(stemOrig)) == hashOh) {
-                std::uint32_t reqHash = screen.resourceRequests[i].hash;
-                for (const auto& tex : data_->textures)
-                    if (tex.hash == reqHash) return lookupByStem(normalizeName(tex.name));
-                return lookupByStem(stemOf(resource));
-            }
-            offset += resource.size() + 1;
-        }
-    }
+std::uint64_t FrontendRunner::textureForResource(std::uint32_t hashOh) const {
+    // Ot1 Oh is the script hash of the texture record name (== record hash).
+    if (auto it = textureByHash_.find(hashOh); it != textureByHash_.end()) return it->second;
     return 0;
 }
 
@@ -267,9 +268,18 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                               : data_->screens.count("Loading.fng")    ? "Loading.fng"
                               : data_->screens.count("PressStart.fng") ? "PressStart.fng"
                                                                        : "MainMenu.fng";
+    if (!startScreen_.empty() && data_->screens.count(startScreen_)) startScreen = startScreen_;
     std::vector<std::string> stack{startScreen};
     const BuiltScreen* current = showScreen(startScreen);
     if (!current) return Result::Exit;
+    if (forceNameEntry_ && !profile_) {
+        if (const BuiltScreen* ne = showNameEntryScreen()) {
+            stack.back() = ne->screen->name;
+            current = ne;
+            nameEntryBuilt_ = ne;
+            nameEntryOpen_ = true;
+        }
+    }
     int focusIndex = 0;
     std::string prevKeys;
     int frame = 0;
@@ -321,9 +331,10 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
             advancedFromTitle = true;
         } else if (topName == "PressStart.fng" && (confirm || navNext || navPrev)) {
             if (!profile_) {
-                if (const BuiltScreen* mc = showScreen("MC_ProfileManager.fng")) {
-                    stack.push_back("MC_ProfileManager.fng");
-                    current = mc;
+                if (const BuiltScreen* ne = showNameEntryScreen()) {
+                    stack.push_back(ne->screen->name);
+                    current = ne;
+                    nameEntryBuilt_ = ne;
                 }
                 nameEntryOpen_ = true;
                 nameEntryJustOpened = true;
@@ -394,12 +405,18 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                     profile_ = created;
                     saveProfile(profilePath_, created);
                     nameEntryOpen_ = false;
+                    nameEntryBuilt_ = nullptr;
+                    forceHiddenOps_.clear();
+                    forceShowOp_ = 0;
                     stack.push_back("MainMenu.fng");
                     current = showScreen("MainMenu.fng");
                     focusIndex = 0;
                 }
             } else if (!nameEntryJustOpened && back) {
                 nameEntryOpen_ = false;
+                nameEntryBuilt_ = nullptr;
+                forceHiddenOps_.clear();
+                forceShowOp_ = 0;
                 if (stack.size() > 1) {
                     stack.pop_back();
                     current = showScreen(stack.back());

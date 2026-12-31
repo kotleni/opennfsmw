@@ -13,6 +13,7 @@
 #include <render/renderer.hpp>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace nfsmw::app {
@@ -27,6 +28,8 @@ class FrontendRunner {
     bool init(fs::IFileSystem& fs, render::IRenderer& renderer);
     Result run(platform::IWindow& window, int maxFrames, const std::string& screenshotPath);
     const std::string& selectedCar() const { return selectedCar_; }
+    void setStartScreen(std::string name) { startScreen_ = std::move(name); }
+    void setForceNameEntry(bool on) { forceNameEntry_ = on; }
 
    private:
     struct DrawItem {
@@ -47,6 +50,18 @@ class FrontendRunner {
         const assets::FrontendScreen* screen = nullptr;
         std::vector<DrawItem> items;  // painter order
         std::vector<Focusable> focusables;
+        // MC_Bootup name-entry field (Ot2 SH 0xd035e237), drawn dynamically.
+        bool hasNameField = false;
+        core::Vec3 nameFieldPos;
+        float nameFieldScaleX = 1, nameFieldScaleY = 1;
+        int nameFieldFont = -1;
+    };
+    struct FontView {
+        const assets::FrontendFont* font = nullptr;
+        std::unordered_map<unsigned, const assets::FrontendGlyph*> glyphs;
+        std::uint64_t texture = 0;
+        float atlasW = 512, atlasH = 512, cellH = 32;
+        bool isTitle = false;
     };
 
     const BuiltScreen* showScreen(const std::string& name);
@@ -56,9 +71,11 @@ class FrontendRunner {
     void drawNameEntry(const core::Mat4& proj, float& order);
     std::uint64_t buildTextMesh(const std::string& text, float centreX, float centreY, float scale,
                                 const core::Vec3& color);
-    std::uint64_t textureForResource(const assets::FrontendScreen& screen,
-                                     std::uint32_t hashOh) const;
+    std::uint64_t buildTextMeshAt(const FontView& view, const std::string& text, float x, float y,
+                                  float scaleX, float scaleY, const core::Vec3& color);
+    std::uint64_t textureForResource(std::uint32_t hashOh) const;
     std::string textForObject(const assets::FrontendObject& obj) const;
+    const BuiltScreen* showNameEntryScreen();
 
     render::IRenderer* renderer_ = nullptr;
     std::optional<assets::FrontendData> data_;
@@ -79,6 +96,14 @@ class FrontendRunner {
     std::uint64_t fontTexture_ = 0;
     float atlasW_ = 512, atlasH_ = 512;
     std::unordered_map<unsigned, const assets::FrontendGlyph*> glyphByCode_;
+    std::unordered_map<std::uint32_t, std::uint64_t> textureByHash_;
+    std::vector<FontView> fontViews_;
+    int bodyFontView_ = -1, titleFontView_ = -1;
+    std::unordered_set<std::uint32_t> forceHiddenOps_;
+    std::uint32_t forceShowOp_ = 0;
+    std::string startScreen_;
+    bool forceNameEntry_ = false;
+    const BuiltScreen* nameEntryBuilt_ = nullptr;
     std::optional<Profile> profile_;
     std::filesystem::path profilePath_;
     bool nameEntryOpen_ = false;
