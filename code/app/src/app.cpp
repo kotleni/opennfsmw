@@ -9,6 +9,7 @@
 #include <assets/texture.hpp>
 #include <assets/texture_info.hpp>
 #include <assets/track_height.hpp>
+#include <assets/vpak.hpp>
 #include <audio/audio_engine.hpp>
 #include <chrono>
 #include <core/log.hpp>
@@ -98,6 +99,20 @@ int runSmokeTest(const AppConfig& config, const std::string& gameDir) {
             auto decoded = assets::parseTextures(*texArchive);
             core::logInfo(std::format("smoke: car textures decoded={}", decoded.size()));
             if (decoded.empty()) carOk = false;
+        }
+        if (auto attr = game.fileSystem().read("GLOBAL/attributes.bin"); attr) {
+            auto tuning = assets::loadCarTuning(*attr, "911gt2");
+            if (!tuning || !tuning->found) {
+                core::logError("smoke: 911gt2 tuning not found in attributes.bin");
+                carOk = false;
+            } else {
+                float peak = 0.0f;
+                for (float t : tuning->torqueCurve) peak = std::max(peak, t);
+                core::logInfo(std::format(
+                    "smoke: tuning 911gt2 mass={:.0f} peakTorque={:.0f} "
+                    "wheelBase={:.3f} gears={}",
+                    tuning->massKg, peak, tuning->wheelBase, tuning->gearRatios.size()));
+            }
         }
         if (config.track) {
             auto trackArchive = fs::openArchive(game.fileSystem(), "TRACKS/STREAML2RA.BUN");

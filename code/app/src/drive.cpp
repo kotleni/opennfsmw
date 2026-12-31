@@ -3,6 +3,7 @@
 #include <app/drive.hpp>
 #include <assets/geometry.hpp>
 #include <assets/track_height.hpp>
+#include <assets/vpak.hpp>
 #include <cmath>
 #include <core/log.hpp>
 #include <format>
@@ -32,6 +33,33 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
                            const std::string& textureSubstring, bool showDamage) {
     if (!trackViewer_.initTrack(fs, renderer)) return false;
     if (!carViewer_.init(fs, renderer, car, textureSubstring, showDamage)) return false;
+    // Real tuning from attributes.bin when available (VPAK).
+    if (auto attr = fs.read("GLOBAL/attributes.bin")) {
+        std::string lower = car;
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return std::tolower(c); });
+        if (auto tuning = assets::loadCarTuning(*attr, lower); tuning && tuning->found) {
+            float peak = 300.0f;
+            for (float t : tuning->torqueCurve) peak = std::max(peak, t);
+            float gear1 = 3.0f;
+            for (float g : tuning->gearRatios) gear1 = std::max(gear1, g);
+            float minGear = gear1;
+            for (float g : tuning->gearRatios)
+                if (g > 0.1f) minGear = std::min(minGear, g);
+            game::VehicleParams params;
+            params.engineAccel = std::clamp(
+                peak * gear1 * tuning->finalGear / (0.33f * tuning->massKg), 5.0f, 16.0f);
+            params.topSpeed = std::clamp(
+                tuning->redLineRpm / 60.0f * 2.07f / (minGear * tuning->finalGear), 50.0f, 95.0f);
+            params.brakeDecel = std::clamp(30000.0f / tuning->massKg, 14.0f, 26.0f);
+            vehicle_.setParams(params);
+            core::logInfo(
+                std::format("drive: tuning {} mass={:.0f}kg peakTorque={:.0f} wheelBase={:.2f}m "
+                            "accel={:.1f} topSpeed={:.0f}km/h",
+                            car, tuning->massKg, peak, tuning->wheelBase, params.engineAccel,
+                            params.topSpeed * 3.6f));
+        }
+    }
     active_ = true;
     respawn();
     return true;
