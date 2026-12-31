@@ -5,6 +5,10 @@
 
 namespace nfsmw::core {
 
+struct Vec2 {
+    float x = 0, y = 0;
+};
+
 struct Vec3 {
     float x = 0, y = 0, z = 0;
     Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
@@ -66,6 +70,27 @@ struct Mat4 {
         r.m[10] = (farPlane + nearPlane) / (nearPlane - farPlane);
         r.m[11] = -1.0f;
         r.m[14] = (2.0f * farPlane * nearPlane) / (nearPlane - farPlane);
+        return r;
+    }
+
+    // Right-handed view matrix: camera at `eye` looking at `center`.
+    static Mat4 lookAt(const Vec3& eye, const Vec3& center, const Vec3& up) {
+        Vec3 fwd = (center - eye).normalized();
+        Vec3 right = cross(fwd, up).normalized();
+        Vec3 trueUp = cross(right, fwd);
+        Mat4 r = identity();
+        r.m[0] = right.x;
+        r.m[4] = right.y;
+        r.m[8] = right.z;
+        r.m[12] = -dot(right, eye);
+        r.m[1] = trueUp.x;
+        r.m[5] = trueUp.y;
+        r.m[9] = trueUp.z;
+        r.m[13] = -dot(trueUp, eye);
+        r.m[2] = -fwd.x;
+        r.m[6] = -fwd.y;
+        r.m[10] = -fwd.z;
+        r.m[14] = dot(fwd, eye);
         return r;
     }
 

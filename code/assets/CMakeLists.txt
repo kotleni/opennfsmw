@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+add_library(assets STATIC src/geometry.cpp src/texture_info.cpp)
+target_include_directories(assets PUBLIC include)
+target_link_libraries(assets PUBLIC core fs)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+  target_compile_options(assets PRIVATE -Wall -Wextra)
+endif()

@@ -24,7 +24,7 @@ target_include_directories(miniaudio SYSTEM INTERFACE ${CMAKE_SOURCE_DIR}/thirdp
 
 include(cmake/imgui.cmake)
 
-foreach(mod core platform fs render audio net game debugui app)
+foreach(mod core platform fs render audio net game debugui assets app)
   add_subdirectory(code/${mod})
 endforeach()
 
