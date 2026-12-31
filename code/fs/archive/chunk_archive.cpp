@@ -29,10 +29,19 @@ class ChunkArchive final : public IArchive {
     const char* format() const override { return "bun/bin chunk-stream"; }
 
    private:
+    bool allZero(size_t start, size_t end) const {
+        for (size_t i = start; i < end; ++i)
+            if (data_[i] != std::byte{0}) return false;
+        return true;
+    }
+
     bool parseRange(size_t start, size_t end, const std::string& parent) {
         size_t off = start;
         size_t sibling = 0;
         while (off < end) {
+            // An all-zero tail is alignment padding, not a chunk: accept
+            // it once at least one real chunk was parsed in this range.
+            if (sibling > 0 && allZero(off, end)) return true;
             if (off + 8 > end) return false;
             std::uint32_t type = readU32(data_, off);
             std::uint32_t size = readU32(data_, off + 4);

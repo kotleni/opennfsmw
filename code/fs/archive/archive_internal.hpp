@@ -6,6 +6,7 @@
 
 namespace nfsmw::fs::archive_detail {
 
+std::unique_ptr<IArchive> openFromBytes(std::vector<std::byte>&& data, std::string entryName);
 std::unique_ptr<IArchive> makeChunkArchive(std::vector<std::byte>&& data);
 std::unique_ptr<IArchive> makeBigArchive(std::vector<std::byte>&& data);
 std::unique_ptr<IArchive> makeRawArchive(std::vector<std::byte>&& data, std::string entryName,

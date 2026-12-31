@@ -7,7 +7,9 @@
 #include <fs/file_system.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace nfsmw::fs {
@@ -29,8 +31,14 @@ class IArchive {
 
 // Sniffs the container by content and opens the matching reader:
 // recursive chunk-stream (.bun/.bin), SCHl segment stream (.big),
-// JDLZ (.lzc) and VPAK (single raw entries for now), else raw file.
+// JDLZ (.lzc, decompressed then chunk-parsed when it tiles) and
+// VPAK (single raw entries for now), else raw file.
 std::unique_ptr<IArchive> openArchive(const IFileSystem& fs, const std::filesystem::path& rel);
+
+// Same sniffing for bytes already in memory (e.g. a decompressed .lzc
+// image); entryName names the single entry of raw fallbacks.
+std::unique_ptr<IArchive> openArchiveFromMemory(std::span<const std::byte> data,
+                                                std::string_view entryName);
 
 // Adapts an archive to the IFileSystem interface (entry names are paths).
 std::unique_ptr<IFileSystem> createArchiveFileSystem(std::unique_ptr<IArchive> archive,
