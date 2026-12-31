@@ -239,6 +239,7 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
         renderer->clear(settings.clearColor);
         if (viewerActive) {
             renderer->setWireframe(settings.wireframe);
+            renderer->setTint(core::Vec3{settings.tint.r, settings.tint.g, settings.tint.b});
             float aspect = lastHeight > 0 ? static_cast<float>(lastWidth) / lastHeight : 1.0f;
             viewer.draw(*renderer, aspect);
         }

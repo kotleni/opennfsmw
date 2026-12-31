@@ -42,6 +42,8 @@ void NullRenderer::setMatrices(const core::Mat4&, const core::Mat4&, const core:
 
 void NullRenderer::setWireframe(bool enabled) { wireframe_ = enabled; }
 
+void NullRenderer::setTint(const core::Vec3& tint) { tint_ = tint; }
+
 std::optional<FrameCapture> NullRenderer::captureFrame() { return std::nullopt; }
 
 RendererStats NullRenderer::stats() const { return stats_; }

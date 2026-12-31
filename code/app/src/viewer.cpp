@@ -64,6 +64,44 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 bestLod[group] = part.name.back();
         }
     }
+    // Measured front-wheel placement (pivot hierarchy not yet decoded):
+    // arch centroid + outer width from the largest body part's geometry.
+    float frontArchX = 1.5f;
+    float outerY = 0.9f;
+    float groundZ = model_->boundsMin.z;
+    if (const assets::GeometryPart* bodyPart = nullptr; true) {
+        size_t best = 0;
+        for (const auto& p : model_->parts)
+            if (p.positions.size() > best) {
+                best = p.positions.size();
+                bodyPart = &p;
+            }
+        if (bodyPart) {
+            float minX = 1e30f, maxX = -1e30f;
+            for (const core::Vec3& v : bodyPart->positions) {
+                if (v.x > 0.8f && std::abs(v.y) > 0.75f && v.z < 0.45f) {
+                    minX = std::min(minX, v.x);
+                    maxX = std::max(maxX, v.x);
+                    outerY = std::max(outerY, std::abs(v.y));
+                }
+            }
+            if (maxX > minX) frontArchX = (minX + maxX) * 0.5f;
+        }
+    }
+    auto localCenter = [](const assets::GeometryPart& part, core::Vec3& center, core::Vec3& size) {
+        center = part.positions.empty() ? core::Vec3{} : part.positions.front();
+        core::Vec3 mn = center, mx = center;
+        for (const core::Vec3& p : part.positions) {
+            mn.x = std::min(mn.x, p.x);
+            mn.y = std::min(mn.y, p.y);
+            mn.z = std::min(mn.z, p.z);
+            mx.x = std::max(mx.x, p.x);
+            mx.y = std::max(mx.y, p.y);
+            mx.z = std::max(mx.z, p.z);
+        }
+        center = (mn + mx) * 0.5f;
+        size = mx - mn;
+    };
     for (const assets::GeometryPart& part : model_->parts) {
         if (!showDamage && part.name.find("DAMAGE") != std::string::npos) continue;
         if (part.name.size() > 2 && part.name[part.name.size() - 2] == '_' &&
@@ -71,15 +109,6 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             std::string group = part.name.substr(0, part.name.size() - 2);
             if (bestLod[group] != part.name.back()) continue;
         }
-        ++renderedParts_;
-        renderedVerts_ += part.positions.size();
-        renderedIndices_ += part.indices.size();
-        render::MeshData mesh;
-        mesh.positions = part.positions;
-        mesh.normals = part.normals;
-        mesh.uvs = part.uvs;
-        mesh.colors = part.colors;
-        mesh.indices = part.indices;
         std::uint64_t textureId = forcedTexture;
         if (textureId == 0 && texturesEnabled && textureSubstring.empty()) {
             for (std::uint32_t hash : part.textureHashes) {
@@ -89,7 +118,54 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 }
             }
         }
-        viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
+        bool isWheelPart = part.name.find("FRONT_TIRE") != std::string::npos ||
+                           part.name.find("FRONT_BRAKE") != std::string::npos;
+        if (!isWheelPart) {
+            ++renderedParts_;
+            renderedVerts_ += part.positions.size();
+            renderedIndices_ += part.indices.size();
+            render::MeshData mesh;
+            mesh.positions = part.positions;
+            mesh.normals = part.normals;
+            mesh.uvs = part.uvs;
+            mesh.colors = part.colors;
+            mesh.indices = part.indices;
+            if (textureId == 0 && part.name.find("WINDOW") != std::string::npos) {
+                // Glass is a shader material (no texture entry): shade it dark.
+                for (core::Vec3& c : mesh.colors) c = {c.x * 0.10f, c.y * 0.12f, c.z * 0.17f};
+            }
+            viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
+            continue;
+        }
+        // Front tire/brake: local-space parts placed at both front arches.
+        core::Vec3 lc, lsize;
+        localCenter(part, lc, lsize);
+        float radius = lsize.z * 0.5f;
+        float trackCenterY = outerY - lsize.y * 0.5f;
+        for (float side : {1.0f, -1.0f}) {
+            ++renderedParts_;
+            renderedVerts_ += part.positions.size();
+            renderedIndices_ += part.indices.size();
+            render::MeshData mesh;
+            mesh.positions.reserve(part.positions.size());
+            mesh.normals.reserve(part.normals.size());
+            for (size_t i = 0; i < part.positions.size(); ++i) {
+                const core::Vec3& p = part.positions[i];
+                mesh.positions.push_back({frontArchX + (p.x - lc.x),
+                                          side * trackCenterY + side * (p.y - lc.y),
+                                          groundZ + radius + (p.z - lc.z)});
+                const core::Vec3& n = part.normals[i];
+                mesh.normals.push_back({n.x, side * n.y, n.z});
+            }
+            mesh.uvs = part.uvs;
+            mesh.colors = part.colors;
+            mesh.indices = part.indices;
+            if (side < 0) {
+                for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+                    std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);
+            }
+            viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
+        }
     }
     resetCamera();
     core::logInfo(

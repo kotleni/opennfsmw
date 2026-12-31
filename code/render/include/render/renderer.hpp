@@ -43,6 +43,7 @@ class IRenderer {
     virtual void setMatrices(const core::Mat4& view, const core::Mat4& projection,
                              const core::Mat4& model) = 0;
     virtual void setWireframe(bool enabled) = 0;
+    virtual void setTint(const core::Vec3& tint) = 0;  // multiplies sampled texture color
     virtual std::optional<FrameCapture> captureFrame() = 0;
     virtual RendererStats stats() const = 0;
     virtual RenderAPI api() const = 0;

@@ -146,6 +146,9 @@ class ImguiDebugUI final : public DebugUI {
             ImGui::Text("camera yaw %.2f pitch %.2f dist %.2f", info.camYaw, info.camPitch,
                         info.camDist);
             ImGui::TextDisabled("drag mouse: orbit, wheel: zoom, R: reset");
+            float tint[3] = {settings_.tint.r, settings_.tint.g, settings_.tint.b};
+            if (ImGui::ColorEdit3("paint tint", tint))
+                settings_.tint = {tint[0], tint[1], tint[2], 1.0f};
         }
         drawArchiveBrowser(info);
         ImGui::End();

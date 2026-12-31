@@ -21,6 +21,7 @@ class NullRenderer final : public IRenderer {
     void setMatrices(const core::Mat4& view, const core::Mat4& projection,
                      const core::Mat4& model) override;
     void setWireframe(bool enabled) override;
+    void setTint(const core::Vec3& tint) override;
     std::optional<FrameCapture> captureFrame() override;
     RendererStats stats() const override;
     RenderAPI api() const override { return RenderAPI::Null; }
@@ -32,6 +33,7 @@ class NullRenderer final : public IRenderer {
     std::uint64_t nextId_ = 1;
     std::uint64_t boundTexture_ = 0;
     bool wireframe_ = false;
+    core::Vec3 tint_{1, 1, 1};
 };
 
 }  // namespace nfsmw::render

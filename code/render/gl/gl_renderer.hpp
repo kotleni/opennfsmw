@@ -25,6 +25,7 @@ class GlRenderer final : public IRenderer {
     void setMatrices(const core::Mat4& view, const core::Mat4& projection,
                      const core::Mat4& model) override;
     void setWireframe(bool enabled) override;
+    void setTint(const core::Vec3& tint) override;
     std::optional<FrameCapture> captureFrame() override;
     RendererStats stats() const override;
     RenderAPI api() const override { return RenderAPI::OpenGL; }
@@ -49,6 +50,7 @@ class GlRenderer final : public IRenderer {
     core::Mat4 view_ = core::Mat4::identity();
     core::Mat4 projection_ = core::Mat4::identity();
     core::Mat4 model_ = core::Mat4::identity();
+    core::Vec3 tint_{1, 1, 1};
     RendererStats stats_{};
     int width_ = 0;
     int height_ = 0;

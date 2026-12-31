@@ -14,6 +14,7 @@ struct DebugSettings {
     core::Color clearColor{0.06f, 0.06f, 0.10f, 1.0f};
     bool showDemo = false;
     bool wireframe = false;
+    core::Color tint{0.72f, 0.74f, 0.78f, 1.0f};  // paint tint multiplied into sampled textures
     // Transient per-frame requests produced by the archive browser.
     bool openArchiveRequested = false;
     std::string archivePath;

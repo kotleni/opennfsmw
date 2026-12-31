@@ -38,6 +38,7 @@ in vec3 vColor;
 in vec2 vUv;
 uniform sampler2D uTex;
 uniform int uUseTexture;
+uniform vec3 uTint;
 out vec4 outColor;
 void main() {
     vec3 tex = uUseTexture > 0 ? texture(uTex, vUv).rgb : vec3(1.0);
@@ -46,7 +47,8 @@ void main() {
     float diff = max(dot(n, lightDir), 0.12);
     // Textures carry baked shading (paint interiors etc.): light them flatter.
     float light = uUseTexture > 0 ? (0.82 + 0.33 * diff) : (0.38 + 0.72 * diff);
-    outColor = vec4(tex * vColor * light, 1.0);
+    vec3 tinted = uUseTexture > 0 ? tex * uTint : tex;
+    outColor = vec4(tinted * vColor * light, 1.0);
 }
 )";
 
@@ -203,6 +205,8 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
     if (GLint loc = gl_.getUniformLocation(program_, "uTex"); loc >= 0) gl_.uniform1i(loc, 0);
     if (GLint loc = gl_.getUniformLocation(program_, "uUseTexture"); loc >= 0)
         gl_.uniform1i(loc, useTexture ? 1 : 0);
+    if (GLint loc = gl_.getUniformLocation(program_, "uTint"); loc >= 0)
+        gl_.uniform3f(loc, tint_.x, tint_.y, tint_.z);
     gl_.bindVertexArray(mesh.vao);
     if (mesh.indexCount > 0)
         gl_.drawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indexCount), GL_UNSIGNED_INT,
@@ -247,6 +251,8 @@ void GlRenderer::setMatrices(const core::Mat4& view, const core::Mat4& projectio
     projection_ = projection;
     model_ = model;
 }
+
+void GlRenderer::setTint(const core::Vec3& tint) { tint_ = tint; }
 
 void GlRenderer::setWireframe(bool enabled) {
     if (gl_.polygonMode) gl_.polygonMode(GL_FRONT_AND_BACK, enabled ? GL_LINE : GL_FILL);
