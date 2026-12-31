@@ -82,9 +82,13 @@ reads; exit code 4 = archive check failed, 5 = car parse failed.
 
 Car viewer:
 
+The interactive default since milestone is the car viewer (drag to
+orbit, wheel zoom, R reset); `--no-viewer` gives the empty debug shell:
+
 ```bash
-./build/release/opennfsmw --viewer --car 911GT2            # drag orbit, wheel zoom, R reset
-SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --viewer --frames 30 --screenshot build/car.png
+./build/release/opennfsmw                                  # viewer + debug panel (Esc closes)
+./build/release/opennfsmw --no-viewer                      # empty shell: archive browser only
+SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 30 --screenshot build/car.png
 ```
 
 Textures are decoded (JDLZ + DXT1/DXT3) and the viewer binds one

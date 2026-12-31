@@ -15,7 +15,8 @@ const char* kUsage =
     "  --game-dir PATH  original game data dir (default: autodetect, see docs/BUILD.md)\n"
     "  --frames N       quit after N frames (default: run until Esc/close)\n"
     "  --renderer API   null | gl (default) | vulkan (not implemented yet)\n"
-    "  --viewer         orbit-viewer for car geometry (drag/wheel/R)\n"
+    "  --viewer         orbit-viewer for car geometry (drag/wheel/R) [default on]\n"
+    "  --no-viewer      empty debug shell instead of the car viewer\n"
     "  --car NAME       car directory under CARS/ (default: 911GT2)\n"
     "  --texture NAME   viewer texture name substring (default: MISC; empty = none)\n"
     "  --screenshot F   write the final frame as PNG (use with --frames, GL only)\n";
@@ -45,6 +46,8 @@ bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::str
             config.smokeTest = true;
         } else if (a == "--viewer") {
             config.viewer = true;
+        } else if (a == "--no-viewer") {
+            config.viewer = false;
         } else if (a == "--car") {
             if (!nextValue(args, i, a, value)) return false;
             config.car = value;
