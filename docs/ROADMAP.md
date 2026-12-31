@@ -116,8 +116,13 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   automatic gearbox, per-wheel tire forces, surface grip,
   speed-sensitive steering, aero drag/downforce. Synthetic tests
   verify launch, shifting, braking/reverse, and wall impacts.
-- Remaining: suspension load dynamics and body pitch/roll, wheel
-  spin/steer visuals, prop/vehicle collisions, audio.
+- Suspension spring/damper/anti-roll wheel loads with body
+  pitch/roll attitude, and per-corner wheel steer/spin visuals in
+  drive mode. Synthetic checks: rest loads = static shares, dive
+  ≈ −2° at 0.8g braking, roll ≈ 4° at 0.7g, handling metrics
+  preserved.
+- Remaining: full 6-DOF body dynamics, prop/vehicle collisions,
+  audio.
 
 ## Risks / open questions
 

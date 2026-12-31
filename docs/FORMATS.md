@@ -335,10 +335,12 @@ tire forces with a friction-ellipse limit and surface grip
 multipliers, speed-sensitive steering with Ackermann geometry capped
 at the achievable kinematic angle for the current load, asymmetric
 steer smoothing for binary input, and aero drag (doubled
-off-throttle) plus quadratic downforce. Known gaps vs. the original
-behaviour: suspension spring/damper wheel loads (static axle loads
-plus instantaneous longitudinal/lateral transfer are used instead),
-body pitch/roll, prop/vehicle body collisions, full input-shaping
+off-throttle) plus quadratic downforce. Wheel loads come from a
+spring/damper/anti-roll suspension model over per-wheel compression,
+with body pitch/roll derived from compression differences (lagged);
+wheel steer/spin visuals use per-corner angles and speeds. Known
+gaps vs. the original behaviour: torque-integrated 6-DOF body
+dynamics, prop/vehicle body collisions, full input-shaping
 histories, and the full drift/burnout assist state machines.
 
 ## 4. Known unknowns / next format targets
