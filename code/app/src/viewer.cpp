@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/viewer.hpp>
+#include <map>
 #include <assets/texture.hpp>
 #include <cmath>
 #include <core/log.hpp>
@@ -10,7 +11,7 @@
 namespace nfsmw::app {
 
 bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
-                     const std::string& textureSubstring) {
+                     const std::string& textureSubstring, bool showDamage) {
     car_ = car;
     std::string geoPath = std::format("CARS/{}/GEOMETRY.BIN", car);
     auto archive = fs::openArchive(fs, geoPath);
@@ -29,7 +30,27 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     merged.uvs.reserve(static_cast<size_t>(model_->totalVertices));
     merged.colors.reserve(static_cast<size_t>(model_->totalVertices));
     merged.indices.reserve(static_cast<size_t>(model_->totalIndices));
+    // Parts come in LOD groups (name suffix _A=highest detail .. _E);
+    // render only the best LOD per group or every level z-fights.
+    std::map<std::string, char> bestLod;
     for (const assets::GeometryPart& part : model_->parts) {
+        if (part.name.size() > 2 && part.name[part.name.size() - 2] == '_' &&
+            part.name.back() >= 'A' && part.name.back() <= 'Z') {
+            std::string group = part.name.substr(0, part.name.size() - 2);
+            auto it = bestLod.find(group);
+            if (it == bestLod.end() || part.name.back() < it->second) bestLod[group] = part.name.back();
+        }
+    }
+    for (const assets::GeometryPart& part : model_->parts) {
+        if (!showDamage && part.name.find("DAMAGE") != std::string::npos) continue;
+        if (part.name.size() > 2 && part.name[part.name.size() - 2] == '_' &&
+            part.name.back() >= 'A' && part.name.back() <= 'Z') {
+            std::string group = part.name.substr(0, part.name.size() - 2);
+            if (bestLod[group] != part.name.back()) continue;
+        }
+        ++renderedParts_;
+        renderedVerts_ += part.positions.size();
+        renderedIndices_ += part.indices.size();
         std::uint32_t offset = static_cast<std::uint32_t>(merged.positions.size());
         merged.positions.insert(merged.positions.end(), part.positions.begin(),
                                 part.positions.end());

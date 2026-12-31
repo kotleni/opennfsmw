@@ -15,14 +15,14 @@ namespace nfsmw::app {
 class CarViewer {
    public:
     bool init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
-              const std::string& textureSubstring);
+              const std::string& textureSubstring, bool showDamage);
     void update(const platform::IWindow& window);
     void draw(render::IRenderer& renderer, float aspect) const;
 
     const std::string& carName() const { return car_; }
-    std::uint64_t partCount() const { return model_ ? model_->parts.size() : 0; }
-    std::uint64_t vertexCount() const { return model_ ? model_->totalVertices : 0; }
-    std::uint64_t triangleCount() const { return model_ ? model_->totalIndices / 3 : 0; }
+    std::uint64_t partCount() const { return renderedParts_; }
+    std::uint64_t vertexCount() const { return renderedVerts_; }
+    std::uint64_t triangleCount() const { return renderedIndices_ / 3; }
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
     float dist() const { return dist_; }
@@ -33,6 +33,9 @@ class CarViewer {
     std::string car_;
     std::optional<assets::CarModel> model_;
     std::uint64_t meshId_ = 0;
+    std::uint64_t renderedParts_ = 0;
+    std::uint64_t renderedVerts_ = 0;
+    std::uint64_t renderedIndices_ = 0;
     core::Vec3 center_{};
     float radius_ = 2.0f;
     float yaw_ = 0.7f;

@@ -18,7 +18,8 @@ const char* kUsage =
     "  --viewer         orbit-viewer for car geometry (drag/wheel/R) [default on]\n"
     "  --no-viewer      empty debug shell instead of the car viewer\n"
     "  --car NAME       car directory under CARS/ (default: 911GT2)\n"
-    "  --texture NAME   viewer texture name substring (default: MISC; empty = none)\n"
+    "  --texture NAME   viewer texture name substring (default: none/clay; e.g. MISC)\n"
+    "  --damage         viewer: include DAMAGE* variant parts (default: hidden)\n"
     "  --screenshot F   write the final frame as PNG (use with --frames, GL only)\n";
 
 bool nextValue(const std::vector<std::string>& args, size_t& i, const std::string& flag,
@@ -51,6 +52,8 @@ bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::str
         } else if (a == "--car") {
             if (!nextValue(args, i, a, value)) return false;
             config.car = value;
+        } else if (a == "--damage") {
+            config.damage = true;
         } else if (a == "--texture") {
             if (!nextValue(args, i, a, value)) return false;
             config.texture = value;
