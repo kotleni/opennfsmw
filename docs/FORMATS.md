@@ -332,11 +332,13 @@ render space with an XY spatial hash. The vehicle model
 torque curve over IDLE..RED_LINE sampled IDLE..MAX_RPM, clutch
 states, automatic shift points derived from the curve, per-wheel
 tire forces with a friction-ellipse limit and surface grip
-multipliers, speed-sensitive steering with Ackermann geometry, and
-aero drag (doubled off-throttle) plus linear downforce. Known gaps
-vs. the original behaviour: suspension spring/damper wheel loads
-(static axle loads plus longitudinal transfer are used instead),
-body pitch/roll, prop/vehicle body collisions, input-shaping
+multipliers, speed-sensitive steering with Ackermann geometry capped
+at the achievable kinematic angle for the current load, asymmetric
+steer smoothing for binary input, and aero drag (doubled
+off-throttle) plus quadratic downforce. Known gaps vs. the original
+behaviour: suspension spring/damper wheel loads (static axle loads
+plus instantaneous longitudinal/lateral transfer are used instead),
+body pitch/roll, prop/vehicle body collisions, full input-shaping
 histories, and the full drift/burnout assist state machines.
 
 ## 4. Known unknowns / next format targets
