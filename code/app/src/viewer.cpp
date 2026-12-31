@@ -42,6 +42,7 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                     tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
                     : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
                                                                 : render::TextureFormat::Dxt5;
+                data.hasAlpha = tex.format != assets::TextureFormat::Dxt1;
                 data.pixels = std::move(tex.pixels);
                 std::uint64_t id = renderer.uploadTexture(data);
                 if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
@@ -167,6 +168,7 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             mesh.uvs = part.uvs;
             mesh.colors = part.colors;
             mesh.indices = part.indices;
+            if (part.name.find("WINDOW") != std::string::npos) mesh.transparent = true;
             if (textureId == 0 && part.name.find("WINDOW") != std::string::npos) {
                 // Glass is a shader material (no texture entry): shade it dark.
                 for (core::Vec3& c : mesh.colors) c = {c.x * 0.10f, c.y * 0.12f, c.z * 0.17f};
@@ -241,8 +243,8 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         core::logError("viewer: no recognizable track geometry");
         return false;
     }
-    // Track textures are raw DXT in sibling TOC leaves (not yet decoded);
-    // parseTextures returns what it can (none today) -> clay merge path.
+    // Track textures: parseTextures decodes the raw DXT bundles in this
+    // archive (hash at record +36), keyed here by that hash.
     std::map<std::uint32_t, std::uint64_t> textureByHash;
     if (auto texArchive = fs::openArchive(fs, "TRACKS/STREAML2RA.BUN")) {
         for (assets::DecodedTexture& tex : assets::parseTextures(*texArchive)) {
@@ -252,6 +254,7 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
             data.format = tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
                           : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
                                                                       : render::TextureFormat::Dxt5;
+            data.hasAlpha = tex.format != assets::TextureFormat::Dxt1;
             data.pixels = std::move(tex.pixels);
             std::uint64_t id = renderer.uploadTexture(data);
             if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
@@ -281,9 +284,18 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     // Merge parts by texture to keep draw calls sane (~20k submeshes).
     // Camera framing uses bounds of rendered parts only (excludes sky/ocean scale).
     core::Vec3 camMn{1e30f, 1e30f, 1e30f}, camMx{-1e30f, -1e30f, -1e30f};
+    long untexturedParts = 0, shadowOverlayParts = 0;
     std::map<std::uint64_t, render::MeshData> merged;
     for (const assets::GeometryPart& part : worldParts) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
+        // SHD_* solids are shadow-pass overlay copies of the terrain/road
+        // chops beneath them (same _CHOP_ slice, offset slightly above,
+        // bound to SHD_* alpha-shadow textures): drawing them as opaque
+        // diffuse covers the roads with plain shadow colour.
+        if (part.name.rfind("SHD_", 0) == 0) {
+            ++shadowOverlayParts;
+            continue;
+        }
         // Skip panorama backdrops (PAN_*/SKYDOME): legit giant silhouette
         // cards that read as debris from orbit views; remain in the model.
         if (part.name.find("PAN_") != std::string::npos ||
@@ -307,6 +319,7 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
                 }
             }
         }
+        if (textureId == 0) ++untexturedParts;
         for (const core::Vec3& p : part.positions) {
             camMn.x = std::min(camMn.x, p.x);
             camMn.y = std::min(camMn.y, p.y);
@@ -323,6 +336,9 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         out.colors.insert(out.colors.end(), part.colors.begin(), part.colors.end());
         for (std::uint32_t i : part.indices) out.indices.push_back(offset + i);
     }
+    core::logInfo(
+        std::format("viewer: track textures={} untexturedParts={} shadowOverlaysSkipped={}",
+                    textureByHash.size(), untexturedParts, shadowOverlayParts));
     for (auto& [textureId, mesh] : merged)
         viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
     heightGrid_ = assets::buildHeightGrid(worldParts);
