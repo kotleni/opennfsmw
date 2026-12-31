@@ -6,6 +6,7 @@
 #include <assets/geometry.hpp>
 #include <assets/texture.hpp>
 #include <assets/texture_info.hpp>
+#include <assets/track_height.hpp>
 #include <audio/audio_engine.hpp>
 #include <chrono>
 #include <core/log.hpp>
@@ -95,6 +96,27 @@ int runSmokeTest(const AppConfig& config, const std::string& gameDir) {
             core::logInfo(std::format("smoke: car textures decoded={}", decoded.size()));
             if (decoded.empty()) carOk = false;
         }
+        if (config.track) {
+            auto trackArchive = fs::openArchive(game.fileSystem(), "TRACKS/STREAML2RA.BUN");
+            auto trackModel = trackArchive ? assets::parseGeometry(*trackArchive, "L2RA")
+                                           : std::optional<assets::GeometryModel>{};
+            if (!trackModel) {
+                core::logError("smoke: track geometry parse failed");
+                carOk = false;
+            } else {
+                assets::HeightGrid grid = assets::buildHeightGrid(*trackModel);
+                float cx = (trackModel->boundsMin.x + trackModel->boundsMax.x) * 0.5f;
+                float cy = (trackModel->boundsMin.y + trackModel->boundsMax.y) * 0.5f;
+                auto h = assets::sampleHeight(grid, cx, cy);
+                core::logInfo(
+                    std::format("smoke: track parts={} verts={} tris={} heightGridTris={} "
+                                "centerHeight={}",
+                                trackModel->parts.size(), trackModel->totalVertices,
+                                trackModel->totalIndices / 3, grid.tris.size(),
+                                h ? std::to_string(*h) : std::string("none")));
+                if (!h) carOk = false;
+            }
+        }
     }
 
     audio->shutdown();
@@ -134,7 +156,14 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
 
     CarViewer viewer;
     bool viewerActive = false;
-    if (config.viewer) {
+    if (config.track) {
+        viewer.setCameraOverride(config.camDist, config.hasCamTarget, config.camTargetX,
+                                 config.camTargetY);
+        viewerActive = viewer.initTrack(game.fileSystem(), *renderer);
+        if (!viewerActive) return 5;
+    } else if (config.viewer) {
+        viewer.setCameraOverride(config.camDist, config.hasCamTarget, config.camTargetX,
+                                 config.camTargetY);
         viewerActive =
             viewer.init(game.fileSystem(), *renderer, config.car, config.texture, config.damage);
         if (!viewerActive) return 5;

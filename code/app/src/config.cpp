@@ -21,6 +21,9 @@ const char* kUsage =
     "  --texture NAME   viewer textures: NAME substring forces one texture, NONE = clay,\n"
     "                   omitted = per-part material binding (default)\n"
     "  --damage         viewer: include DAMAGE* variant parts (default: hidden)\n"
+    "  --track          static track viewer (STREAML2RA.BUN) instead of the car viewer\n"
+    "  --dist N         camera distance override (meters, 0 = auto)\n"
+    "  --cam-target X,Y camera target override in world x,y (for screenshots)\n"
     "  --screenshot F   write the final frame as PNG (use with --frames, GL only)\n";
 
 bool nextValue(const std::vector<std::string>& args, size_t& i, const std::string& flag,
@@ -55,6 +58,31 @@ bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::str
             config.car = value;
         } else if (a == "--damage") {
             config.damage = true;
+        } else if (a == "--track") {
+            config.track = true;
+        } else if (a == "--dist") {
+            if (!nextValue(args, i, a, value)) return false;
+            try {
+                config.camDist = std::stof(value);
+            } catch (...) {
+                core::logError(std::format("bad --dist value: {}", value));
+                return false;
+            }
+        } else if (a == "--cam-target") {
+            if (!nextValue(args, i, a, value)) return false;
+            size_t comma = value.find(',');
+            if (comma == std::string::npos) {
+                core::logError(std::format("bad --cam-target value (want X,Y): {}", value));
+                return false;
+            }
+            try {
+                config.camTargetX = std::stof(value.substr(0, comma));
+                config.camTargetY = std::stof(value.substr(comma + 1));
+                config.hasCamTarget = true;
+            } catch (...) {
+                core::logError(std::format("bad --cam-target value (want X,Y): {}", value));
+                return false;
+            }
         } else if (a == "--texture") {
             if (!nextValue(args, i, a, value)) return false;
             config.texture = value;

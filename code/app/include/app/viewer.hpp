@@ -2,6 +2,9 @@
 #pragma once
 
 #include <assets/geometry.hpp>
+#include <assets/track_height.hpp>
+
+#include <optional>
 #include <cstdint>
 #include <fs/file_system.hpp>
 #include <platform/window.hpp>
@@ -17,6 +20,9 @@ class CarViewer {
    public:
     bool init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
               const std::string& textureSubstring, bool showDamage);
+    bool initTrack(fs::IFileSystem& fs, render::IRenderer& renderer);
+    // dist <= 0 keeps the mode default; target overrides center x/y.
+    void setCameraOverride(float dist, bool hasTarget, float targetX, float targetY);
     void update(const platform::IWindow& window);
     void draw(render::IRenderer& renderer, float aspect) const;
 
@@ -38,6 +44,12 @@ class CarViewer {
         std::uint64_t texture = 0;  // 0 = untextured
     };
     std::vector<ViewPart> viewParts_;
+    bool trackMode_ = false;
+    std::optional<assets::HeightGrid> heightGrid_;
+    float distOverride_ = 0.0f;
+    bool hasTargetOverride_ = false;
+    float targetOverrideX_ = 0.0f;
+    float targetOverrideY_ = 0.0f;
     std::uint64_t renderedParts_ = 0;
     std::uint64_t renderedVerts_ = 0;
     std::uint64_t renderedIndices_ = 0;

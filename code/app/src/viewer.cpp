@@ -173,13 +173,103 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     return true;
 }
 
+void CarViewer::setCameraOverride(float dist, bool hasTarget, float targetX, float targetY) {
+    distOverride_ = dist;
+    hasTargetOverride_ = hasTarget;
+    targetOverrideX_ = targetX;
+    targetOverrideY_ = targetY;
+    if (model_) resetCamera();
+}
+
+bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
+    trackMode_ = true;
+    car_ = "L2RA";
+    auto archive = fs::openArchive(fs, "TRACKS/STREAML2RA.BUN");
+    if (!archive) {
+        core::logError("viewer: cannot open TRACKS/STREAML2RA.BUN");
+        return false;
+    }
+    model_ = assets::parseGeometry(*archive, "L2RA");
+    if (!model_) {
+        core::logError("viewer: no recognizable track geometry");
+        return false;
+    }
+    // Track textures are raw DXT in sibling TOC leaves (not yet decoded);
+    // parseTextures returns what it can (none today) -> clay merge path.
+    std::map<std::uint32_t, std::uint64_t> textureByHash;
+    if (auto texArchive = fs::openArchive(fs, "TRACKS/STREAML2RA.BUN")) {
+        for (assets::DecodedTexture& tex : assets::parseTextures(*texArchive)) {
+            render::TextureData data;
+            data.width = tex.width;
+            data.height = tex.height;
+            data.format = tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
+                          : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
+                                                                      : render::TextureFormat::Dxt5;
+            data.pixels = std::move(tex.pixels);
+            std::uint64_t id = renderer.uploadTexture(data);
+            if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
+        }
+    }
+    // Merge parts by texture to keep draw calls sane (~20k submeshes).
+    std::map<std::uint64_t, render::MeshData> merged;
+    for (const assets::GeometryPart& part : model_->parts) {
+        if (part.name.find("DAMAGE") != std::string::npos) continue;
+        // Skip sky-dome/ocean-scale parts in the static viewer (they
+        // dominate every framing); they remain in the parsed model.
+        core::Vec3 mn = part.positions.empty() ? core::Vec3{} : part.positions.front();
+        core::Vec3 mx = mn;
+        for (const core::Vec3& p : part.positions) {
+            mn.x = std::min(mn.x, p.x);
+            mn.y = std::min(mn.y, p.y);
+            mn.z = std::min(mn.z, p.z);
+            mx.x = std::max(mx.x, p.x);
+            mx.y = std::max(mx.y, p.y);
+            mx.z = std::max(mx.z, p.z);
+        }
+        if (mx.x - mn.x > 2500.0f || mx.y - mn.y > 2500.0f || mx.z - mn.z > 2500.0f) continue;
+        ++renderedParts_;
+        renderedVerts_ += part.positions.size();
+        renderedIndices_ += part.indices.size();
+        std::uint64_t textureId = 0;
+        for (std::uint32_t hash : part.textureHashes) {
+            if (auto it = textureByHash.find(hash); it != textureByHash.end()) {
+                textureId = it->second;
+                break;
+            }
+        }
+        render::MeshData& out = merged[textureId];
+        std::uint32_t offset = static_cast<std::uint32_t>(out.positions.size());
+        out.positions.insert(out.positions.end(), part.positions.begin(), part.positions.end());
+        out.normals.insert(out.normals.end(), part.normals.begin(), part.normals.end());
+        out.uvs.insert(out.uvs.end(), part.uvs.begin(), part.uvs.end());
+        out.colors.insert(out.colors.end(), part.colors.begin(), part.colors.end());
+        for (std::uint32_t i : part.indices) out.indices.push_back(offset + i);
+    }
+    for (auto& [textureId, mesh] : merged)
+        viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
+    heightGrid_ = assets::buildHeightGrid(*model_);
+    resetCamera();
+    core::logInfo(std::format("viewer: track {} loaded ({} parts, {} verts, {} draw groups)", car_,
+                              partCount(), vertexCount(), viewParts_.size()));
+    return true;
+}
+
 void CarViewer::resetCamera() {
     center_ = (model_->boundsMin + model_->boundsMax) * 0.5f;
     core::Vec3 size = model_->boundsMax - model_->boundsMin;
     radius_ = std::max(size.length() * 0.5f, 0.5f);
     yaw_ = 0.7f;
-    pitch_ = 0.32f;
-    dist_ = radius_ * 2.4f;
+    pitch_ = trackMode_ ? 0.85f : 0.32f;
+    dist_ = radius_ * (trackMode_ ? 1.15f : 2.4f);
+    if (hasTargetOverride_) {
+        center_.x = targetOverrideX_;
+        center_.y = targetOverrideY_;
+        center_.z = model_->boundsMin.z + 2.0f;
+        if (heightGrid_) {
+            if (auto h = assets::sampleHeight(*heightGrid_, center_.x, center_.y)) center_.z = *h + 2.0f;
+        }
+    }
+    if (distOverride_ > 0.0f) dist_ = distOverride_;
 }
 
 void CarViewer::update(const platform::IWindow& window) {
@@ -202,7 +292,8 @@ void CarViewer::draw(render::IRenderer& renderer, float aspect) const {
                    center_.y + dist_ * std::cos(pitch_) * std::sin(yaw_),
                    center_.z + dist_ * std::sin(pitch_)};
     core::Mat4 view = core::Mat4::lookAt(eye, center_, core::Vec3{0, 0, 1});
-    core::Mat4 proj = core::Mat4::perspective(0.9f, aspect > 0.0f ? aspect : 1.0f, 0.05f, 1000.0f);
+    core::Mat4 proj = core::Mat4::perspective(0.9f, aspect > 0.0f ? aspect : 1.0f,
+                                              std::max(0.05f, dist_ * 0.002f), dist_ * 10.0f + 1000.0f);
     renderer.setMatrices(view, proj, core::Mat4::identity());
     for (const ViewPart& part : viewParts_) {
         renderer.bindTexture(part.texture);

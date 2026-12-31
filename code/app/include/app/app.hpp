@@ -16,7 +16,11 @@ struct AppConfig {
     std::string car = "911GT2";
     std::string
         texture;  // viewer texture mode: "" = per-part auto, "NONE" = clay, else forced substring
-    bool damage = false;     // viewer: include DAMAGE* variant parts (off = clean body)
+    bool damage = false;   // viewer: include DAMAGE* variant parts (off = clean body)
+    bool track = false;    // static track viewer instead of the car viewer
+    float camDist = 0.0f;  // camera distance override (0 = mode default)
+    bool hasCamTarget = false;
+    float camTargetX = 0.0f, camTargetY = 0.0f;
     std::string screenshot;  // write PNG on exit (needs GL renderer)
 };
 
