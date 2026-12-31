@@ -1,5 +1,5 @@
 # Game data extracted from the original ISO -- never commit (EA copyright).
-game/
+/game/
 
 # Build output and tool caches
 build/

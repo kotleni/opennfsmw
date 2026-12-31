@@ -94,6 +94,16 @@ struct Mat4 {
         return r;
     }
 
+    static Mat4 rotationZ(float radians) {
+        Mat4 r = identity();
+        float c = std::cos(radians), s = std::sin(radians);
+        r.m[0] = c;
+        r.m[1] = s;
+        r.m[4] = -s;
+        r.m[5] = c;
+        return r;
+    }
+
     static Mat4 translation(const Vec3& v) {
         Mat4 r = identity();
         r.m[12] = v.x;
