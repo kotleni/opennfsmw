@@ -120,9 +120,9 @@ with a `0x100` sentinel bit, consumed LSB-first):
 
 - `flags1` bit 0 → literal byte follows; bit 1 → match (2 bytes).
 - `flags2` bit (consumed only on matches) selects the match kind:
- - bit 1 (short): len = `(b1 | ((b0 & 0xF0) << 4)) + 3` (≤4098),
+  - bit 1 (short): len = `(b1 | ((b0 & 0xF0) << 4)) + 3` (≤4098),
     dist = `(b0 & 0x0F) + 1` (1..16);
- - bit 0 (long): dist = `(b1 | ((b0 & 0xE0) << 3)) + 17` (17..2064),
+  - bit 0 (long): dist = `(b1 | ((b0 & 0xE0) << 3)) + 17` (17..2064),
     len = `(b0 & 0x1F) + 3` (≤34).
 
 Our decoder (`code/fs/jdlz/`) verified byte-identical against the
@@ -182,9 +182,15 @@ Submesh vertex/index data:
   unless `--damage`.
 - **Transforms:** most parts (body, glass, decals) are already in car
   space. Tires/brakes (and per-wheel details) are in local space
-  around the origin — placement comes from the pivot hierarchy
-  (`0x13401a` records + hash links in `0x134012/013`), not yet
-  decoded; the viewer shows them at the origin. milestone
+  around the origin. Placement should come from the pivot hierarchy
+  (`0x13401a` 80-byte records: hash + row-major 4×4; replicated in
+  many parts; `0x134003` = node-hash list, `0x134004` = node TOC
+  hash→offset/size) — linkage from tire node hash (`0x134011` +16)
+  to a specific pivot record not yet resolved, and observed pivot
+  translations do not match wheel centers. Fallback:
+  viewer places front tire/brake copies at measured arch centroids
+  from body geometry. Rear tires are merged into body parts (no
+  separate parts exist).
 - Same `0x134100` submesh structure appears in track bundles
   (`TRACKS/STREAML2RA.BUN` has ~20k such submeshes) — the parser is
   generic over the chunk tree; track streaming/culling is later.
