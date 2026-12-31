@@ -8,6 +8,7 @@
 #include <format>
 #include <fs/archive.hpp>
 #include <map>
+#include <unordered_set>
 
 namespace nfsmw::app {
 
@@ -65,10 +66,14 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 bestLod[group] = part.name.back();
         }
     }
-    // Measured front-wheel placement (pivot hierarchy not yet decoded):
-    // arch centroid + outer width from the largest body part's geometry.
+    // Measured wheel-arch placement (pivot hierarchy not yet decoded):
+    // in each half of the largest body part, the arch opening is the
+    // largest x gap between low, wide vertices; its midpoint is the
+    // axle x. (Min/max would span bumper-to-sill at the rear.)
     float frontArchX = 1.5f;
+    float rearArchX = -1.5f;
     float outerY = 0.9f;
+    float rearOuterY = 0.9f;
     float groundZ = model_->boundsMin.z;
     if (const assets::GeometryPart* bodyPart = nullptr; true) {
         size_t best = 0;
@@ -78,31 +83,59 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 bodyPart = &p;
             }
         if (bodyPart) {
-            float minX = 1e30f, maxX = -1e30f;
-            for (const core::Vec3& v : bodyPart->positions) {
-                if (v.x > 0.8f && std::abs(v.y) > 0.75f && v.z < 0.45f) {
-                    minX = std::min(minX, v.x);
-                    maxX = std::max(maxX, v.x);
-                    outerY = std::max(outerY, std::abs(v.y));
+            auto measureArch = [](const assets::GeometryPart& body, bool rear, float fallback,
+                                  float& outer) {
+                std::vector<float> xs;
+                for (const core::Vec3& v : body.positions) {
+                    if ((rear ? v.x < -0.8f : v.x > 0.8f) && std::abs(v.y) > 0.75f && v.z < 0.45f) {
+                        xs.push_back(v.x);
+                        outer = std::max(outer, std::abs(v.y));
+                    }
                 }
-            }
-            if (maxX > minX) frontArchX = (minX + maxX) * 0.5f;
+                if (xs.size() < 2) return fallback;
+                std::sort(xs.begin(), xs.end());
+                float bestGap = 0.0f;
+                float center = (xs.front() + xs.back()) * 0.5f;
+                for (size_t i = 1; i < xs.size(); ++i) {
+                    if (xs[i] - xs[i - 1] > bestGap) {
+                        bestGap = xs[i] - xs[i - 1];
+                        center = (xs[i] + xs[i - 1]) * 0.5f;
+                    }
+                }
+                return bestGap > 0.2f ? center : (xs.front() + xs.back()) * 0.5f;
+            };
+            frontArchX = measureArch(*bodyPart, false, frontArchX, outerY);
+            rearArchX = measureArch(*bodyPart, true, rearArchX, rearOuterY);
         }
     }
-    auto localCenter = [](const assets::GeometryPart& part, core::Vec3& center, core::Vec3& size) {
-        center = part.positions.empty() ? core::Vec3{} : part.positions.front();
-        core::Vec3 mn = center, mx = center;
-        for (const core::Vec3& p : part.positions) {
-            mn.x = std::min(mn.x, p.x);
-            mn.y = std::min(mn.y, p.y);
-            mn.z = std::min(mn.z, p.z);
-            mx.x = std::max(mx.x, p.x);
-            mx.y = std::max(mx.y, p.y);
-            mx.z = std::max(mx.z, p.z);
-        }
-        center = (mn + mx) * 0.5f;
-        size = mx - mn;
+    // Wheel solids are local-space around the wheel centre in x/z, with
+    // width along +y from the inner face. Align every subpart to that
+    // shared centre so rim, disc and caliper keep their local offsets.
+    core::Vec3 wheelMn{1e30f, 1e30f, 1e30f};
+    core::Vec3 wheelMx{-1e30f, -1e30f, -1e30f};
+    bool hasWheelLocal = false;
+    auto isWheelName = [](const std::string& name) {
+        return name.find("FRONT_TIRE") != std::string::npos ||
+               name.find("REAR_TIRE") != std::string::npos ||
+               name.find("FRONT_BRAKE") != std::string::npos ||
+               name.find("REAR_BRAKE") != std::string::npos;
     };
+    for (const assets::GeometryPart& part : model_->parts) {
+        if (!isWheelName(part.name)) continue;
+        for (const core::Vec3& p : part.positions) {
+            hasWheelLocal = true;
+            wheelMn.x = std::min(wheelMn.x, p.x);
+            wheelMn.y = std::min(wheelMn.y, p.y);
+            wheelMn.z = std::min(wheelMn.z, p.z);
+            wheelMx.x = std::max(wheelMx.x, p.x);
+            wheelMx.y = std::max(wheelMx.y, p.y);
+            wheelMx.z = std::max(wheelMx.z, p.z);
+        }
+    }
+    core::Vec3 wheelLocalCenter = hasWheelLocal ? (wheelMn + wheelMx) * 0.5f : core::Vec3{};
+    float wheelRadius = hasWheelLocal ? (wheelMx.z - wheelMn.z) * 0.5f : 0.32f;
+    float wheelWidth = hasWheelLocal ? (wheelMx.y - wheelMn.y) : 0.22f;
+    float wheelCenterZ = groundZ + wheelRadius;
     for (const assets::GeometryPart& part : model_->parts) {
         if (!showDamage && part.name.find("DAMAGE") != std::string::npos) continue;
         if (part.name.size() > 2 && part.name[part.name.size() - 2] == '_' &&
@@ -119,8 +152,11 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 }
             }
         }
-        bool isWheelPart = part.name.find("FRONT_TIRE") != std::string::npos ||
-                           part.name.find("FRONT_BRAKE") != std::string::npos;
+        bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
+        bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;
+        bool frontBrake = part.name.find("FRONT_BRAKE") != std::string::npos;
+        bool rearBrake = part.name.find("REAR_BRAKE") != std::string::npos;
+        bool isWheelPart = frontTire || rearTire || frontBrake || rearBrake;
         if (!isWheelPart) {
             ++renderedParts_;
             renderedVerts_ += part.positions.size();
@@ -138,34 +174,42 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
             continue;
         }
-        // Front tire/brake: local-space parts placed at both front arches.
-        core::Vec3 lc, lsize;
-        localCenter(part, lc, lsize);
-        float radius = lsize.z * 0.5f;
-        float trackCenterY = outerY - lsize.y * 0.5f;
-        for (float side : {1.0f, -1.0f}) {
-            ++renderedParts_;
-            renderedVerts_ += part.positions.size();
-            renderedIndices_ += part.indices.size();
-            render::MeshData mesh;
-            mesh.positions.reserve(part.positions.size());
-            mesh.normals.reserve(part.normals.size());
-            for (size_t i = 0; i < part.positions.size(); ++i) {
-                const core::Vec3& p = part.positions[i];
-                mesh.positions.push_back({frontArchX + (p.x - lc.x),
-                                          side * trackCenterY + side * (p.y - lc.y),
-                                          groundZ + radius + (p.z - lc.z)});
-                const core::Vec3& n = part.normals[i];
-                mesh.normals.push_back({n.x, side * n.y, n.z});
+        // Local-space wheel parts placed at both arches of their axle.
+        // Car data has no rear tire solid, so FRONT_TIRE serves both
+        // axles; REAR_BRAKE is its own solid at the rear axle.
+        struct Placement {
+            float archX;
+            float outerY;
+        };
+        std::vector<Placement> placements;
+        if (frontBrake || frontTire) placements.push_back({frontArchX, outerY});
+        if (rearBrake || rearTire || frontTire) placements.push_back({rearArchX, rearOuterY});
+        for (const Placement& placement : placements) {
+            float innerY = placement.outerY - wheelWidth;
+            for (float side : {1.0f, -1.0f}) {
+                ++renderedParts_;
+                renderedVerts_ += part.positions.size();
+                renderedIndices_ += part.indices.size();
+                render::MeshData mesh;
+                mesh.positions.reserve(part.positions.size());
+                mesh.normals.reserve(part.normals.size());
+                for (size_t i = 0; i < part.positions.size(); ++i) {
+                    const core::Vec3& p = part.positions[i];
+                    mesh.positions.push_back({placement.archX + (p.x - wheelLocalCenter.x),
+                                              side * (innerY + (p.y - wheelMn.y)),
+                                              wheelCenterZ + (p.z - wheelLocalCenter.z)});
+                    const core::Vec3& n = part.normals[i];
+                    mesh.normals.push_back({n.x, side * n.y, n.z});
+                }
+                mesh.uvs = part.uvs;
+                mesh.colors = part.colors;
+                mesh.indices = part.indices;
+                if (side < 0) {
+                    for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
+                        std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);
+                }
+                viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
             }
-            mesh.uvs = part.uvs;
-            mesh.colors = part.colors;
-            mesh.indices = part.indices;
-            if (side < 0) {
-                for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
-                    std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);
-            }
-            viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
         }
     }
     resetCamera();
@@ -216,6 +260,20 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     // World placement comes from scenery instances (shared solids are
     // placed per instance; world-baked solids carry identity instances).
     std::vector<assets::SceneryInstance> instances = assets::parseSceneryInstances(*archive);
+    // Race/pursuit boundary panels are not free-roam scenery: drop their
+    // instances (their collision barriers are already excluded as grouped).
+    {
+        std::unordered_set<std::uint32_t> barrierSolids;
+        for (const assets::GeometryPart& part : model_->parts)
+            if (part.name.find("TRACKBARRIER") != std::string::npos)
+                barrierSolids.insert(part.solidHash);
+        if (!barrierSolids.empty())
+            instances.erase(std::remove_if(instances.begin(), instances.end(),
+                                           [&](const assets::SceneryInstance& inst) {
+                                               return barrierSolids.count(inst.solidHash) != 0;
+                                           }),
+                            instances.end());
+    }
     std::vector<assets::GeometryPart> worldParts = assets::buildWorldParts(*model_, instances);
     core::logInfo(std::format("viewer: track instances {} ({} placed parts)", instances.size(),
                               worldParts.size()));
