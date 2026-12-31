@@ -46,6 +46,15 @@ float lateralCurve(float loadN, float slipDegAbs) {
 
 }  // namespace
 
+// Lateral force at the curve peak per unit load, averaged over the
+// axles: the sustainable lateral acceleration of the tires as
+// modelled, used to cap the kinematic yaw target.
+float ArcadeVehicle::peakLatPerLoad(float avgWheelLoad, float gripBoost) const {
+    if (avgWheelLoad <= 1.0f) return 0.0f;
+    float scale = 0.5f * (params_.gripScale[0] + params_.gripScale[1]);
+    return lateralCurve(avgWheelLoad, 12.0f) * gripBoost * scale * 2500.0f / avgWheelLoad;
+}
+
 ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireContext& ctx) {
     // Drift state (handbrake-driven): rear friction drops while drifting.
     float bodySlipRad = ctx.fwdSpeed > 1.0f ? std::atan2(ctx.latSpeedBody, ctx.fwdSpeed) : 0.0f;
@@ -148,9 +157,16 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         }
         float fx = 0.0f, fy = 0.0f;
         float prevTraction = traction_[i];
+        // Lateral force from the slip-angle curve in every rolling
+        // state, so cornering stiffness (and with it yaw damping)
+        // survives into saturated cornering. Only a locked wheel
+        // uses Coulomb friction against its slip velocity.
+        float curve = lateralCurve(load, std::abs(slipAngle) * 57.29578f);
+        float curveFy =
+            -std::copysign(curve * params_.gripScale[axle] * ctx.gripBoost * 2500.0f, latVel);
         if (prevTraction < 1.0f || wasLocked) {
             fx = groundFriction * slipNow;
-            fy = -groundFriction * latVel;
+            fy = wasLocked ? -groundFriction * latVel : curveFy;
             if (ctx.bodySpeed < 0.447f && dyn > 0.1f) {
                 fx /= dyn;
                 fy /= dyn;
@@ -161,8 +177,7 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
             }
         } else {
             fx = totalWheelTorque / radius;
-            float curve = lateralCurve(load, std::abs(slipAngle) * 57.29578f);
-            fy = -std::copysign(curve * params_.gripScale[axle] * ctx.gripBoost * 2500.0f, latVel);
+            fy = curveFy;
             if (prevTraction >= 1.0f && !wasLocked)
                 fx += (angAcc_[i] * radius - fwdAcc) * 10.0f / radius;
         }
@@ -172,7 +187,7 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         // around by the front tires.
         {
             float aDeg = std::abs(slipAngle) * 57.29578f;
-            if (aDeg > 18.0f) fy *= std::clamp(1.0f - (aDeg - 18.0f) * 0.012f, 0.4f, 1.0f);
+            if (aDeg > 18.0f) fy *= std::clamp(1.0f - (aDeg - 18.0f) * 0.025f, 0.3f, 1.0f);
         }
         bool stretched = false;
         if (totalWheelTorque * fwdVel > 0.0f && !wasLocked) {

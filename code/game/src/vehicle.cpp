@@ -87,18 +87,21 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     static constexpr float kSpeedCoef[10] = {1, 1, 1, 0.56f, 0.5f, 0.35f, 0.3f, 0.3f, 0.3f, 0.3f};
     static constexpr float kRangeCoef[6] = {1, 1, 1.1f, 1.2f, 1.25f, 1.35f};
     static constexpr float kMphPerMs = 2.23694f;
-    static constexpr float kSteerTauSec = 0.14f;
+    static constexpr float kSteerTauSec = 0.08f;
     float throttleIn = std::clamp(input.throttle, 0.0f, 1.0f);
     float brakeIn = std::clamp(input.brake, 0.0f, 1.0f);
     float steerBlend = 1.0f - std::exp(-dt / kSteerTauSec);
     steerSmooth_ += (std::clamp(input.steer, -1.0f, 1.0f) - steerSmooth_) * steerBlend;
     float steerIn = steerSmooth_;
     float speedMph = absSpeed * kMphPerMs;
-    float tb = std::clamp(
-        1.0f - (throttleIn + 1.0f - (brakeIn + (input.handbrake ? 1.0f : 0.0f)) * 0.5f) * 0.5f,
-        0.0f, 1.0f);
+    // Steering range depends on speed only, at the mid-throttle
+    // reference of the original pedal-weighted term. Coupling it to
+    // the pedals made the lock surge when lifting off mid-corner
+    // (full lock at 120 km/h coasted reached over twice the
+    // on-throttle angle), which destabilised the car and felt like
+    // sliding on ice.
     float maxSteerDeg = tableLookup(kRange, 10, speedMph, 0.0f, 160.0f) *
-                        (1.45f * tb * tableLookup(kSpeedCoef, 10, speedMph, 0.0f, 160.0f) + 1.0f);
+                        (0.42f * tableLookup(kSpeedCoef, 10, speedMph, 0.0f, 160.0f) + 1.0f);
     maxSteerDeg *=
         tableLookup(kRangeCoef, 6, std::abs(steerIn), 0.0f, 1.0f) * params_.steeringFactor;
     maxSteerDeg = std::min(maxSteerDeg, 45.0f);
@@ -379,29 +382,41 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     // turn-in (inactive while yaw lags the target), is eased while a
     // handbrake drift is fully developed so the car can hold a slide,
     // but is never off, so releasing the input recovers from a spin.
-    static constexpr float kYawTrackRate = 2.5f;
+    static constexpr float kYawTrackRate = 9.0f;
     float kinYawRate =
         fwdSpeed * std::tan(state_.steerAngleRad) / std::max(params_.wheelBase, 0.1f);
-    float latCap = 0.5f * (params_.staticGrip[0] + params_.staticGrip[1]) * gAbs * gripBoost *
-                   (1.0f + downforce / std::max(params_.massKg * gAbs, 1.0f));
+    // Sustainable lateral acceleration from the tire curve peak at
+    // the current average wheel load (static load plus downforce).
+    // Capping the kinematic yaw target at the raw grip coefficients
+    // overstated it by ~25%, letting yaw overshoot the achievable
+    // rate on lift-off and in steady corners.
+    float avgWheelLoad =
+        params_.massKg * gAbs * (1.0f + downforce / std::max(params_.massKg * gAbs, 1.0f)) * 0.25f;
+    float latCap = peakLatPerLoad(avgWheelLoad, gripBoost) * gAbs;
     if (std::abs(fwdSpeed) > 1.0f) {
         float capRate = latCap / std::abs(fwdSpeed);
         kinYawRate = std::clamp(kinYawRate, -capRate, capRate);
     }
     float yawExcess = std::abs(state_.yawVelocity) - std::abs(kinYawRate);
-    float assistGate = ramp01(yawExcess, 0.0f, 0.3f);
+    float assistGate = ramp01(yawExcess, 0.0f, 0.1f);
     float assistEase = yawLimit * (1.0f - 0.25f * driftValue_);
     float yawAssist = assistEase * kYawTrackRate * assistGate;
-    float yawAccel =
-        yawTorque * params_.yawSpeed / yawInertia_ - yawAssist * (state_.yawVelocity - kinYawRate);
+    // Tire yaw torque acts on the physical inertia directly. Scaling
+    // it by the tuning yaw-speed value (0.4) multiplied the effective
+    // inertia by 2.5, so the heading lagged the velocity vector for
+    // the better part of a second on turn-in.
+    float yawAccel = yawTorque / yawInertia_ - yawAssist * (state_.yawVelocity - kinYawRate);
     // Body-slip limiter: beyond a free slip angle (wider while a
     // handbrake drift is developed) add yaw acceleration opposing
     // further rotation, so a held handbrake turn settles into a
-    // bounded slide instead of swapping ends.
-    static constexpr float kBetaFreeRad = 0.30f;
-    static constexpr float kBetaDriftRad = 0.15f;
-    static constexpr float kBetaRate = 12.0f;
-    static constexpr float kBetaDamp = 4.0f;
+    // bounded slide instead of swapping ends. The free angle is a
+    // normal-cornering slip budget: saturated tires provide almost
+    // no yaw damping of their own, so a wide dead-zone let body slip
+    // creep past 20 degrees in steady cornering.
+    static constexpr float kBetaFreeRad = 0.12f;
+    static constexpr float kBetaDriftRad = 0.28f;
+    static constexpr float kBetaRate = 15.0f;
+    static constexpr float kBetaDamp = 7.0f;
     if (fwdSpeed > 1.0f) {
         float bodySlip = std::atan2(latSpeedBody, fwdSpeed);
         float betaFree = kBetaFreeRad + kBetaDriftRad * driftValue_;

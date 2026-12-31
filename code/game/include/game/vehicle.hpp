@@ -134,6 +134,7 @@ class ArcadeVehicle {
         float yawTorque = 0;
     };
     TireResult computeTireForces(float dt, const TireContext& ctx);
+    float peakLatPerLoad(float avgWheelLoad, float gripBoost) const;
     void computeDerived();
     float torqueFtLb(float rpm) const;
     float curveLookup(const std::vector<float>& points, float x, float lo, float hi) const;
