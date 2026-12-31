@@ -69,6 +69,7 @@ bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std:
 bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
                      const std::string& textureSubstring, bool showDamage) {
     car_ = car;
+    wheelCorners_ = {};
     std::string geoPath = std::format("CARS/{}/GEOMETRY.BIN", car);
     auto archive = fs::openArchive(fs, geoPath);
     if (!archive) {
@@ -121,10 +122,8 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 bestLod[group] = part.name.back();
         }
     }
-    // Measured wheel-arch placement (pivot hierarchy not yet decoded):
-    // in each half of the largest body part, the arch opening is the
-    // largest x gap between low, wide vertices; its midpoint is the
-    // axle x. (Min/max would span bumper-to-sill at the rear.)
+    // Measured wheel-arch placement: in each half of the largest body
+    // part, the arch midpoint is the largest x gap between low, wide verts.
     float frontArchX = 1.5f;
     float rearArchX = -1.5f;
     float outerY = 0.9f;
@@ -230,18 +229,15 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
             continue;
         }
-        // Local-space wheel parts placed at both arches of their axle.
-        // Car data has no rear tire solid, so FRONT_TIRE serves both
-        // axles; REAR_BRAKE is its own solid at the rear axle.
-        struct Placement {
-            float archX;
-            float outerY;
-        };
-        std::vector<Placement> placements;
-        if (frontBrake || frontTire) placements.push_back({frontArchX, outerY});
-        if (rearBrake || rearTire || frontTire) placements.push_back({rearArchX, rearOuterY});
-        for (const Placement& placement : placements) {
-            float innerY = placement.outerY - wheelWidth;
+        // No rear tire solid: FRONT_TIRE serves both axles. Tires stay
+        // axle-centred per corner (FL, FR, RL, RR); brakes stay baked.
+        const bool isTirePart = frontTire || rearTire;
+        for (int axle = 0; axle < 2; ++axle) {
+            const bool front = axle == 0;
+            if (front ? !(frontBrake || frontTire) : !(rearBrake || rearTire || frontTire))
+                continue;
+            const float axleX = front ? frontArchX : rearArchX;
+            const float axleOuterY = front ? outerY : rearOuterY;
             for (float side : {1.0f, -1.0f}) {
                 ++renderedParts_;
                 renderedVerts_ += part.positions.size();
@@ -251,20 +247,30 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 mesh.normals.reserve(part.normals.size());
                 for (size_t i = 0; i < part.positions.size(); ++i) {
                     const core::Vec3& p = part.positions[i];
-                    mesh.positions.push_back({placement.archX + (p.x - wheelLocalCenter.x),
-                                              side * (innerY + (p.y - wheelMn.y)),
-                                              wheelCenterZ + (p.z - wheelLocalCenter.z)});
+                    mesh.positions.push_back({p.x - wheelLocalCenter.x,
+                                              side * (p.y - wheelLocalCenter.y),
+                                              p.z - wheelLocalCenter.z});
                     const core::Vec3& n = part.normals[i];
                     mesh.normals.push_back({n.x, side * n.y, n.z});
                 }
                 mesh.uvs = part.uvs;
                 mesh.colors = part.colors;
                 mesh.indices = part.indices;
-                if (side < 0) {
+                if (side < 0)
                     for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
                         std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);
+                core::Vec3 arch{axleX, side * (axleOuterY - wheelWidth * 0.5f), wheelCenterZ};
+                if (isTirePart) {
+                    WheelAssembly& corner = wheelCorners_[(front ? 0 : 2) + (side > 0 ? 0 : 1)];
+                    corner.archPosition = arch;
+                    corner.radius = wheelRadius;
+                    corner.front = front;
+                    corner.left = side > 0;
+                    corner.parts.push_back({renderer.uploadMesh(mesh), textureId});
+                } else {
+                    for (core::Vec3& p : mesh.positions) p += arch;
+                    viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
                 }
-                viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
             }
         }
     }
@@ -342,10 +348,7 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     std::map<std::uint64_t, render::MeshData> merged;
     for (const assets::GeometryPart& part : worldParts) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
-        // SHD_* solids are shadow-pass overlay copies of the terrain/road
-        // chops beneath them (same _CHOP_ slice, offset slightly above,
-        // bound to SHD_* alpha-shadow textures): drawing them as opaque
-        // diffuse covers the roads with plain shadow colour.
+        // SHD_* are shadow-overlay copies; drawn opaque they cover roads.
         if (part.name.rfind("SHD_", 0) == 0) {
             ++shadowOverlayParts;
             continue;
@@ -460,6 +463,25 @@ void CarViewer::drawWith(render::IRenderer& renderer, const core::Mat4& view,
     renderer.bindTexture(0);
 }
 
+void CarViewer::drawWheels(render::IRenderer& renderer, const core::Mat4& view,
+                           const core::Mat4& proj, const core::Mat4& bodyPose, float steerLeftRad,
+                           float steerRightRad, const std::array<float, 4>& spinAngles) const {
+    for (size_t i = 0; i < wheelCorners_.size(); ++i) {
+        const WheelAssembly& corner = wheelCorners_[i];
+        if (corner.parts.empty()) continue;
+        float steer = corner.front ? (corner.left ? steerLeftRad : steerRightRad) : 0.0f;
+        // Ry(+) moves the top toward +x on both sides (mirror flips only y).
+        core::Mat4 model = bodyPose * core::Mat4::translation(corner.archPosition) *
+                           core::Mat4::rotationZ(steer) * core::Mat4::rotationY(spinAngles[i]);
+        renderer.setMatrices(view, proj, model);
+        for (const ViewPart& part : corner.parts) {
+            renderer.bindTexture(part.texture);
+            renderer.drawMesh(part.mesh);
+        }
+    }
+    renderer.bindTexture(0);
+}
+
 void CarViewer::draw(render::IRenderer& renderer, float aspect) const {
     core::Vec3 eye{center_.x + dist_ * std::cos(pitch_) * std::cos(yaw_),
                    center_.y + dist_ * std::cos(pitch_) * std::sin(yaw_),
@@ -469,6 +491,7 @@ void CarViewer::draw(render::IRenderer& renderer, float aspect) const {
         core::Mat4::perspective(0.9f, aspect > 0.0f ? aspect : 1.0f,
                                 std::max(0.05f, dist_ * 0.002f), dist_ * 10.0f + 1000.0f);
     drawWith(renderer, view, proj, core::Mat4::identity());
+    drawWheels(renderer, view, proj, core::Mat4::identity(), 0.0f, 0.0f, {});
 }
 
 }  // namespace nfsmw::app

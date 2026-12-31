@@ -111,6 +111,15 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
             params.aeroCg = tuning->aeroCg;
             params.travel = tuning->travel;
             params.rideHeight = tuning->rideHeight;
+            params.springStiffness = tuning->springStiffness;
+            params.springProgression = tuning->springProgression;
+            params.shockStiffness = tuning->shockStiffness;
+            params.shockExtStiffness = tuning->shockExtStiffness;
+            params.shockValving = tuning->shockValving;
+            params.shockDigression = tuning->shockDigression;
+            params.shockBlowout = tuning->shockBlowout;
+            params.swaybarStiffness = tuning->swaybarStiffness;
+            params.rollCenter = tuning->rollCenter;
             params.rimSize = tuning->rimSize;
             params.sectionWidth = tuning->sectionWidth;
             params.aspectRatio = tuning->aspectRatio;
@@ -188,6 +197,8 @@ void DriveController::respawn() {
     vehicle_.reset(spawn, yaw);
     prevPosition_ = vehicle_.state().position;
     prevYaw_ = vehicle_.state().yaw;
+    prevPitchRad_ = vehicle_.state().pitchRad;
+    prevRollRad_ = vehicle_.state().rollRad;
     airTime_ = 0.0f;
     lastGroundZ_ = spawn.z;
     cameraInit_ = false;
@@ -206,6 +217,8 @@ void DriveController::step(const platform::IWindow& window, float dt) {
     float prevYaw = vehicle_.state().yaw;
     prevPosition_ = prevPos;
     prevYaw_ = prevYaw;
+    prevPitchRad_ = vehicle_.state().pitchRad;
+    prevRollRad_ = vehicle_.state().rollRad;
     vehicle_.update(
         dt, readInput(window),
         [this, world, grid](float x, float y, float ceiling) -> std::optional<game::WheelGround> {
@@ -230,6 +243,11 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         });
     if (world) resolveWalls(vehicle_, *world, prevPos, prevYaw);
     const game::VehicleState& st = vehicle_.state();
+    constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
+    for (int i = 0; i < 4; ++i) {
+        float spin = std::fmod(spinAngles_[i] + st.wheelSpeed[i] * dt, kTwoPi);
+        spinAngles_[i] = spin < 0.0f ? spin + kTwoPi : spin;
+    }
     if (st.grounded) {
         airTime_ = 0.0f;
         lastGroundZ_ = st.position.z;
@@ -249,8 +267,8 @@ void DriveController::setInterpolation(float alpha) {
 DriveController::Pose DriveController::interpolatedPose() const {
     const game::VehicleState& s = vehicle_.state();
     float alpha = std::clamp(interpolationAlpha_, 0.0f, 1.0f);
-    if (alpha >= 1.0f) return Pose{s.position, s.yaw};
-    if (alpha <= 0.0f) return Pose{prevPosition_, prevYaw_};
+    if (alpha >= 1.0f) return Pose{s.position, s.yaw, s.pitchRad, s.rollRad};
+    if (alpha <= 0.0f) return Pose{prevPosition_, prevYaw_, prevPitchRad_, prevRollRad_};
     Pose pose;
     pose.position = prevPosition_ + (s.position - prevPosition_) * alpha;
     constexpr float kPi = std::numbers::pi_v<float>;
@@ -258,6 +276,8 @@ DriveController::Pose DriveController::interpolatedPose() const {
     if (delta < 0.0f) delta += 2.0f * kPi;
     delta -= kPi;
     pose.yaw = prevYaw_ + delta * alpha;
+    pose.pitchRad = prevPitchRad_ + (s.pitchRad - prevPitchRad_) * alpha;
+    pose.rollRad = prevRollRad_ + (s.rollRad - prevRollRad_) * alpha;
     return pose;
 }
 
@@ -305,8 +325,13 @@ void DriveController::draw(render::IRenderer& renderer, float aspect, const core
     renderer.setTint(carTint);
     core::Vec3 carPos = pose.position;
     carPos.z -= carViewer_.modelBoundsMinZ();
-    core::Mat4 carPose = core::Mat4::translation(carPos) * core::Mat4::rotationZ(pose.yaw);
+    core::Mat4 carPose = core::Mat4::translation(carPos) * core::Mat4::rotationZ(pose.yaw) *
+                         core::Mat4::rotationY(-pose.pitchRad) *
+                         core::Mat4::rotationX(pose.rollRad);
     carViewer_.drawWith(renderer, view, proj, carPose);
+    const game::VehicleState& st = vehicle_.state();
+    carViewer_.drawWheels(renderer, view, proj, carPose, st.steerLeftRad, st.steerRightRad,
+                          spinAngles_);
 }
 
 }  // namespace nfsmw::app

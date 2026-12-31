@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <array>
 #include <assets/collision.hpp>
 #include <assets/geometry.hpp>
 #include <assets/track_height.hpp>
@@ -29,6 +30,11 @@ class CarViewer {
     // Draws with caller-supplied matrices (drive mode chase camera).
     void drawWith(render::IRenderer& renderer, const core::Mat4& view, const core::Mat4& proj,
                   const core::Mat4& model) const;
+    // Draws the per-corner tire assemblies (FL, FR, RL, RR) under
+    // bodyPose; spinAngles are in the same corner order.
+    void drawWheels(render::IRenderer& renderer, const core::Mat4& view, const core::Mat4& proj,
+                    const core::Mat4& bodyPose, float steerLeftRad, float steerRightRad,
+                    const std::array<float, 4>& spinAngles) const;
     const assets::HeightGrid* heightGrid() const { return heightGrid_ ? &*heightGrid_ : nullptr; }
     const assets::CollisionWorld* collisionWorld() const {
         return collisionWorld_ ? &*collisionWorld_ : nullptr;
@@ -53,6 +59,16 @@ class CarViewer {
         std::uint64_t texture = 0;  // 0 = untextured
     };
     std::vector<ViewPart> viewParts_;
+    // Tire solids centred on their axle centre (FL, FR, RL, RR), held
+    // apart from viewParts_ so drive mode can steer and spin them.
+    struct WheelAssembly {
+        std::vector<ViewPart> parts;
+        core::Vec3 archPosition{};
+        float radius = 0.0f;
+        bool front = false;
+        bool left = false;
+    };
+    std::array<WheelAssembly, 4> wheelCorners_;
     bool trackMode_ = false;
     bool hasCamBounds_ = false;
     core::Vec3 camCenter_{};

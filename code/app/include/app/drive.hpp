@@ -2,6 +2,7 @@
 #pragma once
 
 #include <app/viewer.hpp>
+#include <array>
 #include <assets/vpak.hpp>
 #include <cstdint>
 #include <game/vehicle.hpp>
@@ -33,12 +34,15 @@ class DriveController {
     core::Vec2 velocity() const { return vehicle_.state().velocity; }
     float verticalVelocity() const { return vehicle_.state().verticalVelocity; }
     float yaw() const { return vehicle_.state().yaw; }
+    const std::array<float, 4>& wheelSpinAngles() const { return spinAngles_; }
 
    private:
     void respawn();
     struct Pose {
         core::Vec3 position{};
         float yaw = 0.0f;
+        float pitchRad = 0.0f;
+        float rollRad = 0.0f;
     };
     Pose interpolatedPose() const;
 
@@ -50,6 +54,9 @@ class DriveController {
     bool prevResetKey_ = false;
     core::Vec3 prevPosition_{};
     float prevYaw_ = 0.0f;
+    float prevPitchRad_ = 0.0f;
+    float prevRollRad_ = 0.0f;
+    std::array<float, 4> spinAngles_{};
     float interpolationAlpha_ = 1.0f;
     float airTime_ = 0.0f;
     float lastGroundZ_ = 0.0f;
