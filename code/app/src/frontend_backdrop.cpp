@@ -74,7 +74,7 @@ bool FrontendBackdrop::ensureLoaded() {
     const float centreX = envFloat("FE_BD_X", 0.0f);
     const float centreY = envFloat("FE_BD_Y", 0.0f);
     float groundZ = 0.0f;
-    carYaw_ = deg2rad(envFloat("FE_CAR_YAW", 0.0f));
+    carYaw_ = deg2rad(envFloat("FE_CAR_YAW", 132.7f));
 
     // --- Platform stage (FRONTEND/PLATFORMS/*.BIN) ------------------------
     const char* platformPath = std::getenv("FE_BD_PLATFORM");
@@ -341,10 +341,22 @@ void FrontendBackdrop::render(render::IRenderer& renderer, int windowW, int wind
     float camH = envFloat("FE_CAM_H", 0.55f);
     float camYawRel = deg2rad(envFloat("FE_CAM_YAW", -32.0f));
     float roll = deg2rad(envFloat("FE_CAM_ROLL", 7.3f));
-    core::Vec3 camDir = rotZ({1, 0, 0}, carYaw_ + camYawRel);
-    core::Vec3 eye = carPos_ + camDir * dist + core::Vec3{0, 0, camH + 0.35f};
     core::Vec3 lookOffset = rotZ({1.2f, -0.3f, 0.3f}, carYaw_);
     core::Vec3 target = carPos_ + lookOffset + core::Vec3{0, 0, 0.35f};
+    core::Vec3 eye;
+    const char* modeEnv = std::getenv("FE_CAM_MODE");
+    if (modeEnv && std::strcmp(modeEnv, "linear") == 0) {
+        core::Vec3 camDir = rotZ({1, 0, 0}, carYaw_ + camYawRel);
+        eye = carPos_ + camDir * dist + core::Vec3{0, 0, camH + 0.35f};
+    } else {
+        // Orbit camera from angle3 fields: radius @80=5.5, azimuth @60=97.7deg,
+        // elevation @84=-3deg (env-tunable FE_CAM_AZ/FE_CAM_EL/FE_CAM_DIST).
+        float az = deg2rad(envFloat("FE_CAM_AZ", 97.7f));
+        float el = deg2rad(envFloat("FE_CAM_EL", -3.0f));
+        float r = envFloat("FE_CAM_DIST", envFloat("FE_CAM_R", 5.5f));
+        core::Vec3 dir{std::cos(el) * std::cos(az), std::cos(el) * std::sin(az), std::sin(el)};
+        eye = target + dir * r;
+    }
     core::Vec3 fwd = target - eye;
     float fl = std::sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z);
     if (fl > 1e-6f) fwd = fwd * (1.0f / fl);

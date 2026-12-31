@@ -431,11 +431,16 @@ same `0x134` record family as car geometry; `PlatformCrib.BIN` is
 the main-menu stage, hardcode-confirmed by the exe's `BACKDROP`
 model registration), textures from the packs' raw bundles, hero
 car `BMWM3GTR` posed at the stage origin. Camera follows the
-FE_ATTRIB `angle3` values for `mainmenu` (fov 55, lookat
-(1.2,-0.3,0.3), roll 7.3deg, layout floats 7.0/0.55/97.7/5.5/-3.0);
-the exact stage spot/azimuth is still approximated via env-tunable
-pose constants. The viewport renders at the quad's painter z, so
-FE decor behind it stays behind the 3D scene.
+FE_ATTRIB `angle3` values for `mainmenu` (field hashes confirmed:
+`cam_fov`=55, `cam_lookat_*`=(1.2,-0.3,0.3), `cam_roll_angle`=7.3deg,
+`cam_orbit_radius`=5.5; remaining layout floats 7.0/0.55/97.7/-3.0
+interpreted as orbit azimuth 97.7deg and elevation -3deg, still
+env-tunable). The exe registers the stage as the `BACKDROP`
+geometry model (GarageMainScreen ctor). The viewport renders at
+the quad's painter z, so FE decor behind it stays behind the 3D
+scene. Exact stage spot/azimuth and the M3 livery textures
+(`VINYLS.BIN` raw 0x33310002/03 records, not yet decoded) remain
+approximations.
 
 ## 4. Known unknowns / next format targets
 
