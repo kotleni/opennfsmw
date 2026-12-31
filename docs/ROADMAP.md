@@ -11,7 +11,7 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
 | 1 | Unpack installer ISO into `game/`, inventory, docs base | ✅ done |
 | 2 | C++20/CMake scaffold: `code/` layout, SDL3 platform driver, ImGui debug shell, miniaudio driver stub, null renderer | ✅ done |
 | 3 | `IFileSystem` + BIG/bun/bin container readers; ImGui archive browser; `bigtool` list/extract for inspection | ✅ done |
-| 4 | Texture + mesh parsers; static car viewer behind `IRenderer` (OpenGL driver; Vulkan later) | ✅ done (textures pending JDLZ) |
+| 4 | Texture + mesh parsers; static car viewer behind `IRenderer` (OpenGL driver; Vulkan later) | ✅ done |
 | 5 | Gameplay: car data parsing, original arcade physics, chase camera, engine/music audio, frontend state machine | |
 | 6+ | Polish, subtitles/movies (.vp6) as needed, network interface implementation if scoped | |
 
@@ -74,17 +74,18 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   OpenGL driver (SDL proc-address loader, lambert shader) renders
   the merged car; `--viewer --car NAME` orbit camera (drag/wheel/R);
   `--screenshot` writes PNG (verified visually offscreen).
-- Textures: TEXTURES.BIN inventory works (names + 10 JDLZ streams),
-  but pixel decode is blocked on the JDLZ codec — candidate search
-  failed; `speed.exe` is packed so no static loader RE. Dedicated
-  codec derivation is queued before milestone audio/gameplay needs it.
+- Textures: JDLZ codec implemented (dual flag-stream algorithm;
+  byte-identical on `.lzc`↔`.bin` pairs) and car textures decoded
+  (911GT2: 10 DXT1/DXT3 streams with 156-byte trailers — FORMATS
+  3.3/3.7). Viewer binds one texture (--texture); per-material
+  binding is milestone
 - Local-space parts (tires/brakes) render at the origin pending
   pivot-hierarchy decoding (FORMATS 3.6).
 
 ## Risks / open questions
 
-- JDLZ derivation may take a focused effort (bit-packed tokens);
-  known-plaintext pairs (`.lzc`↔`.bin`) are the tool.
+- Per-material texture binding needs the geometry↔texture hash/name
+  linking.
 - Textures inside `TEXTURES.BIN` may need a custom decoder; budget a
   discovery spike in milestone
 - Patch 1.3 (`nfsmwpatch1.3.zip` next to the ISO) not applied — base

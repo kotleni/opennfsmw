@@ -36,9 +36,9 @@ cmake --preset release && cmake --build --preset release
 milestone decoded the `.bun`/`.bin` recursive chunk-stream format
 (669 files validated) and `.big` SCHl sample segments; milestone adds
 the car geometry parser (36-byte vertices, 911GT2: 95 parts /
-24,623 tris) and an orbit viewer (`--viewer --car 911GT2`), verified
-with offscreen screenshots. Textures await the JDLZ codec. See
-`docs/FORMATS.md`.
+24,623 tris), the JDLZ codec, DXT texture decoding, and an orbit
+viewer (`--viewer --car 911GT2`), verified with offscreen
+screenshots. See `docs/FORMATS.md`.
 
 ## Docs
 

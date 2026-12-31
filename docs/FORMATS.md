@@ -111,14 +111,25 @@ SCHl(32|36) SCCl(12) SCDl(...) xN SCEl(8)  [zero padding]  SCHl ...
   Segment framing is proven only up to that point (hypothesis: an
   index section follows the samples; TBD when audio is tackled).
 
-### 3.3 `.lzc`: JDLZ-compressed companions (header confirmed)
+### 3.3 `.lzc`: JDLZ (algorithm confirmed, milestone)
 
-Magic `JDLZ`, then `u32 0x1002`, `u32 decompressedSize` (equals the
-same-stem `.bun`/`.bin` size exactly, e.g. `gameplay.lzc` →
-2,103,680), `u32` compressed size, then compressed blocks.
-Our package ships both plain and compressed companions, so milestone
-exposes `.lzc` as one raw entry (format `JDLZ (.lzc)`); decompressor
-is future work.
+16-byte header: `JDLZ`, version byte `0x02`, `u16 0x10`, `u16 0`,
+`u32 decompressedSize`, `u32 totalCompressedSize` (incl. header).
+The bitstream interleaves **two flag streams** (each flag byte loaded
+with a `0x100` sentinel bit, consumed LSB-first):
+
+- `flags1` bit 0 → literal byte follows; bit 1 → match (2 bytes).
+- `flags2` bit (consumed only on matches) selects the match kind:
+ - bit 1 (short): len = `(b1 | ((b0 & 0xF0) << 4)) + 3` (≤4098),
+    dist = `(b0 & 0x0F) + 1` (1..16);
+ - bit 0 (long): dist = `(b1 | ((b0 & 0xE0) << 3)) + 17` (17..2064),
+    len = `(b0 & 0x1F) + 3` (≤34).
+
+Our decoder (`code/fs/jdlz/`) verified byte-identical against the
+same-stem plain files (`gameplay.lzc`→`gameplay.bin`,
+`GlobalB.lzc`→`GLOBALB.BUN`). (Format semantics cross-checked with
+public decoders; `speed.exe` itself is
+packed, so no loader RE was possible.)
 
 ### 3.4 `VPAK` files (header words only)
 
@@ -172,24 +183,34 @@ Submesh vertex/index data:
   (`TRACKS/STREAML2RA.BUN` has ~20k such submeshes) — the parser is
   generic over the chunk tree; track streaming/culling is later.
 
-### 3.7 Car textures (`CARS/*/TEXTURES.BIN`) — inventory only
+### 3.7 Car textures (`CARS/*/TEXTURES.BIN`) — decoded
 
 Top container `0x33300000` → `0x33310000` (name leaves: internal name
 `CARTEXTURES`, source path `Global\Pipeline\CarTemplateTextures_<car>.tpk`)
-and `0x33320000` → `0x33320002` pixel blob holding **10 JDLZ streams**
-(decompressed sizes observed: 0x1009c, 0x809c, 0x2009c, 0x409c… =
-texture bytes + ~156-byte inner header). Pixel decode is blocked on
-the JDLZ codec (3.3): candidate-family search (LZSS/token variants)
-against the `gameplay.lzc`↔`gameplay.bin` known pair found no match —
-the format is likely bit-packed; needs a dedicated derivation pass.
-`speed.exe` itself is **packed** (entry point in a protector stub
-section), so static Ghidra loader RE is unavailable without unpacking.
+and `0x33320000` → `0x33320002` pixel blob holding JDLZ streams
+(10 for 911GT2), separated by `0x11` padding. Each stream decompresses
+to **DXT blocks + a 156-byte trailer**:
+
+| Trailer offset | Field |
+|---|---|
+| +12 | name, 24 bytes NUL-padded (e.g. `911GT2_INTERIOR`) |
+| +36/+40 | u32 hashes (material/texture ids; category hash repeats) |
+| +48/+52 | u32 data offsets (range length == pixel size) |
+| +56/+64 | u32 pixel byte size (repeated) |
+| +68/+70 | u16 width / u16 height |
+| +72 | u8 log2(height), u8 log2(width), u8 flags (`0x22` DXT1-like, `0x24` DXT3-like) |
+| +144 | format magic `DXT1` / `DXT3` / `DXT5` |
+
+~92 cars × ~10 textures. The viewer binds one texture at a time
+(--texture substring); per-material binding (part `0x134c02` material
+names / trailer hashes vs geometry `0x134012` hashes) is milestone
 
 ## 4. Known unknowns / next format targets
 
-1. JDLZ block codec (blocks car textures and `.lzc` use).
-2. Pivot hierarchy transforms (`0x13401a` records + hash links) for
+1. Pivot hierarchy transforms (`0x13401a` records + hash links) for
    wheels/brakes/driver placement; then track scenery streaming.
+2. Per-material texture binding (geometry material hashes/names →
+   trailer hashes/names).
 3. `.big` index region after the sample segments; `SCDl` sample codec.
 4. VPAK TOC.
 5. `.mus` song/chunk index + codec; `.abk`/`.gin` sample formats.

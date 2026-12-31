@@ -40,7 +40,7 @@ drop-in addition rather than a rewrite.
 | `code/render` | scene submission, meshes/textures, draw | `render_gl` (OpenGL via SDL proc-address loader, lambert shader), `render_null` (headless), Vulkan later behind same `IRenderer` |
 | `code/audio` | music/SFX playback, streaming | `audio_miniaudio` |
 | `code/fs` | virtual FS: mount loose dirs and archive files, list/read entries | loose; archives (chunk-stream `.bun/.bin`, `.big` SCHl segments, JDLZ/VPAK raw) behind `openArchive` + `ArchiveFileSystem` |
-| `code/assets` | format parsers producing engine-side data (car geometry submeshes; texture inventory — pixels pending JDLZ) | pure parsers, no GL/SDL headers |
+| `code/assets` | format parsers producing engine-side data (car geometry submeshes, decoded DXT textures) | pure parsers, no GL/SDL headers |
 | `code/game` | world, arcade vehicle physics (original model, tuned by observation), camera, frontend state machine | — |
 | `code/debugui` | ImGui panels: asset/archive browser, scene stats, cvars | ImGui + SDL3/OpenGL backends |
 | `code/net` | multiplayer interface placeholder | none yet |
@@ -63,5 +63,5 @@ drop-in addition rather than a rewrite.
   `speed.exe`); no EA code or assets enter the repo.
 
 Status: done — extraction, scaffold, archive readers +
-browser, car geometry parser + viewer (textures pending the JDLZ
-codec; pivot transforms pending). See `docs/ROADMAP.md`.
+browser, car geometry/texture parsers + textured viewer (pivot
+transforms and per-material binding pending). See `docs/ROADMAP.md`.
