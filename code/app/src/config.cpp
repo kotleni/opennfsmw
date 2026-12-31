@@ -23,6 +23,7 @@ const char* kUsage =
     "  --damage         viewer: include DAMAGE* variant parts (default: hidden)\n"
     "  --track          static track viewer (STREAML2RA.BUN) instead of the car viewer\n"
     "  --drive          drive the car on the track (WASD/arrows, Space handbrake, R respawn)\n"
+    "  --frontend       start in the frontend menus (arrows + Enter, Esc back)\n"
     "  --dist N         camera distance override (meters, 0 = auto)\n"
     "  --pitch R        camera pitch override (radians)\n"
     "  --cam-target X,Y camera target override in world x,y (for screenshots)\n"
@@ -64,6 +65,8 @@ bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::str
             config.track = true;
         } else if (a == "--drive") {
             config.drive = true;
+        } else if (a == "--frontend") {
+            config.frontend = true;
         } else if (a == "--dist") {
             if (!nextValue(args, i, a, value)) return false;
             try {

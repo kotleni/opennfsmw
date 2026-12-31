@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <app/app.hpp>
 #include <app/drive.hpp>
+#include <app/frontend.hpp>
 #include <app/screenshot.hpp>
 #include <app/viewer.hpp>
 #include <assets/geometry.hpp>
@@ -193,7 +194,21 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
     bool viewerActive = false;
     DriveController drive;
     bool driveActive = false;
-    if (config.drive) {
+    bool launchDrive = false;
+    if (config.frontend) {
+        FrontendRunner runner;
+        if (!runner.init(game.fileSystem(), *renderer)) return 5;
+        if (runner.run(*window, config.maxFrames, config.screenshot) ==
+            FrontendRunner::Result::Exit) {
+            debugUi->shutdown();
+            audio->shutdown();
+            renderer->shutdown();
+            window->shutdown();
+            return 0;
+        }
+        launchDrive = true;
+    }
+    if (config.drive || launchDrive) {
         driveActive =
             drive.init(game.fileSystem(), *renderer, config.car, config.texture, config.damage);
         if (!driveActive) return 5;
