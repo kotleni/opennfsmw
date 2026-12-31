@@ -94,9 +94,14 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
                                           const std::vector<std::byte>& b03,
                                           const std::vector<std::byte>& header011) {
     // Index data may carry an 8-byte 0x11 prefix; vertex data sits at the
-    // end of b01 behind a variable 0x11 prefix. Candidates are validated
-    // against both invariants (see docs/FORMATS.md 3.1).
-    for (size_t header : {size_t{0}, size_t{8}}) {
+    // end of b01 behind a variable 0x11 prefix. The prefix is chosen
+    // deterministically: an all-0x11 first 8 bytes cannot be real indices
+    // (they would form degenerate 4369-valued triangles), and trying 0
+    // first would silently shift every triangle grouping by 4 indices
+    // on large parts. Validation below still guards the result.
+    bool hasPrefix = b03.size() >= 8 && allOf(b03, 0, 8, std::byte{0x11});
+    const size_t candidates[2] = {hasPrefix ? size_t{8} : size_t{0}, hasPrefix ? size_t{0} : size_t{8}};
+    for (size_t header : candidates) {
         if (header > b03.size() || ((b03.size() - header) % 2) != 0) continue;
         if (header > 0 && !allOf(b03, 0, header, std::byte{0x11})) continue;
         size_t indexCount = (b03.size() - header) / 2;
