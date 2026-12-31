@@ -55,6 +55,7 @@ std::vector<std::string> splitTokens(const std::vector<std::byte>& data, size_t 
 }  // namespace
 bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
     renderer_ = &renderer;
+    backdrop_.attach(fs, renderer);
     data_ = assets::loadFrontend(fs);
     if (!data_) {
         core::logError("frontend: failed to load frontend data");
@@ -232,13 +233,21 @@ void FrontendRunner::drawScreen(const BuiltScreen& built, int focusIndex, int wi
     renderer_->setTint({1, 1, 1});
     renderer_->setWireframe(false);
     float order = 0.0f;
+    bool backdropDrawn = false;
+    auto drawBackdrop = [&]() {
+        if (!backdropDrawn && built.hasBackdrop && backdrop_.ready())
+            backdrop_.render(*renderer_, windowW, windowH);
+        backdropDrawn = true;
+    };
     for (const DrawItem& item : built.items) {
+        if (item.z <= built.backdropZ) drawBackdrop();
         renderer_->setMatrices(core::Mat4::identity(), proj,
                                core::Mat4::translation({0, 0, order * 0.05f}));
         renderer_->bindTexture(item.texture);
         renderer_->drawMesh(item.mesh);
         order += 1.0f;
     }
+    drawBackdrop();
     if (focusIndex >= 0 && focusIndex < static_cast<int>(built.focusables.size()) &&
         cornerTexture_ != 0) {
         const Focusable& f = built.focusables[static_cast<size_t>(focusIndex)];

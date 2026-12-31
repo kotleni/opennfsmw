@@ -423,7 +423,19 @@ the same enum appears in raw-bundle FourCC fields (e.g.
 option icon: the focused `OPTION_n` shows its `MAIN_ICON_*` texture
 there with the matching `MAIN_*` string as the option title
 (`OPTION_1..5` mapped; the `OPTION_*` pool itself is parked at
-y=323 in INIT and only displayed via the centre slot).
+y=323 in INIT and only displayed via the centre slot). The 3D
+backdrop behind screens with a fullscreen alpha-0 viewport quad
+(e.g. MainMenu `[48]`) is rendered live: stage geometry comes from
+`FRONTEND/PLATFORMS/*.BIN` chunk packs (solids named `BACKDROP_*`,
+same `0x134` record family as car geometry; `PlatformCrib.BIN` is
+the main-menu stage, hardcode-confirmed by the exe's `BACKDROP`
+model registration), textures from the packs' raw bundles, hero
+car `BMWM3GTR` posed at the stage origin. Camera follows the
+FE_ATTRIB `angle3` values for `mainmenu` (fov 55, lookat
+(1.2,-0.3,0.3), roll 7.3deg, layout floats 7.0/0.55/97.7/5.5/-3.0);
+the exact stage spot/azimuth is still approximated via env-tunable
+pose constants. The viewport renders at the quad's painter z, so
+FE decor behind it stays behind the 3D scene.
 
 ## 4. Known unknowns / next format targets
 

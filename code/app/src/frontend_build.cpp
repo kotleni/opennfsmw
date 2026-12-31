@@ -190,6 +190,10 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                 cur = pit == indexByOp.end() ? -1 : pit->second;
             }
         }
+        if (o.typeOt == 1 && std::abs(saFloat(o, 14) * tr.scale[0]) >= 800.0f &&
+            std::abs(saFloat(o, 15) * tr.scale[1]) >= 400.0f)
+            built.hasBackdrop = true;  // fullscreen viewport slot (3D backdrop)
+        built.backdropZ = tr.pos.z;
         if (forceHidden || effAlpha <= 0.001f || tr.scale[2] == 0.0f) {
             ++hiddenItems;
             continue;

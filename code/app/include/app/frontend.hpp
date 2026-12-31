@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <app/frontend_backdrop.hpp>
 #include <app/profile.hpp>
 #include <array>
 #include <assets/frontend.hpp>
@@ -59,6 +60,8 @@ class FrontendRunner {
         // MainMenu centre selected-option slot + title label anchor.
         bool hasCentreIcon = false;
         float centreX0 = 0, centreY0 = 0, centreX1 = 0, centreY1 = 0;
+        bool hasBackdrop = false;  // fullscreen alpha-0 viewport quad present
+        float backdropZ = 0;       // painter z of the viewport quad
         bool hasOptionTitle = false;
         core::Vec3 optionTitlePos;
         float optionTitleScale = 1;
@@ -118,6 +121,7 @@ class FrontendRunner {
     std::string startScreen_;
     bool forceNameEntry_ = false;
     const BuiltScreen* nameEntryBuilt_ = nullptr;
+    FrontendBackdrop backdrop_;
     std::map<std::pair<std::string, int>, std::uint64_t> centreIconMeshes_;
     std::map<std::string, std::uint64_t> carouselMeshes_;
     std::map<std::pair<std::string, int>, std::uint64_t> optionTitleMeshes_;
