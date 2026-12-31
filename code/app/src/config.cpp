@@ -23,6 +23,7 @@ const char* kUsage =
     "  --damage         viewer: include DAMAGE* variant parts (default: hidden)\n"
     "  --track          static track viewer (STREAML2RA.BUN) instead of the car viewer\n"
     "  --dist N         camera distance override (meters, 0 = auto)\n"
+    "  --pitch R        camera pitch override (radians)\n"
     "  --cam-target X,Y camera target override in world x,y (for screenshots)\n"
     "  --screenshot F   write the final frame as PNG (use with --frames, GL only)\n";
 
@@ -66,6 +67,14 @@ bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::str
                 config.camDist = std::stof(value);
             } catch (...) {
                 core::logError(std::format("bad --dist value: {}", value));
+                return false;
+            }
+        } else if (a == "--pitch") {
+            if (!nextValue(args, i, a, value)) return false;
+            try {
+                config.camPitch = std::stof(value);
+            } catch (...) {
+                core::logError(std::format("bad --pitch value: {}", value));
                 return false;
             }
         } else if (a == "--cam-target") {

@@ -318,9 +318,9 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
                                  (1.0f / 3.0f);
                 float alen = avg.length();
                 if (alen < 1e-9f) continue;
-                dotSum += dot(face, avg * (1.0f / alen));
+                dotSum += std::abs(dot(face, avg * (1.0f / alen)));
             }
-            if (triCount > 0 && dotSum / static_cast<double>(triCount) < 0.35) return std::nullopt;
+            if (triCount > 0 && dotSum / static_cast<double>(triCount) < 0.65) return std::nullopt;
         }
 
         if (auto transform = headerTransform(header011); transform) {
@@ -387,10 +387,10 @@ std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::str
                 while (at < words && readU32(*i900, at * 4) == 0x11111111u) ++at;
                 if (at + 3 < words && readU32(*i900, (at + 2) * 4) == 0x12u) {
                     std::uint32_t flags = readU32(*i900, (at + 3) * 4);
-                    // Car-family declarations all carry low byte 0x80; track
-                    // classes below were validated against triangle coherence.
-                    bool known = (flags & 0xFFu) == 0x80u || flags == 0x4000u || flags == 0x2a4000u ||
-                                 flags == 0x4012u || flags == 0x5000u;
+                    // Only the standard 36-byte float layout is decoded:
+                    // car-family declarations (low byte 0x80) and track
+                    // 0x4000. Packed layouts (other flags) are skipped.
+                    bool known = (flags & 0xFFu) == 0x80u || flags == 0x4000u;
                     if (!known) {
                         ++model.skippedParts;
                         continue;

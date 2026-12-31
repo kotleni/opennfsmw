@@ -173,8 +173,9 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     return true;
 }
 
-void CarViewer::setCameraOverride(float dist, bool hasTarget, float targetX, float targetY) {
+void CarViewer::setCameraOverride(float dist, bool hasTarget, float targetX, float targetY, float pitch) {
     distOverride_ = dist;
+    pitchOverride_ = pitch;
     hasTargetOverride_ = hasTarget;
     targetOverrideX_ = targetX;
     targetOverrideY_ = targetY;
@@ -270,6 +271,7 @@ void CarViewer::resetCamera() {
         }
     }
     if (distOverride_ > 0.0f) dist_ = distOverride_;
+    if (pitchOverride_ >= 0.0f) pitch_ = pitchOverride_;
 }
 
 void CarViewer::update(const platform::IWindow& window) {

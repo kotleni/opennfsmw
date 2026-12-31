@@ -158,12 +158,12 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
     bool viewerActive = false;
     if (config.track) {
         viewer.setCameraOverride(config.camDist, config.hasCamTarget, config.camTargetX,
-                                 config.camTargetY);
+                                 config.camTargetY, config.camPitch);
         viewerActive = viewer.initTrack(game.fileSystem(), *renderer);
         if (!viewerActive) return 5;
     } else if (config.viewer) {
         viewer.setCameraOverride(config.camDist, config.hasCamTarget, config.camTargetX,
-                                 config.camTargetY);
+                                 config.camTargetY, config.camPitch);
         viewerActive =
             viewer.init(game.fileSystem(), *renderer, config.car, config.texture, config.damage);
         if (!viewerActive) return 5;

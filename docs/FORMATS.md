@@ -235,16 +235,17 @@ GEOMETRY.BIN: `0x134002` name like `eLabScenery_L2RA_Library_Walls_PART1.bin`,
   0,0,0,1). Some submeshes carry two `0x134b01` streams sharing one
   index buffer (30,204 b01 vs 20,377 b03) — parser tries each stream.
 - Vertex stride varies per submesh (i900 flags word after the `0x12`
-  field): `0x4000` = standard 36-byte float layout (as cars);
-  `0x2a4000`/`0x4012`/`0x5000` also validated; car-family flags carry
-  low byte `0x80`. Other flags (0x224000, 0x2a4012, 0x84000, …) are
-  packed formats not yet decoded and are **skipped by flag gate**.
-  Additional validators: full-scan unit normals, header-bounds
-  containment (variant A +32/+48, variant B shifted +8), signed
-  normal-vs-face coherence, i900 last-word index count. Accepted:
-  5,448 submeshes (of 20,377 groups); remaining spikes at street
-  level come from a small garbage subset passing all gates plus
-  legit long-span geometry (power-line cables, roads).
+  field): only the standard 36-byte float layout is decoded —
+  car-family flags (low byte `0x80`) and track `0x4000`. All other
+  flags are packed formats (60-byte records observed; layout not yet
+  decoded) and are **skipped by flag gate**. Validators: full-scan
+  unit normals, header-bounds containment (variant A +32/+48,
+  variant B shifted +8 with leading zero), abs normal-vs-face
+  coherence ≥0.65, i900 last-word index count for header length.
+  Accepted: 4,990 submeshes (of 20,377 groups) — roads/buildings/
+  terrain render coherently; packed props are holes for now.
+  Street-level "spikes" are mostly legit long-span geometry
+  (power-line cables, road quads) plus a small garbage subset.
 - Textures: bundles mirror the car layout (`0x33310001` name/path,
   `0x33310002/04/05` TOC leaves, `0x33320001`, `0x33320002` pixels)
   but pixels are **raw DXT blocks** after a 120-byte `0x11` prefix —

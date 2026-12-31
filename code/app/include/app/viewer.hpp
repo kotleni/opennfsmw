@@ -22,7 +22,7 @@ class CarViewer {
               const std::string& textureSubstring, bool showDamage);
     bool initTrack(fs::IFileSystem& fs, render::IRenderer& renderer);
     // dist <= 0 keeps the mode default; target overrides center x/y.
-    void setCameraOverride(float dist, bool hasTarget, float targetX, float targetY);
+    void setCameraOverride(float dist, bool hasTarget, float targetX, float targetY, float pitch = -1.0f);
     void update(const platform::IWindow& window);
     void draw(render::IRenderer& renderer, float aspect) const;
 
@@ -47,6 +47,7 @@ class CarViewer {
     bool trackMode_ = false;
     std::optional<assets::HeightGrid> heightGrid_;
     float distOverride_ = 0.0f;
+    float pitchOverride_ = -1.0f;
     bool hasTargetOverride_ = false;
     float targetOverrideX_ = 0.0f;
     float targetOverrideY_ = 0.0f;
