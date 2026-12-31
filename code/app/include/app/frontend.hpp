@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
-#include <assets/frontend.hpp>
+#include <app/profile.hpp>
 #include <array>
+#include <assets/frontend.hpp>
 #include <cstdint>
+#include <filesystem>
 #include <fs/file_system.hpp>
 #include <map>
 #include <optional>
@@ -51,6 +53,9 @@ class FrontendRunner {
     void drawScreen(const BuiltScreen& built, int focusIndex, int windowW, int windowH);
     void openInventory();
     void drawInventory(const core::Mat4& proj, float& order);
+    void drawNameEntry(const core::Mat4& proj, float& order);
+    std::uint64_t buildTextMesh(const std::string& text, float centreX, float centreY, float scale,
+                                const core::Vec3& color);
     std::uint64_t textureForResource(const assets::FrontendScreen& screen,
                                      std::uint32_t hashOh) const;
     std::string textForObject(const assets::FrontendObject& obj) const;
@@ -74,6 +79,13 @@ class FrontendRunner {
     std::uint64_t fontTexture_ = 0;
     float atlasW_ = 512, atlasH_ = 512;
     std::unordered_map<unsigned, const assets::FrontendGlyph*> glyphByCode_;
+    std::optional<Profile> profile_;
+    std::filesystem::path profilePath_;
+    bool nameEntryOpen_ = false;
+    std::string nameBuffer_;
+    std::string nameTextCached_;
+    std::uint64_t namePanelMesh_ = 0, namePromptMesh_ = 0, nameTextMesh_ = 0;
+    std::vector<int> inventoryVisible_;
 };
 
 }  // namespace nfsmw::app

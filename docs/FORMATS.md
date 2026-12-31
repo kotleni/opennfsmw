@@ -391,7 +391,16 @@ animations and the 3D platform backdrops are not yet reproduced.
 The `vehicles` collection tree (regions → manufacturers → 40 cars
 with `region`/`manufacturer`/`Cost` layout fields) loads through the
 multi-pack reader and backs the garage/car-select inventory list;
-selecting a car launches drive mode with that car.
+selecting a car launches drive mode with that car. The global
+thin/wide bundles also carry the boot screens (`Loading.fng`,
+`WS_Loading.fng`) as raw (`0x30203`) or JDLZ (`0x30210`) screen
+leaves, merged by name under the FrontB screens. Boot flow in our
+runner: Loading (auto-advances after ~1.5 s) → PressStart → if no
+local profile exists, `MC_ProfileManager.fng` with a name-entry
+overlay → MainMenu. Profiles use our own save format
+(`save/profile.txt`, key=value) until the original save layout is
+reversed; a new profile owns the starter `PUNTO`. The profile name
+fills the `SH` text slot with hash `0x0013fdfa`.
 
 ## 4. Known unknowns / next format targets
 

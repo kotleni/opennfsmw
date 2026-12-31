@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-add_executable(opennfsmw src/main.cpp src/app.cpp src/config.cpp src/viewer.cpp src/screenshot.cpp src/drive.cpp src/frontend.cpp src/frontend_build.cpp)
+add_executable(opennfsmw src/main.cpp src/app.cpp src/config.cpp src/viewer.cpp src/screenshot.cpp src/drive.cpp src/frontend.cpp src/frontend_build.cpp src/frontend_overlay.cpp src/profile.cpp)
 target_include_directories(opennfsmw PRIVATE include)
 target_link_libraries(opennfsmw PRIVATE core platform fs render audio net game debugui assets stb_truetype)
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

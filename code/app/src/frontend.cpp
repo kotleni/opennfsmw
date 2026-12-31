@@ -67,6 +67,13 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
         core::logError("frontend: failed to load frontend data");
         return false;
     }
+    profilePath_ = defaultProfilePath();
+    profile_ = loadProfile(profilePath_);
+    if (profile_) {
+        core::logInfo(std::format("frontend: profile {} loaded (owned={})", profile_->name,
+                                  profile_->ownedCars.size()));
+        if (!profile_->selectedCar.empty()) selectedCar_ = profile_->selectedCar;
+    }
     // Shared frontend textures (logos, bars) also live in the global bundle.
     if (auto gbBytes = fs.read("GLOBAL/GlobalB.lzc")) {
         if (auto gbArchive = fs::openArchiveFromMemory(*gbBytes, "GlobalB.lzc")) {
@@ -157,148 +164,8 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
     return true;
 }
 
-namespace {
-
-render::MeshData makeQuad(const core::Vec3 corners[4], const core::Vec2 uvs[4],
-                          const core::Vec3& color, bool transparent) {
-    render::MeshData mesh;
-    mesh.transparent = transparent;
-    for (int i = 0; i < 4; ++i) {
-        mesh.positions.push_back(corners[i]);
-        mesh.normals.push_back({0, 0, 1});
-        mesh.uvs.push_back(uvs[i]);
-        mesh.colors.push_back(color);
-    }
-    mesh.indices = {0, 1, 2, 0, 2, 3};
-    return mesh;
-}
-
-std::string formatCost(std::int32_t cost) {
-    std::string digits = std::to_string(cost);
-    std::string out;
-    for (size_t i = 0; i < digits.size(); ++i) {
-        if (i > 0 && (digits.size() - i) % 3 == 0) out += ",";
-        out += digits[i];
-    }
-    return "$" + out;
-}
-
-constexpr float kPanelHalfW = 320.0f;
-constexpr float kPanelHalfH = 185.0f;
-constexpr float kRowH = 28.0f;
-constexpr int kVisibleRows = 12;
-
-}  // namespace
-
-void FrontendRunner::openInventory() {
-    inventoryOpen_ = true;
-    if (inventoryBuilt_ || vehicles_.empty()) return;
-    inventoryBuilt_ = true;
-    core::Vec3 panel[4] = {{-kPanelHalfW, -kPanelHalfH, 0},
-                           {kPanelHalfW, -kPanelHalfH, 0},
-                           {kPanelHalfW, kPanelHalfH, 0},
-                           {-kPanelHalfW, kPanelHalfH, 0}};
-    core::Vec2 zeroUv[4] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
-    inventoryPanel_ = renderer_->uploadMesh(makeQuad(panel, zeroUv, {0.03f, 0.04f, 0.08f}, true));
-    float cellH = 32.0f;
-    for (const auto& g : titleFont_ ? titleFont_->glyphs : std::vector<assets::FrontendGlyph>{})
-        cellH = std::max(cellH, static_cast<float>(g.topOffset + g.height));
-    auto findGlyph = [&](unsigned char ch) -> const assets::FrontendGlyph* {
-        auto it = glyphByCode_.find(ch);
-        if (it != glyphByCode_.end()) return it->second;
-        if (ch >= 'a' && ch <= 'z') {
-            auto up = glyphByCode_.find(static_cast<unsigned char>(ch - 'a' + 'A'));
-            if (up != glyphByCode_.end()) return up->second;
-        }
-        return nullptr;
-    };
-    auto upperCopy = [](std::string s) {
-        for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        return s;
-    };
-    for (size_t vi = 0; vi < vehicles_.size(); ++vi) {
-        const auto& v = vehicles_[vi];
-        std::string line =
-            upperCopy(v.name) + "  " + upperCopy(v.manufacturer) + "  " + formatCost(v.cost);
-        float centreY = -kPanelHalfH + kRowH * 0.5f + static_cast<float>(vi) * kRowH;
-        render::MeshData mesh;
-        mesh.transparent = true;
-        float penX = -kPanelHalfW + 16.0f;
-        for (unsigned char ch : line) {
-            const assets::FrontendGlyph* gp = findGlyph(ch);
-            if (!gp) {
-                penX += 8.0f;
-                continue;
-            }
-            const auto& g = *gp;
-            float x0 = penX + g.bearingX;
-            float y0 = centreY - cellH * 0.5f + g.topOffset;
-            core::Vec3 corners[4] = {{x0, y0, 0},
-                                     {x0 + g.width, y0, 0},
-                                     {x0 + g.width, y0 + g.height, 0},
-                                     {x0, y0 + g.height, 0}};
-            float u0 = g.atlasX / atlasW_, v0 = g.atlasY / atlasH_;
-            float u1 = (g.atlasX + g.width) / atlasW_, v1 = (g.atlasY + g.height) / atlasH_;
-            core::Vec2 uvs[4] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
-            std::uint32_t base = static_cast<std::uint32_t>(mesh.positions.size());
-            for (int k = 0; k < 4; ++k) {
-                mesh.positions.push_back(corners[k]);
-                mesh.normals.push_back({0, 0, 1});
-                mesh.uvs.push_back(uvs[k]);
-                mesh.colors.push_back({1, 1, 1});
-            }
-            mesh.indices.insert(mesh.indices.end(),
-                                {base, base + 1, base + 2, base, base + 2, base + 3});
-            penX += g.advance;
-        }
-        inventoryRowMeshes_.push_back(renderer_->uploadMesh(mesh));
-        std::array<std::uint64_t, 4> cornersMeshes{};
-        float rowTop = centreY - kRowH * 0.5f;
-        float cx[4] = {-kPanelHalfW + 6, kPanelHalfW - 6, kPanelHalfW - 6, -kPanelHalfW + 6};
-        float cy[4] = {rowTop + 6, rowTop + 6, rowTop + kRowH - 6, rowTop + kRowH - 6};
-        for (int c = 0; c < 4; ++c) {
-            float cs = std::cos(static_cast<float>(c) * 1.5707963f);
-            float sn = std::sin(static_cast<float>(c) * 1.5707963f);
-            core::Vec3 corners[4];
-            for (int k = 0; k < 4; ++k) {
-                float lx = (k == 1 || k == 2) ? 6.0f : -6.0f;
-                float ly = k >= 2 ? 6.0f : -6.0f;
-                corners[k] = {cx[c] + lx * cs - ly * sn, cy[c] + lx * sn + ly * cs, 0};
-            }
-            core::Vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
-            cornersMeshes[static_cast<size_t>(c)] =
-                renderer_->uploadMesh(makeQuad(corners, uvs, {1, 1, 1}, true));
-        }
-        inventoryRowCorners_.push_back(cornersMeshes);
-    }
-}
-
-void FrontendRunner::drawInventory(const core::Mat4& proj, float& order) {
-    if (!inventoryOpen_ || !inventoryBuilt_ || vehicles_.empty()) return;
-    auto drawWithOrder = [&](std::uint64_t mesh, std::uint64_t tex) {
-        renderer_->setMatrices(core::Mat4::identity(), proj,
-                               core::Mat4::translation({0, 0, order * 0.05f}));
-        renderer_->bindTexture(tex);
-        renderer_->drawMesh(mesh);
-        order += 1.0f;
-    };
-    drawWithOrder(inventoryPanel_, 0);
-    int n = static_cast<int>(vehicles_.size());
-    int start = std::clamp(inventoryIndex_ - 5, 0, std::max(0, n - kVisibleRows));
-    int end = std::min(n, start + kVisibleRows);
-    for (int i = start; i < end; ++i)
-        drawWithOrder(inventoryRowMeshes_[static_cast<size_t>(i)], fontTexture_);
-    if (cornerTexture_ != 0 && inventoryIndex_ >= 0 && inventoryIndex_ < n) {
-        renderer_->setMatrices(core::Mat4::identity(), proj,
-                               core::Mat4::translation({0, 0, order * 0.05f}));
-        renderer_->bindTexture(cornerTexture_);
-        for (int c = 0; c < 4; ++c)
-            renderer_->drawMesh(
-                inventoryRowCorners_[static_cast<size_t>(inventoryIndex_)][static_cast<size_t>(c)]);
-    }
-}
-
 std::string FrontendRunner::textForObject(const assets::FrontendObject& obj) const {
+    if (profile_ && obj.hashSH && *obj.hashSH == 0x0013fdfau) return profile_->name;
     if (obj.hashSH) {
         if (auto it = stringsByHash_.find(*obj.hashSH); it != stringsByHash_.end())
             return it->second;
@@ -388,13 +255,18 @@ void FrontendRunner::drawScreen(const BuiltScreen& built, int focusIndex, int wi
         for (int c = 0; c < 4; ++c) renderer_->drawMesh(f.corners[c]);
     }
     if (inventoryOpen_) drawInventory(proj, order);
+    if (nameEntryOpen_) drawNameEntry(proj, order);
     renderer_->bindTexture(0);
 }
 
 FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFrames,
                                            const std::string& screenshotPath) {
-    std::string startScreen =
-        data_->screens.count("PressStart.fng") ? "PressStart.fng" : "MainMenu.fng";
+    bool wideAspect = window.width() * 4 >= window.height() * 7;
+    std::string startScreen = wideAspect && data_->screens.count("WS_Loading.fng")
+                                  ? "WS_Loading.fng"
+                              : data_->screens.count("Loading.fng")    ? "Loading.fng"
+                              : data_->screens.count("PressStart.fng") ? "PressStart.fng"
+                                                                       : "MainMenu.fng";
     std::vector<std::string> stack{startScreen};
     const BuiltScreen* current = showScreen(startScreen);
     if (!current) return Result::Exit;
@@ -414,20 +286,126 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                        pressed(platform::Key::Down) || pressed(platform::Key::S);
         bool confirm = pressed(platform::Key::Enter) || pressed(platform::Key::Space);
         bool back = pressed(platform::Key::Escape);
+        bool enterPressed = pressed(platform::Key::Enter);
+        const std::string keysBeforeUpdate = prevKeys;
+        auto typed = [&](platform::Key k) {
+            return window.isKeyDown(k) &&
+                   keysBeforeUpdate.find(static_cast<char>(k)) == std::string::npos;
+        };
         prevKeys.clear();
-        for (auto k :
-             {platform::Key::Left, platform::Key::Right, platform::Key::Up, platform::Key::Down,
-              platform::Key::A, platform::Key::D, platform::Key::W, platform::Key::S,
-              platform::Key::Enter, platform::Key::Space, platform::Key::Escape})
+        for (auto k : {platform::Key::Left,   platform::Key::Right,  platform::Key::Up,
+                       platform::Key::Down,   platform::Key::A,      platform::Key::D,
+                       platform::Key::W,      platform::Key::S,      platform::Key::Enter,
+                       platform::Key::Space,  platform::Key::Escape, platform::Key::Backspace,
+                       platform::Key::Minus,  platform::Key::Digit0, platform::Key::Digit1,
+                       platform::Key::Digit2, platform::Key::Digit3, platform::Key::Digit4,
+                       platform::Key::Digit5, platform::Key::Digit6, platform::Key::Digit7,
+                       platform::Key::Digit8, platform::Key::Digit9, platform::Key::KeyB,
+                       platform::Key::KeyC,   platform::Key::KeyE,   platform::Key::KeyF,
+                       platform::Key::KeyG,   platform::Key::KeyH,   platform::Key::KeyI,
+                       platform::Key::KeyJ,   platform::Key::KeyK,   platform::Key::KeyL,
+                       platform::Key::KeyM,   platform::Key::KeyN,   platform::Key::KeyO,
+                       platform::Key::KeyP,   platform::Key::KeyQ,   platform::Key::KeyT,
+                       platform::Key::KeyU,   platform::Key::KeyV,   platform::Key::KeyX,
+                       platform::Key::KeyY,   platform::Key::KeyZ,   platform::Key::R})
             if (window.isKeyDown(k)) prevKeys += static_cast<char>(k);
 
         bool advancedFromTitle = false;
-        if (stack.size() == 1 && stack.back() == "PressStart.fng" &&
-            (confirm || navNext || navPrev)) {
-            stack.push_back("MainMenu.fng");
-            current = showScreen("MainMenu.fng");
+        bool nameEntryJustOpened = false;
+        const std::string topName = stack.back();
+        bool onLoading = topName == "Loading.fng" || topName == "WS_Loading.fng";
+        if (onLoading && (confirm || navNext || navPrev || frame > 90)) {
+            stack.push_back("PressStart.fng");
+            current = showScreen("PressStart.fng");
             focusIndex = 0;
             advancedFromTitle = true;
+        } else if (topName == "PressStart.fng" && (confirm || navNext || navPrev)) {
+            if (!profile_) {
+                if (const BuiltScreen* mc = showScreen("MC_ProfileManager.fng")) {
+                    stack.push_back("MC_ProfileManager.fng");
+                    current = mc;
+                }
+                nameEntryOpen_ = true;
+                nameEntryJustOpened = true;
+                nameBuffer_.clear();
+            } else {
+                stack.push_back("MainMenu.fng");
+                current = showScreen("MainMenu.fng");
+            }
+            focusIndex = 0;
+            advancedFromTitle = true;
+        }
+        bool nameEntryHandled = false;
+        if (nameEntryOpen_) {
+            nameEntryHandled = true;
+            advancedFromTitle = true;
+            auto appendKey = [&](platform::Key k, char c) {
+                if (!nameEntryJustOpened && typed(k)) nameBuffer_ += c;
+            };
+            appendKey(platform::Key::A, 'a');
+            appendKey(platform::Key::KeyB, 'b');
+            appendKey(platform::Key::KeyC, 'c');
+            appendKey(platform::Key::D, 'd');
+            appendKey(platform::Key::KeyE, 'e');
+            appendKey(platform::Key::KeyF, 'f');
+            appendKey(platform::Key::KeyG, 'g');
+            appendKey(platform::Key::KeyH, 'h');
+            appendKey(platform::Key::KeyI, 'i');
+            appendKey(platform::Key::KeyJ, 'j');
+            appendKey(platform::Key::KeyK, 'k');
+            appendKey(platform::Key::KeyL, 'l');
+            appendKey(platform::Key::KeyM, 'm');
+            appendKey(platform::Key::KeyN, 'n');
+            appendKey(platform::Key::KeyO, 'o');
+            appendKey(platform::Key::KeyP, 'p');
+            appendKey(platform::Key::KeyQ, 'q');
+            appendKey(platform::Key::R, 'r');
+            appendKey(platform::Key::S, 's');
+            appendKey(platform::Key::KeyT, 't');
+            appendKey(platform::Key::KeyU, 'u');
+            appendKey(platform::Key::KeyV, 'v');
+            appendKey(platform::Key::W, 'w');
+            appendKey(platform::Key::KeyX, 'x');
+            appendKey(platform::Key::KeyY, 'y');
+            appendKey(platform::Key::KeyZ, 'z');
+            appendKey(platform::Key::Digit0, '0');
+            appendKey(platform::Key::Digit1, '1');
+            appendKey(platform::Key::Digit2, '2');
+            appendKey(platform::Key::Digit3, '3');
+            appendKey(platform::Key::Digit4, '4');
+            appendKey(platform::Key::Digit5, '5');
+            appendKey(platform::Key::Digit6, '6');
+            appendKey(platform::Key::Digit7, '7');
+            appendKey(platform::Key::Digit8, '8');
+            appendKey(platform::Key::Digit9, '9');
+            appendKey(platform::Key::Space, ' ');
+            appendKey(platform::Key::Minus, '-');
+            if (!nameEntryJustOpened && typed(platform::Key::Backspace) && !nameBuffer_.empty())
+                nameBuffer_.pop_back();
+            if (!nameEntryJustOpened && enterPressed) {
+                std::string clean = sanitizeProfileName(nameBuffer_);
+                while (!clean.empty() && clean.front() == ' ') clean.erase(clean.begin());
+                while (!clean.empty() && clean.back() == ' ') clean.pop_back();
+                if (!clean.empty()) {
+                    Profile created;
+                    created.name = clean;
+                    created.ownedCars = {"PUNTO"};
+                    created.selectedCar = "PUNTO";
+                    profile_ = created;
+                    saveProfile(profilePath_, created);
+                    nameEntryOpen_ = false;
+                    stack.push_back("MainMenu.fng");
+                    current = showScreen("MainMenu.fng");
+                    focusIndex = 0;
+                }
+            } else if (!nameEntryJustOpened && back) {
+                nameEntryOpen_ = false;
+                if (stack.size() > 1) {
+                    stack.pop_back();
+                    current = showScreen(stack.back());
+                    focusIndex = 0;
+                }
+            }
         }
         bool wantInventory = current->screen && (current->screen->name == "GarageMain.fng" ||
                                                  current->screen->name == "Car_Select.fng" ||
@@ -436,11 +414,16 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
         if (!wantInventory) inventoryOpen_ = false;
         int nFocus = static_cast<int>(current->focusables.size());
         if (inventoryOpen_) {
-            int n = static_cast<int>(vehicles_.size());
-            if (navNext) inventoryIndex_ = (inventoryIndex_ + 1) % n;
-            if (navPrev) inventoryIndex_ = (inventoryIndex_ - 1 + n) % n;
-            if (confirm) {
-                selectedCar_ = vehicleDirs_[static_cast<size_t>(inventoryIndex_)];
+            int n = static_cast<int>(inventoryVisible_.size());
+            if (n > 0 && navNext) inventoryIndex_ = (inventoryIndex_ + 1) % n;
+            if (n > 0 && navPrev) inventoryIndex_ = (inventoryIndex_ - 1 + n) % n;
+            if (confirm && n > 0) {
+                selectedCar_ = vehicleDirs_[static_cast<size_t>(
+                    inventoryVisible_[static_cast<size_t>(inventoryIndex_)])];
+                if (profile_) {
+                    profile_->selectedCar = selectedCar_;
+                    saveProfile(profilePath_, *profile_);
+                }
                 return Result::LaunchDrive;
             }
         } else if (!advancedFromTitle && nFocus > 0) {
@@ -460,9 +443,9 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                 }
             }
         }
-        if (back && inventoryOpen_) {
+        if (!nameEntryHandled && back && inventoryOpen_) {
             inventoryOpen_ = false;
-        } else if (back) {
+        } else if (!nameEntryHandled && back) {
             if (stack.size() > 1) {
                 stack.pop_back();
                 current = showScreen(stack.back());
