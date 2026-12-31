@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <game/vehicle.hpp>
+
+namespace nfsmw::game {
+namespace {
+
+constexpr float kFtLb = 1.3558f;
+
+float ramp01(float x, float lo, float hi) {
+    if (hi <= lo) return x >= hi ? 1.0f : 0.0f;
+    return std::clamp((x - lo) / (hi - lo), 0.0f, 1.0f);
+}
+
+float lerpF(float a, float b, float t) { return a + (b - a) * t; }
+
+float tableLookup(const float* values, int count, float x, float lo, float hi) {
+    if (count <= 0) return 0.0f;
+    if (count == 1 || hi <= lo) return values[0];
+    float pos = (x - lo) / (hi - lo) * static_cast<float>(count - 1);
+    pos = std::clamp(pos, 0.0f, static_cast<float>(count - 1));
+    int i = static_cast<int>(std::floor(pos));
+    float t = pos - static_cast<float>(i);
+    return lerpF(values[i], values[std::min(i + 1, count - 1)], t);
+}
+
+float lateralCurve(float loadN, float slipDegAbs) {
+    static constexpr float kFamilies[7][6] = {{0, 0, 0, 0, 0, 0},
+                                              {0, 1.2f, 2.3f, 3.0f, 3.0f, 2.8f},
+                                              {0, 1.7f, 3.2f, 4.3f, 5.1f, 5.2f},
+                                              {0, 1.8f, 3.5f, 4.9f, 5.8f, 6.1f},
+                                              {0, 1.83f, 3.6f, 5.0f, 5.96f, 6.4f},
+                                              {0, 1.86f, 3.7f, 5.1f, 6.13f, 6.7f},
+                                              {0, 1.9f, 3.8f, 5.2f, 6.3f, 7.1f}};
+    float x = loadN * 0.001f * 0.8f;
+    float seg = slipDegAbs * 0.5f;
+    int k = static_cast<int>(std::floor(seg));
+    float frac = seg - static_cast<float>(k);
+    auto fam = [&](int row) { return tableLookup(kFamilies[row], 6, x, 0.0f, 10.0f); };
+    if (k >= 6) return fam(6);
+    if (k < 0) return fam(0);
+    return fam(k) + frac * (fam(k + 1) - fam(k));
+}
+
+}  // namespace
+
+ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireContext& ctx) {
+    // Drift state (handbrake-driven): rear friction drops while drifting.
+    float bodySlipRad = ctx.fwdSpeed > 1.0f ? std::atan2(ctx.latSpeedBody, ctx.fwdSpeed) : 0.0f;
+    if (ctx.handbrake && ctx.bodySpeed > 13.4f)
+        driftValue_ = std::min(driftValue_ + 8.0f * dt, 1.0f);
+    else
+        driftValue_ = std::max(driftValue_ - 2.0f * dt, 0.0f);
+    static constexpr float kDriftRear[10] = {1.1f, 0.95f, 0.87f, 0.77f, 0.67f,
+                                             0.6f, 0.51f, 0.43f, 0.37f, 0.34f};
+    float countersteer = (ctx.steerIn * bodySlipRad > 0.0f) ? std::abs(ctx.steerIn) : 0.0f;
+    float driftCoeff =
+        0.5f * std::abs(bodySlipRad) + 4.0f * countersteer + 0.5f * std::abs(state_.yawVelocity);
+    float rearDriftFriction = tableLookup(kDriftRear, 10, driftCoeff * driftValue_, 0.0f, 1.0f);
+
+    // Per-wheel tire forces.
+    core::Vec2 totalForce{0, 0};
+    float yawTorque = 0.0f;
+    for (int i = 0; i < 4; ++i) {
+        int axle = i < 2 ? 0 : 1;
+        float radius = wheelRadius_[axle];
+        float rF = armF_[i] - cgF_, rR = armR_[i];
+        core::Vec2 rWorld{ctx.fwd.x * rF + ctx.right.x * rR, ctx.fwd.y * rF + ctx.right.y * rR};
+        core::Vec2 pointVel{state_.velocity.x - state_.yawVelocity * rWorld.y,
+                            state_.velocity.y + state_.yawVelocity * rWorld.x};
+        float wheelSteer = axle == 0 ? (i == 0 ? ctx.steerL : ctx.steerR) : 0.0f;
+        core::Vec2 wFwd{ctx.fwd.x * std::cos(wheelSteer) + ctx.left.x * std::sin(wheelSteer),
+                        ctx.fwd.y * std::cos(wheelSteer) + ctx.left.y * std::sin(wheelSteer)};
+        core::Vec2 wLat{-wFwd.y, wFwd.x};
+        float fwdVel = pointVel.x * wFwd.x + pointVel.y * wFwd.y;
+        float latVel = pointVel.x * wLat.x + pointVel.y * wLat.y;
+        float brakeSpec = params_.brakes[axle] * kFtLb * 4.0f;
+        float ebrakeSpec = params_.ebrake * kFtLb * 10.0f;
+        bool rear = axle == 1;
+        if (!ctx.probes[i].loaded) {
+            // Free wheel: torques only slow the spin; no drive torque.
+            float sign = wheelAv_[i] > 0 ? 1.0f : wheelAv_[i] < 0 ? -1.0f : 0.0f;
+            float avail = (ctx.brake * brakeSpec + (rear ? ctx.ebrake * ebrakeSpec : 0.0f)) * 1.2f;
+            if ((ctx.brake > 0.0f || (rear && ctx.ebrake > 0.0f)) &&
+                avail > std::abs(wheelAv_[i]) * 100.0f && avail > 1.0f) {
+                locked_[i] = true;
+                wheelAv_[i] = 0.0f;
+            } else {
+                locked_[i] = false;
+                float torque =
+                    -(ctx.brake * brakeSpec + (rear ? ctx.ebrake * ebrakeSpec : 0.0f)) * sign;
+                angAcc_[i] = torque / 10.0f;
+                wheelAv_[i] += angAcc_[i] * dt;
+                if (avSign_[i] > 0 && wheelAv_[i] < 0) wheelAv_[i] = 0.0f;
+                if (avSign_[i] < 0 && wheelAv_[i] > 0) wheelAv_[i] = 0.0f;
+                if (wheelAv_[i] == 0.0f) avSign_[i] = 0;
+                if (std::abs(wheelAv_[i]) > 1e-6f) avSign_[i] = wheelAv_[i] > 0 ? 1 : -1;
+            }
+            traction_[i] = 0.0f;
+            slip_[i] = 0.0f;
+            continue;
+        }
+        float load = ctx.probes[i].load;
+        float totalWheelTorque = ctx.driveTorque[i];
+        if (std::abs(fwdVel) < 1.0f) {
+            totalWheelTorque -= ctx.brake * load * fwdVel / radius;
+            if (rear) {
+                totalWheelTorque -= ctx.ebrake * load * fwdVel / radius;
+                totalWheelTorque -= ctx.driveTorque[i] * ctx.ebrake;
+            }
+        } else {
+            float sgn = wheelAv_[i] > 0 ? 1.0f : wheelAv_[i] < 0 ? -1.0f : 0.0f;
+            totalWheelTorque -= ctx.brake * brakeSpec * sgn;
+            if (rear) totalWheelTorque -= ctx.ebrake * ebrakeSpec * sgn;
+        }
+        float slipAngle = std::atan2(latVel, std::abs(fwdVel));
+        float slipNow = wheelAv_[i] * radius - fwdVel;
+        float fwdAcc = dt > 0 ? (fwdVel - roadSpeed_[i]) / dt : 0.0f;
+        roadSpeed_[i] = fwdVel;
+        slip_[i] = slipNow;
+        float pilot = 1.0f;
+        if (rear && !locked_[i] && wheelAv_[i] >= 0.0f)
+            pilot = 0.85f + 0.15f * ramp01(ctx.bodySpeed, 13.41f, 22.35f);
+        float skid = std::sqrt(slipNow * slipNow + latVel * latVel);
+        float dyn = 1.0f, groundFriction = 0.0f;
+        bool wasLocked = locked_[i];
+        if (skid > 1e-6f && (std::abs(fwdVel) > 1e-9f || std::abs(latVel) > 1e-9f)) {
+            dyn = params_.dynamicGrip[axle] * ctx.tractionBoost * pilot;
+            groundFriction = load * dyn / skid;
+            float lockSpec = params_.brakeLock[axle] * brakeSpec;
+            float available =
+                (ctx.brake * lockSpec + (rear ? ctx.ebrake * ebrakeSpec : 0.0f)) * 1.2f;
+            if (available > groundFriction * radius + std::abs(wheelAv_[i]) * 100.0f) {
+                locked_[i] = available > 1.0f;
+                if (locked_[i]) wheelAv_[i] = 0.0f;
+            } else {
+                locked_[i] = false;
+            }
+            wasLocked = locked_[i];
+        }
+        float fx = 0.0f, fy = 0.0f;
+        float prevTraction = traction_[i];
+        if (prevTraction < 1.0f || wasLocked) {
+            fx = groundFriction * slipNow;
+            fy = -groundFriction * latVel;
+            if (ctx.bodySpeed < 0.447f && dyn > 0.1f) {
+                fx /= dyn;
+                fy /= dyn;
+            }
+            if (!wasLocked && fx * totalWheelTorque > 0.0f) {
+                float cap = std::abs(totalWheelTorque) / radius;
+                fx = std::clamp(fx, -cap, cap);
+            }
+        } else {
+            fx = totalWheelTorque / radius;
+            float curve = lateralCurve(load, std::abs(slipAngle) * 57.29578f);
+            fy = -std::copysign(curve * params_.gripScale[axle] * ctx.gripBoost * 2500.0f, latVel);
+            if (prevTraction >= 1.0f && !wasLocked)
+                fx += (angAcc_[i] * radius - fwdAcc) * 10.0f / radius;
+        }
+        bool stretched = false;
+        if (totalWheelTorque * fwdVel > 0.0f && !wasLocked) {
+            fx *= 1.5f;
+            stretched = true;
+        }
+        float driftFriction = rear ? rearDriftFriction : 1.0f;
+        float maxF = load * params_.staticGrip[axle] * ctx.tractionBoost * driftFriction * pilot;
+        if (rear && driftValue_ <= 0.0f && !ctx.handbrake) {
+            float yawLimit = params_.yawControl.empty()
+                                 ? 1.0f
+                                 : tableLookup(params_.yawControl.data(),
+                                               static_cast<int>(params_.yawControl.size()),
+                                               ramp01(ctx.bodySpeed, 0.0f, 38.0f), 0.0f, 1.0f);
+            float boost = std::min(std::abs(bodySlipRad) * yawLimit * ctx.bodySpeed / 30.0f, 0.35f);
+            maxF *= 1.0f + boost;
+        }
+        float tractionNow = 1.0f;
+        float lenForce = std::sqrt(fx * fx + fy * fy);
+        float allowedSlip = ctx.maxSlipSpeed;
+        if (lenForce > maxF && lenForce > 0.001f) {
+            float ratioF = maxF / lenForce;
+            tractionNow = ratioF;
+            fx *= ratioF;
+            fy *= ratioF;
+            allowedSlip = ratioF * ratioF * ctx.maxSlipSpeed;
+        } else if (stretched) {
+            fx /= 1.5f;
+        }
+        if (std::abs(slipNow) > allowedSlip && std::abs(slipNow) > 1e-9f)
+            tractionNow *= allowedSlip / std::abs(slipNow);
+        traction_[i] = tractionNow;
+        fy *= ctx.probes[i].latGrip;
+        fx *= ctx.probes[i].drvGrip;
+        if (fwdVel > 1.0f) {
+            float gs = std::max(params_.gripScale[axle], 0.1f);
+            fx -= std::sin(slipAngle) * fy * 0.15f / gs;
+        } else {
+            fy *= std::min(std::abs(latVel), 1.0f);
+        }
+        if (wasLocked) {
+            wheelAv_[i] = 0.0f;
+            angAcc_[i] = 0.0f;
+        } else {
+            float acc = angAcc_[i];
+            if (tractionNow < 1.0f) {
+                float torque2 = (totalWheelTorque - fx * radius + lastTorque_[i]) * 0.5f;
+                lastTorque_[i] = torque2;
+                float eff = torque2 - wheelAv_[i] * 2.0f * ctx.probes[i].rolling;
+                acc = eff / 10.0f - tractionNow * slipNow / (radius * dt);
+            }
+            acc = lerpF(acc, fwdAcc / radius, tractionNow);
+            angAcc_[i] = acc;
+            wheelAv_[i] += acc * dt;
+            if (avSign_[i] > 0 && wheelAv_[i] < 0) wheelAv_[i] = 0.0f;
+            if (avSign_[i] < 0 && wheelAv_[i] > 0) wheelAv_[i] = 0.0f;
+            if (wheelAv_[i] == 0.0f) avSign_[i] = 0;
+            if (std::abs(wheelAv_[i]) > 1e-6f) avSign_[i] = wheelAv_[i] > 0 ? 1 : -1;
+        }
+        core::Vec2 force{wLat.x * fy + wFwd.x * fx, wLat.y * fy + wFwd.y * fx};
+        totalForce.x += force.x;
+        totalForce.y += force.y;
+        yawTorque += rWorld.x * force.y - rWorld.y * force.x;
+    }
+
+    return TireResult{totalForce, yawTorque};
+}
+
+}  // namespace nfsmw::game

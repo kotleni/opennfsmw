@@ -143,7 +143,10 @@ int runSmokeTest(const AppConfig& config, const std::string& gameDir) {
         sim.reset({0.0f, 0.0f, 0.0f}, 0.0f);
         game::VehicleInput in;
         in.throttle = 1.0f;
-        auto ground0 = [](float, float, float) { return std::optional<float>{0.0f}; };
+        auto ground0 = [](float, float, float) {
+            return std::optional<game::WheelGround>{
+                game::WheelGround{0.0f, core::Vec3{0, 0, 1}, 1.0f, 1.0f, 1.0f}};
+        };
         for (int i = 0; i < 180; ++i) sim.update(1.0f / 60.0f, in, ground0);
         float kmh = sim.speedKmh();
         core::logInfo(std::format("smoke: drive sim speed3s={:.1f}km/h pos=({:.1f},{:.1f})", kmh,

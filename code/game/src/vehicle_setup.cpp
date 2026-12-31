@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <game/vehicle.hpp>
+
+namespace nfsmw::game {
+namespace {
+
+constexpr float kInch = 0.0254f;
+constexpr float kRadPerRpm = 0.10471976f;
+
+float tableLookup(const float* values, int count, float x, float lo, float hi) {
+    if (count <= 0) return 0.0f;
+    if (count == 1 || hi <= lo) return values[0];
+    float pos = (x - lo) / (hi - lo) * static_cast<float>(count - 1);
+    pos = std::clamp(pos, 0.0f, static_cast<float>(count - 1));
+    int i = static_cast<int>(std::floor(pos));
+    float t = pos - static_cast<float>(i);
+    return values[i] + (values[std::min(i + 1, count - 1)] - values[i]) * t;
+}
+
+}  // namespace
+
+float ArcadeVehicle::curveLookup(const std::vector<float>& points, float x, float lo,
+                                 float hi) const {
+    if (points.empty()) return 0.0f;
+    return tableLookup(points.data(), static_cast<int>(points.size()), x, lo, hi);
+}
+
+float ArcadeVehicle::torqueFtLb(float rpm) const {
+    if (params_.torqueCurve.size() <= 1) return 0.0f;
+    float clamped = std::clamp(rpm, params_.idleRpm, params_.redLineRpm);
+    return curveLookup(params_.torqueCurve, clamped, params_.idleRpm, params_.maxRpm);
+}
+
+void ArcadeVehicle::computeDerived() {
+    for (int a = 0; a < 2; ++a) {
+        float diameter = params_.rimSize[a] * kInch +
+                         params_.sectionWidth[a] * 0.001f * 2.0f * params_.aspectRatio[a] * 0.01f;
+        wheelRadius_[a] = std::max(diameter * 0.5f, 0.1f);
+    }
+    float bias = params_.frontWeightBias * 0.01f;
+    float frontF = params_.frontAxle;
+    float rearF = frontF - params_.wheelBase;
+    cgF_ = rearF + params_.wheelBase * bias;
+    float dFront = frontF - cgF_, dRear = cgF_ - rearF;
+    yawInertia_ = std::max(
+        params_.massKg * 1.1f * (bias * dFront * dFront + (1.0f - bias) * dRear * dRear), 1.0f);
+    // Wheel arms (FL, FR, RL, RR), right-positive lateral offsets.
+    bool haveOffsets = false;
+    for (const auto& o : params_.tireOffsets)
+        if (o[0] != 0.0f || o[1] != 0.0f) haveOffsets = true;
+    if (haveOffsets) {
+        std::array<std::array<float, 2>, 2> bySideRear{};
+        (void)bySideRear;
+        for (const auto& o : params_.tireOffsets) {
+            int axle = o[0] >= 0.0f ? 0 : 1;
+            int side = o[1] >= 0.0f ? 0 : 1;  // stored y is left-positive in the data
+            int idx = axle * 2 + side;
+            armF_[idx] = o[0];
+            armR_[idx] = -o[1];
+        }
+    } else {
+        for (int a = 0; a < 2; ++a) {
+            float halfTrack = (params_.trackWidth[a] - params_.sectionWidth[a] * 0.001f) * 0.5f;
+            float fwd = a == 0 ? frontF : rearF;
+            armF_[a * 2] = fwd;
+            armF_[a * 2 + 1] = fwd;
+            armR_[a * 2] = -halfTrack;
+            armR_[a * 2 + 1] = halfTrack;
+        }
+    }
+    // Shift points per gear pair.
+    shiftUp_.assign(params_.gearRatios.size(), params_.redLineRpm);
+    shiftDown_.assign(params_.gearRatios.size(), 0.0f);
+    int top = static_cast<int>(params_.gearRatios.size()) - 1;
+    for (int j = 2; j < top; ++j) {
+        float g1 = params_.gearRatios[j], g2 = params_.gearRatios[j + 1];
+        if (g1 <= 0.0f) continue;
+        float rpm = (params_.redLineRpm + params_.idleRpm) * 0.5f;
+        while (rpm < params_.redLineRpm) {
+            float cur = torqueFtLb(rpm);
+            float nxt = torqueFtLb(rpm * g2 / g1) * (g2 / g1);
+            if (nxt > cur) break;
+            rpm += 50.0f;
+        }
+        shiftUp_[j] = rpm < params_.redLineRpm ? rpm : params_.redLineRpm - 100.0f;
+        shiftDown_[j + 1] = shiftUp_[j] * g2 / g1;
+    }
+    if (top >= 0) shiftUp_[top] = params_.redLineRpm;
+    peakTorqueRpm_ = params_.idleRpm;
+    float peak = -1.0f;
+    int n = static_cast<int>(params_.torqueCurve.size());
+    for (int i = 0; i < n; ++i) {
+        if (params_.torqueCurve[i] > peak) {
+            peak = params_.torqueCurve[i];
+            peakTorqueRpm_ = n > 1 ? params_.idleRpm + (params_.maxRpm - params_.idleRpm) *
+                                                           static_cast<float>(i) /
+                                                           static_cast<float>(n - 1)
+                                   : params_.idleRpm;
+        }
+    }
+}
+
+void ArcadeVehicle::setParams(const VehicleParams& params) {
+    params_ = params;
+    computeDerived();
+}
+
+void ArcadeVehicle::reset(const core::Vec3& position, float yaw) {
+    state_ = {};
+    state_.position = position;
+    state_.yaw = yaw;
+    state_.gear = params_.gearRatios.size() > 2 ? 2 : 1;
+    state_.rpm = params_.idleRpm;
+    omega_ = params_.idleRpm * kRadPerRpm;
+    omegaTrans_ = omega_;
+    rpmDisplay_ = params_.idleRpm;
+    clutchState_ = 0;
+    clutchTimer_ = 0.0f;
+    shiftTimer_ = 0.0f;
+    accelLongPrev_ = 0.0f;
+    driftValue_ = 0.0f;
+    wheelAv_ = {};
+    traction_ = {1, 1, 1, 1};
+    slip_ = {};
+    roadSpeed_ = {};
+    angAcc_ = {};
+    lastTorque_ = {};
+    locked_ = {};
+    avSign_ = {};
+}
+
+float ArcadeVehicle::speedKmh() const {
+    return std::sqrt(state_.velocity.x * state_.velocity.x +
+                     state_.velocity.y * state_.velocity.y) *
+           3.6f;
+}
+
+void ArcadeVehicle::shiftTo(int newGear) {
+    int top = static_cast<int>(params_.gearRatios.size()) - 1;
+    if (newGear < 0 || newGear > top || newGear == state_.gear) return;
+    float delay = params_.shiftSpeed * params_.gearRatios[newGear];
+    shiftTimer_ = newGear < state_.gear ? delay * 0.25f : delay;
+    state_.gear = newGear;
+    clutchState_ = 2;
+}
+
+void ArcadeVehicle::applyWallImpact(const core::Vec2& outwardNormal) {
+    float len = std::sqrt(outwardNormal.x * outwardNormal.x + outwardNormal.y * outwardNormal.y);
+    if (len < 1e-6f) return;
+    core::Vec2 n{outwardNormal.x / len, outwardNormal.y / len};
+    float vn = state_.velocity.x * n.x + state_.velocity.y * n.y;
+    if (vn >= 0.0f) return;
+    float tx = state_.velocity.x - n.x * vn, ty = state_.velocity.y - n.y * vn;
+    float scrub = std::clamp(1.0f - params_.wallFriction * std::min(1.0f, -vn * 0.1f), 0.4f, 1.0f);
+    float bounce = -vn * params_.wallRestitution;
+    state_.velocity.x = tx * scrub + n.x * bounce;
+    state_.velocity.y = ty * scrub + n.y * bounce;
+}
+
+}  // namespace nfsmw::game

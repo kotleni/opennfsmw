@@ -1,50 +1,166 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <array>
 #include <core/math.hpp>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace nfsmw::game {
 
 struct VehicleInput {
     float throttle = 0.0f;  // 0..1
-    float brake = 0.0f;     // 0..1 (reverse when stopped)
-    float steer = 0.0f;     // -1 (right) .. 1 (left)
+    float brake = 0.0f;     // 0..1 (auto-reverse at standstill)
+    float steer = 0.0f;     // -1 (right) .. 1 (left) in this codebase
     bool handbrake = false;
 };
 
+// Ground contact reported by the world query for one wheel.
+struct WheelGround {
+    float height = 0;
+    core::Vec3 normal{0, 0, 1};
+    float lateralGrip = 1.0f;
+    float driveGrip = 1.0f;
+    float rollingResistance = 1.0f;
+};
+
+// Vehicle parameters, filled from the tuning database in drive mode.
+// Torque values are ft*lb as stored; axle pairs are (front, rear).
 struct VehicleParams {
-    float engineAccel = 13.0f;  // m/s^2 at standstill (tapers to top speed)
-    float topSpeed = 78.0f;     // m/s
-    float brakeDecel = 22.0f;   // m/s^2
+    float massKg = 1400.0f;
+    std::vector<float> torqueCurve{250, 320, 380, 400, 370, 330, 300, 280, 270};
+    float idleRpm = 900.0f;
+    float redLineRpm = 7000.0f;
+    float maxRpm = 8000.0f;
+    float flywheelMass = 10.0f;
+    std::vector<float> engineBraking{0.7f, 0.8f, 0.9f};
+    std::vector<float> gearRatios{2.8f, 0,    3.6f, 2.0f,
+                                  1.4f, 1.1f, 0.9f, 0.75f};  // 0 rev, 1 neutral, 2 first...
+    std::vector<float> gearEfficiency{1, 1, 1, 1, 1, 1, 1, 1};
+    float finalGear = 3.5f;
+    std::array<float, 3> differential{0.7f, 0.7f, 0};
+    float torqueSplit = 0.0f;
+    float torqueConverter = 0.0f;
+    float clutchSlip = 0.7f;
+    float shiftSpeed = 0.25f;
+    float wheelBase = 2.6f;
+    float frontAxle = 1.3f;
+    float frontWeightBias = 54.0f;  // percent on the front axle
+    std::array<float, 2> trackWidth{1.5f, 1.5f};
+    float dragCoefficient = 0.34f;
+    float aeroCoefficient = 0.25f;
+    float aeroCg = 47.0f;
+    std::array<float, 2> travel{6.5f, 6.5f};      // inches
+    std::array<float, 2> rideHeight{8.5f, 8.5f};  // inches
+    std::array<float, 2> rimSize{18, 18};         // inches
+    std::array<float, 2> sectionWidth{315, 315};  // mm
+    std::array<float, 2> aspectRatio{30, 30};     // percent
+    std::array<float, 2> gripScale{1, 1};
+    std::array<float, 2> staticGrip{2.0f, 2.0f};
+    std::array<float, 2> dynamicGrip{1.8f, 1.8f};
+    float steeringFactor = 1.0f;
+    std::vector<float> yawControl{0.1f, 0.5f, 0.8f, 1.0f};
+    float yawSpeed = 0.4f;
+    std::array<float, 2> brakes{300, 500};  // ft*lb per axle
+    float ebrake = 800.0f;                  // ft*lb
+    std::array<float, 2> brakeLock{1.0f, 3.6f};
+    float gravity = -9.81f;
+    float wallFriction = 0.4f;
+    float wallRestitution = 0.05f;
+    std::array<std::array<float, 4>, 4> tireOffsets{};  // x fwd, y left, z up, w radius-ish
 };
 
 struct VehicleState {
-    core::Vec3 position{};  // world, z up; z is the ground contact point
+    core::Vec3 position{};  // body origin at ground contact level, z up
     core::Vec2 velocity{};  // world x/y planar velocity
-    float yaw = 0.0f;       // heading around z (0 = +x)
+    float yaw = 0.0f;       // heading around z (0 = +x), + turns left
+    float yawVelocity = 0.0f;
     float verticalVelocity = 0.0f;
     bool grounded = false;
+    int gear = 2;
+    float rpm = 900.0f;
+    float steerAngleRad = 0.0f;  // average front wheel angle, + left
+    int wheelsOnGround = 0;
+    bool fellOut = false;
 };
 
-// Original arcade vehicle model: longitudinal engine/brake/drag,
-// speed-sensitive steering, lateral grip kill (drift with handbrake),
-// vertical snap to a sampled ground height. Tuning constants are
-// placeholders until VPAK car data is decoded.
+// Planar vehicle model driven by tuning-database parameters: engine
+// torque curve with clutch and automatic gearbox, per-wheel tire
+// forces with a friction ellipse, speed-sensitive steering with
+// Ackermann geometry, aerodynamic drag/downforce, and ground contact
+// probed at the four wheels. Suspension spring/damper load dynamics
+// and body pitch/roll are not modelled yet.
 class ArcadeVehicle {
    public:
-    using GroundHeightFn = std::function<std::optional<float>(float x, float y, float ceilingZ)>;
+    using GroundFn = std::function<std::optional<WheelGround>(float x, float y, float ceilingZ)>;
 
     void reset(const core::Vec3& position, float yaw);
-    void setParams(const VehicleParams& params) { params_ = params; }
-    void update(float dt, const VehicleInput& input, const GroundHeightFn& groundAt);
+    void setParams(const VehicleParams& params);
+    void update(float dt, const VehicleInput& input, const GroundFn& groundAt);
     const VehicleState& state() const { return state_; }
     float speedKmh() const;
+    void setPosition(const core::Vec3& position) { state_.position = position; }
+    // Removes velocity into a wall (outward unit normal, x/y), with a
+    // small restitution bounce and tangential scrub.
+    void applyWallImpact(const core::Vec2& outwardNormal);
 
    private:
-    VehicleState state_;
-    VehicleParams params_;
+    struct Probe {
+        bool loaded = false;
+        float height = 0;
+        core::Vec3 normal{0, 0, 1};
+        float latGrip = 1, drvGrip = 1, rolling = 1;
+        float load = 0;
+    };
+    struct TireContext {
+        core::Vec2 fwd, right, left;
+        std::array<Probe, 4> probes;
+        float steerL = 0, steerR = 0;
+        std::array<float, 4> driveTorque{};
+        float gripBoost = 1, tractionBoost = 1, maxSlipSpeed = 1;
+        float bodySpeed = 0, fwdSpeed = 0, latSpeedBody = 0;
+        float brake = 0, ebrake = 0;
+        bool handbrake = false;
+        float steerIn = 0;
+    };
+    struct TireResult {
+        core::Vec2 force;
+        float yawTorque = 0;
+    };
+    TireResult computeTireForces(float dt, const TireContext& ctx);
+    void computeDerived();
+    float torqueFtLb(float rpm) const;
+    float curveLookup(const std::vector<float>& points, float x, float lo, float hi) const;
+    void shiftTo(int newGear);
+
+    VehicleState state_{};
+    VehicleParams params_{};
+    std::array<float, 2> wheelRadius_{0.33f, 0.33f};
+    std::array<float, 4> armF_{};  // forward offset of wheels FL, FR, RL, RR
+    std::array<float, 4> armR_{};  // right offset of wheels
+    float cgF_ = 0.0f;
+    float yawInertia_ = 2000.0f;
+    std::vector<float> shiftUp_;
+    std::vector<float> shiftDown_;
+    float peakTorqueRpm_ = 4000.0f;
+    float omega_ = 0.0f;
+    float omegaTrans_ = 0.0f;
+    float rpmDisplay_ = 900.0f;
+    int clutchState_ = 0;  // 0 engaged, 1 engaging, 2 disengaged
+    float clutchTimer_ = 0.0f;
+    float clutchEngageTime_ = 0.25f;
+    float shiftTimer_ = 0.0f;
+    float accelLongPrev_ = 0.0f;
+    float driftValue_ = 0.0f;
+    std::array<float, 4> wheelAv_{};
+    std::array<float, 4> traction_{1, 1, 1, 1};
+    std::array<float, 4> slip_{};
+    std::array<float, 4> roadSpeed_{};
+    std::array<float, 4> angAcc_{};
+    std::array<float, 4> lastTorque_{};
+    std::array<bool, 4> locked_{};
+    std::array<int, 4> avSign_{};
 };
 
 }  // namespace nfsmw::game

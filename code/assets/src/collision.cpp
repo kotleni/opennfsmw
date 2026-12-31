@@ -301,6 +301,7 @@ std::optional<GroundSample> sampleGround(const CollisionWorld& world, float x, f
     for (int index : it->second) {
         const CollisionTriangle& tri = world.triangles[static_cast<size_t>(index)];
         if (tri.flags & 0x08) continue;
+        if (std::abs(tri.normal.z) < 0.2f) continue;  // wall faces are not ground
         auto h = triHeightAt(tri, x, y);
         if (!h || *h > ceilingZ) continue;
         if (!best || *h > best->height) {

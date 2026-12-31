@@ -2,9 +2,12 @@
 #pragma once
 
 #include <app/viewer.hpp>
+#include <assets/vpak.hpp>
+#include <cstdint>
 #include <game/vehicle.hpp>
 #include <platform/window.hpp>
 #include <string>
+#include <unordered_map>
 
 namespace nfsmw::app {
 
@@ -29,8 +32,11 @@ class DriveController {
     CarViewer trackViewer_;
     CarViewer carViewer_;
     game::ArcadeVehicle vehicle_;
+    std::unordered_map<std::uint32_t, assets::SimSurface> surfaces_;
     bool active_ = false;
     bool prevResetKey_ = false;
+    float airTime_ = 0.0f;
+    float lastGroundZ_ = 0.0f;
     core::Vec3 cameraPos_{};
     bool cameraInit_ = false;
 };

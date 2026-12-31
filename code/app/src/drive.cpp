@@ -27,6 +27,51 @@ game::VehicleInput readInput(const platform::IWindow& window) {
     return in;
 }
 
+// Sweeps the car footprint from prevPose to its current pose against
+// walls/barriers and slides it along the first contact found.
+void resolveWalls(game::ArcadeVehicle& vehicle, const assets::CollisionWorld& world,
+                  const core::Vec3& prevPos, float prevYaw) {
+    const core::Vec3& target = vehicle.state().position;
+    float yaw = vehicle.state().yaw;
+    auto pointAt = [](const core::Vec3& origin, float heading, float fOff, float rOff, float z) {
+        float c = std::cos(heading), s = std::sin(heading);
+        return core::Vec3{origin.x + c * fOff + s * rOff, origin.y + s * fOff - c * rOff, z};
+    };
+    static constexpr float kOffsets[8][2] = {{2.1f, 0},      {-2.1f, 0},     {0, 0.95f},
+                                             {0, -0.95f},    {1.9f, 0.85f},  {1.9f, -0.85f},
+                                             {-1.9f, 0.85f}, {-1.9f, -0.85f}};
+    std::optional<assets::SegmentSample> best;
+    for (float h : {0.35f, 0.95f}) {
+        for (const auto& off : kOffsets) {
+            core::Vec3 from = pointAt(prevPos, prevYaw, off[0], off[1], prevPos.z + h);
+            core::Vec3 to = pointAt(target, yaw, off[0], off[1], prevPos.z + h);
+            if (auto hit = assets::sampleWallSegment(world, from, to);
+                hit && (!best || hit->t < best->t))
+                best = hit;
+        }
+    }
+    if (!best) return;
+    core::Vec2 nrm{best->normal.x, best->normal.y};
+    float len = std::sqrt(nrm.x * nrm.x + nrm.y * nrm.y);
+    if (len < 0.1f) return;
+    nrm.x /= len;
+    nrm.y /= len;
+    core::Vec2 disp{target.x - prevPos.x, target.y - prevPos.y};
+    float t = std::clamp(best->t, 0.0f, 1.0f);
+    core::Vec2 atHit{prevPos.x + disp.x * t, prevPos.y + disp.y * t};
+    core::Vec2 remaining{disp.x * (1.0f - t), disp.y * (1.0f - t)};
+    float rn = remaining.x * nrm.x + remaining.y * nrm.y;
+    if (rn < 0.0f) {
+        remaining.x -= nrm.x * rn;
+        remaining.y -= nrm.y * rn;
+    }
+    core::Vec3 resolved{atHit.x + remaining.x - nrm.x * 0.03f,
+                        atHit.y + remaining.y - nrm.y * 0.03f,
+                        prevPos.z + (target.z - prevPos.z) * t};
+    vehicle.setPosition(resolved);
+    vehicle.applyWallImpact(nrm);
+}
+
 }  // namespace
 
 bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
@@ -35,29 +80,60 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
     if (!carViewer_.init(fs, renderer, car, textureSubstring, showDamage)) return false;
     // Real tuning from attributes.bin when available (VPAK).
     if (auto attr = fs.read("GLOBAL/attributes.bin")) {
+        surfaces_ = assets::loadSimSurfaces(*attr);
         std::string lower = car;
         std::transform(lower.begin(), lower.end(), lower.begin(),
                        [](unsigned char c) { return std::tolower(c); });
         if (auto tuning = assets::loadCarTuning(*attr, lower); tuning && tuning->found) {
-            float peak = 300.0f;
-            for (float t : tuning->torqueCurve) peak = std::max(peak, t);
-            float gear1 = 3.0f;
-            for (float g : tuning->gearRatios) gear1 = std::max(gear1, g);
-            float minGear = gear1;
-            for (float g : tuning->gearRatios)
-                if (g > 0.1f) minGear = std::min(minGear, g);
             game::VehicleParams params;
-            params.engineAccel = std::clamp(
-                peak * gear1 * tuning->finalGear / (0.33f * tuning->massKg), 5.0f, 16.0f);
-            params.topSpeed = std::clamp(
-                tuning->redLineRpm / 60.0f * 2.07f / (minGear * tuning->finalGear), 50.0f, 95.0f);
-            params.brakeDecel = std::clamp(30000.0f / tuning->massKg, 14.0f, 26.0f);
+            params.massKg = tuning->massKg;
+            params.torqueCurve = tuning->torqueCurve;
+            params.idleRpm = tuning->idleRpm;
+            params.redLineRpm = tuning->redLineRpm;
+            params.maxRpm = tuning->maxRpm;
+            params.flywheelMass = tuning->flywheelMass;
+            params.engineBraking = tuning->engineBraking;
+            params.gearRatios = tuning->gearRatios;
+            params.gearEfficiency = tuning->gearEfficiency;
+            params.finalGear = tuning->finalGear;
+            params.differential = tuning->differential;
+            params.torqueSplit = tuning->torqueSplit;
+            params.torqueConverter = tuning->torqueConverter;
+            params.clutchSlip = tuning->clutchSlip;
+            params.shiftSpeed = tuning->shiftSpeed;
+            params.wheelBase = tuning->wheelBase;
+            params.frontAxle = tuning->frontAxle;
+            params.frontWeightBias = tuning->frontWeightBias;
+            params.trackWidth = tuning->trackWidth;
+            params.dragCoefficient = tuning->dragCoefficient;
+            params.aeroCoefficient = tuning->aeroCoefficient;
+            params.aeroCg = tuning->aeroCg;
+            params.travel = tuning->travel;
+            params.rideHeight = tuning->rideHeight;
+            params.rimSize = tuning->rimSize;
+            params.sectionWidth = tuning->sectionWidth;
+            params.aspectRatio = tuning->aspectRatio;
+            params.gripScale = tuning->gripScale;
+            params.staticGrip = tuning->staticGrip;
+            params.dynamicGrip = tuning->dynamicGrip;
+            params.steeringFactor = tuning->steeringFactor;
+            params.yawControl = tuning->yawControl;
+            params.yawSpeed = tuning->yawSpeed;
+            params.brakes = tuning->brakes;
+            params.ebrake = tuning->ebrake;
+            params.brakeLock = tuning->brakeLock;
+            params.gravity = tuning->gravity;
+            params.wallFriction = (tuning->wallFriction[0] + tuning->wallFriction[1]) * 0.5f;
+            params.wallRestitution = tuning->objElasticityZ;
+            params.tireOffsets = tuning->tireOffsets;
             vehicle_.setParams(params);
+            float peak = 0.0f;
+            for (float t : tuning->torqueCurve) peak = std::max(peak, t);
             core::logInfo(
                 std::format("drive: tuning {} mass={:.0f}kg peakTorque={:.0f} wheelBase={:.2f}m "
-                            "accel={:.1f} topSpeed={:.0f}km/h",
-                            car, tuning->massKg, peak, tuning->wheelBase, params.engineAccel,
-                            params.topSpeed * 3.6f));
+                            "gears={} surfaces={}",
+                            car, tuning->massKg, peak, tuning->wheelBase, tuning->gearRatios.size(),
+                            surfaces_.size()));
         }
     }
     active_ = true;
@@ -66,21 +142,33 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
 }
 
 void DriveController::respawn() {
+    const assets::CollisionWorld* world = trackViewer_.collisionWorld();
     const assets::HeightGrid* grid = trackViewer_.heightGrid();
+    auto sampleSpawn = [&](float x, float y) -> std::optional<float> {
+        if (world) {
+            auto g = assets::sampleGround(*world, x, y, 200.0f);
+            if (g && g->normal.z > 0.8f) return g->height;
+            return std::nullopt;
+        }
+        if (grid) return assets::sampleHeightBelow(*grid, x, y, 200.0f);
+        return std::nullopt;
+    };
     core::Vec3 spawn{0.0f, -150.0f, 0.0f};
     float yaw = 0.0f;
     float bestScore = 1e30f;
-    if (grid) {
+    for (float radius : {16.0f, 8.0f}) {
+        bestScore = 1e30f;
         for (float x = -2000.0f; x <= 2000.0f; x += 50.0f) {
             for (float y = -2000.0f; y <= 2000.0f; y += 50.0f) {
-                auto h = assets::sampleHeightBelow(*grid, x, y, 200.0f);
+                auto h = sampleSpawn(x, y);
                 if (!h || *h < -5.0f || *h > 120.0f) continue;
                 float slope = 0.0f;
                 bool ok = true;
-                for (float dx : {-5.0f, 5.0f}) {
-                    for (float dy : {-5.0f, 5.0f}) {
-                        auto hn = assets::sampleHeightBelow(*grid, x + dx, y + dy, 200.0f);
-                        if (!hn) {
+                for (float dx : {-radius, 0.0f, radius}) {
+                    for (float dy : {-radius, 0.0f, radius}) {
+                        if (dx == 0.0f && dy == 0.0f) continue;
+                        auto hn = sampleSpawn(x + dx, y + dy);
+                        if (!hn || std::abs(*hn - *h) > 1.5f) {
                             ok = false;
                             break;
                         }
@@ -94,8 +182,11 @@ void DriveController::respawn() {
                 }
             }
         }
+        if (bestScore < 1e29f) break;
     }
     vehicle_.reset(spawn, yaw);
+    airTime_ = 0.0f;
+    lastGroundZ_ = spawn.z;
     cameraInit_ = false;
     core::logInfo(std::format("drive: spawned at ({:.0f}, {:.0f}, {:.1f}) slope {:.2f}", spawn.x,
                               spawn.y, spawn.z, bestScore < 1e29f ? bestScore : -1.0f));
@@ -106,11 +197,44 @@ void DriveController::step(const platform::IWindow& window, float dt) {
     bool reset = window.isKeyDown(platform::Key::R);
     if (reset && !prevResetKey_) respawn();
     prevResetKey_ = reset;
+    const assets::CollisionWorld* world = trackViewer_.collisionWorld();
     const assets::HeightGrid* grid = trackViewer_.heightGrid();
-    vehicle_.update(dt, readInput(window), [grid](float x, float y, float ceiling) {
-        if (!grid) return std::optional<float>{};
-        return assets::sampleHeightBelow(*grid, x, y, ceiling);
-    });
+    core::Vec3 prevPos = vehicle_.state().position;
+    float prevYaw = vehicle_.state().yaw;
+    vehicle_.update(
+        dt, readInput(window),
+        [this, world, grid](float x, float y, float ceiling) -> std::optional<game::WheelGround> {
+            if (world) {
+                if (auto g = assets::sampleGround(*world, x, y, ceiling)) {
+                    game::WheelGround out;
+                    out.height = g->height;
+                    out.normal = g->normal;
+                    if (auto it = surfaces_.find(g->surfaceHash); it != surfaces_.end()) {
+                        out.lateralGrip = it->second.lateralGrip;
+                        out.driveGrip = it->second.driveGrip;
+                        out.rollingResistance = it->second.rollingResistance;
+                    }
+                    return out;
+                }
+            }
+            if (grid) {
+                if (auto h = assets::sampleHeightBelow(*grid, x, y, ceiling))
+                    return game::WheelGround{*h, core::Vec3{0, 0, 1}, 1.0f, 1.0f, 1.0f};
+            }
+            return std::nullopt;
+        });
+    if (world) resolveWalls(vehicle_, *world, prevPos, prevYaw);
+    const game::VehicleState& st = vehicle_.state();
+    if (st.grounded) {
+        airTime_ = 0.0f;
+        lastGroundZ_ = st.position.z;
+    } else {
+        airTime_ += dt;
+    }
+    bool lost = airTime_ > 2.5f && st.position.z < lastGroundZ_ - 30.0f;
+    if (st.fellOut || lost || !std::isfinite(st.position.x) || !std::isfinite(st.position.y) ||
+        !std::isfinite(st.position.z) || st.position.z < -40.0f)
+        respawn();
 }
 
 void DriveController::updateCamera(float frameDt) {
