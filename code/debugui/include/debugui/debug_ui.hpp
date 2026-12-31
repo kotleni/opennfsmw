@@ -54,6 +54,11 @@ struct DebugFrameInfo {
     bool viewerActive = false;
     bool driveActive = false;
     float driveSpeedKmh = 0.0f;
+    int driveGear = 0;
+    float driveRpm = 0.0f;
+    core::Vec3 drivePosition{};
+    core::Vec3 driveVelocity{};
+    float driveYawDeg = 0.0f;
     std::string viewerCar;
     std::uint64_t viewerParts = 0;
     std::uint64_t viewerVerts = 0;

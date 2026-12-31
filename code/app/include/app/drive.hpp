@@ -25,6 +25,11 @@ class DriveController {
     bool active() const { return active_; }
     float speedKmh() const { return vehicle_.speedKmh(); }
     const core::Vec3& position() const { return vehicle_.state().position; }
+    int gear() const { return vehicle_.state().gear; }
+    float rpm() const { return vehicle_.state().rpm; }
+    core::Vec2 velocity() const { return vehicle_.state().velocity; }
+    float verticalVelocity() const { return vehicle_.state().verticalVelocity; }
+    float yaw() const { return vehicle_.state().yaw; }
 
    private:
     void respawn();

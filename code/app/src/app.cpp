@@ -258,6 +258,14 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
             drive.updateCamera(static_cast<float>(dt));
             info.driveActive = true;
             info.driveSpeedKmh = drive.speedKmh();
+            info.driveGear = drive.gear();
+            info.driveRpm = drive.rpm();
+            info.drivePosition = drive.position();
+            core::Vec2 vel = drive.velocity();
+            info.driveVelocity = {vel.x, vel.y, drive.verticalVelocity()};
+            float yawDeg = std::fmod(drive.yaw() * 57.29577951308232f, 360.0f);
+            if (yawDeg < 0.0f) yawDeg += 360.0f;
+            info.driveYawDeg = yawDeg;
         }
         if (viewerActive) {
             viewer.update(*window);

@@ -5,11 +5,14 @@
 #include <imgui_impl_opengl3.h>
 #include <imgui_impl_sdl3.h>
 
+#include <algorithm>
+#include <cmath>
 #include <core/log.hpp>
 #include <cstdio>
 #include <debugui/debug_ui.hpp>
 #include <format>
 #include <string>
+#include <vector>
 
 namespace nfsmw::debugui {
 namespace {
@@ -116,6 +119,60 @@ class ImguiDebugUI final : public DebugUI {
         }
     }
 
+    void drawDriveHud(const DebugFrameInfo& info) {
+        const ImVec2 display = ImGui::GetIO().DisplaySize;
+        ImFont* font = ImGui::GetFont();
+        if (display.x <= 0.0f || display.y <= 0.0f || !font) return;
+
+        const float margin = 16.0f;
+        const float spacing = 4.0f;
+        const float bigSize = 38.0f;
+        const float midSize = 18.0f;
+        const float smallSize = std::max(ImGui::GetFontSize(), 16.0f);
+
+        const std::string gearLabel = info.driveGear == 0   ? "R"
+                                      : info.driveGear == 1 ? "N"
+                                                            : std::to_string(info.driveGear - 1);
+        const int filled =
+            static_cast<int>(std::round(std::clamp(info.driveRpm / 7500.0f, 0.0f, 1.0f) * 10.0f));
+        const std::string bar = "[" + std::string(static_cast<size_t>(filled), '#') +
+                                std::string(static_cast<size_t>(10 - filled), '.') + "]";
+
+        struct HudLine {
+            std::string text;
+            float size;
+            ImU32 color;
+        };
+        const std::vector<HudLine> lines = {
+            {std::format("{:.0f} km/h", info.driveSpeedKmh), bigSize, IM_COL32(255, 255, 255, 255)},
+            {std::format("gear {}  {:.0f} rpm {}", gearLabel, info.driveRpm, bar), midSize,
+             IM_COL32(255, 220, 120, 255)},
+            {std::format("pos {:.1f}, {:.1f}, {:.1f}", info.drivePosition.x, info.drivePosition.y,
+                         info.drivePosition.z),
+             smallSize, IM_COL32(220, 220, 220, 255)},
+            {std::format("vel {:.1f}, {:.1f}, {:.1f} m/s", info.driveVelocity.x,
+                         info.driveVelocity.y, info.driveVelocity.z),
+             smallSize, IM_COL32(220, 220, 220, 255)},
+            {std::format("yaw {:.1f} deg", info.driveYawDeg), smallSize,
+             IM_COL32(220, 220, 220, 255)},
+        };
+
+        float totalHeight = 0.0f;
+        for (const HudLine& line : lines) totalHeight += line.size + spacing;
+        totalHeight -= spacing;
+
+        ImDrawList* drawList = ImGui::GetForegroundDrawList();
+        float y = display.y - margin - totalHeight;
+        for (const HudLine& line : lines) {
+            const float width = font->CalcTextSizeA(line.size, FLT_MAX, 0.0f, line.text.c_str()).x;
+            const float x = display.x - margin - width;
+            drawList->AddText(font, line.size, ImVec2(x + 1.5f, y + 1.5f), IM_COL32(0, 0, 0, 180),
+                              line.text.c_str());
+            drawList->AddText(font, line.size, ImVec2(x, y), line.color, line.text.c_str());
+            y += line.size + spacing;
+        }
+    }
+
     DebugSettings draw(const DebugFrameInfo& info) override {
         ImGui::Begin("OpenNFSMW - Debug");
         ImGui::Text("renderer: %s (frames: %llu)", info.rendererName.c_str(),
@@ -157,6 +214,7 @@ class ImguiDebugUI final : public DebugUI {
         }
         drawArchiveBrowser(info);
         ImGui::End();
+        if (info.driveActive) drawDriveHud(info);
         if (settings_.showDemo) ImGui::ShowDemoWindow(&settings_.showDemo);
         return settings_;
     }
