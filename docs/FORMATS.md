@@ -388,6 +388,10 @@ data. Global screens live in `THINSCREEN_GLOBAL.BUN` /
 `WIDESCREEN_GLOBAL.BUN`. Our runner (`code/app/src/frontend.*`)
 renders screens data-driven with focus navigation; scripted state
 animations and the 3D platform backdrops are not yet reproduced.
+The `vehicles` collection tree (regions → manufacturers → 40 cars
+with `region`/`manufacturer`/`Cost` layout fields) loads through the
+multi-pack reader and backs the garage/car-select inventory list;
+selecting a car launches drive mode with that car.
 
 ## 4. Known unknowns / next format targets
 
