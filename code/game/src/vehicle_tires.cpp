@@ -16,6 +16,11 @@ float ramp01(float x, float lo, float hi) {
 
 float lerpF(float a, float b, float t) { return a + (b - a) * t; }
 
+float smooth01(float x, float lo, float hi) {
+    float t = ramp01(x, lo, hi);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 float tableLookup(const float* values, int count, float x, float lo, float hi) {
     if (count <= 0) return 0.0f;
     if (count == 1 || hi <= lo) return values[0];
@@ -115,6 +120,8 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
             }
             traction_[i] = 0.0f;
             slip_[i] = 0.0f;
+            roadSpeed_[i] = fwdVel;
+            fwdAccSmooth_[i] = 0.0f;
             continue;
         }
         float load = ctx.probes[i].load;
@@ -132,8 +139,10 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         }
         float slipAngle = std::atan2(latVel, std::abs(fwdVel));
         float slipNow = wheelAv_[i] * radius - fwdVel;
-        float fwdAcc = dt > 0 ? (fwdVel - roadSpeed_[i]) / dt : 0.0f;
+        float fwdAccRaw = dt > 0 ? (fwdVel - roadSpeed_[i]) / dt : 0.0f;
         roadSpeed_[i] = fwdVel;
+        fwdAccSmooth_[i] += (fwdAccRaw - fwdAccSmooth_[i]) * (1.0f - std::exp(-dt / 0.05f));
+        float fwdAcc = fwdAccSmooth_[i];
         slip_[i] = slipNow;
         float pilot = 1.0f;
         if (rear && !locked_[i] && wheelAv_[i] >= 0.0f)
@@ -164,23 +173,21 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         float curve = lateralCurve(load, std::abs(slipAngle) * 57.29578f);
         float curveFy =
             -std::copysign(curve * params_.gripScale[axle] * ctx.gripBoost * 2500.0f, latVel);
-        if (prevTraction < 1.0f || wasLocked) {
-            fx = groundFriction * slipNow;
-            fy = wasLocked ? -groundFriction * latVel : curveFy;
-            if (ctx.bodySpeed < 0.447f && dyn > 0.1f) {
-                fx /= dyn;
-                fy /= dyn;
-            }
-            if (!wasLocked && fx * totalWheelTorque > 0.0f) {
-                float cap = std::abs(totalWheelTorque) / radius;
-                fx = std::clamp(fx, -cap, cap);
-            }
-        } else {
-            fx = totalWheelTorque / radius;
-            fy = curveFy;
-            if (prevTraction >= 1.0f && !wasLocked)
-                fx += (angAcc_[i] * radius - fwdAcc) * 10.0f / radius;
+        float fxGrip = totalWheelTorque / radius;
+        if (!wasLocked) fxGrip += (angAcc_[i] * radius - fwdAcc) * 10.0f / radius;
+        float fxSlide = groundFriction * slipNow;
+        float fySlide = wasLocked ? -groundFriction * latVel : curveFy;
+        if (ctx.bodySpeed < 0.447f && dyn > 0.1f) {
+            fxSlide /= dyn;
+            fySlide /= dyn;
         }
+        if (!wasLocked && fxSlide * totalWheelTorque > 0.0f) {
+            float cap = std::abs(totalWheelTorque) / radius;
+            fxSlide = std::clamp(fxSlide, -cap, cap);
+        }
+        float gripW = wasLocked ? 0.0f : smooth01(prevTraction, 0.6f, 1.0f);
+        fx = lerpF(fxSlide, fxGrip, gripW);
+        fy = lerpF(fySlide, curveFy, gripW);
         // Tire lateral force falls off past the peak slip angle
         // instead of staying saturated at extreme angles, so a car
         // rotated far past its velocity direction stops being driven
@@ -215,6 +222,8 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         }
         if (std::abs(slipNow) > allowedSlip && std::abs(slipNow) > 1e-9f)
             tractionNow *= allowedSlip / std::abs(slipNow);
+        float tractionDelta = std::clamp(tractionNow - prevTraction, -10.0f * dt, 5.0f * dt);
+        tractionNow = std::clamp(prevTraction + tractionDelta, 0.0f, 1.0f);
         traction_[i] = tractionNow;
         fy *= ctx.probes[i].latGrip;
         fx *= ctx.probes[i].drvGrip;

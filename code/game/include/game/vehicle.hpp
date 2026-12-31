@@ -159,12 +159,14 @@ class ArcadeVehicle {
     float shiftTimer_ = 0.0f;
     float accelLongPrev_ = 0.0f;
     float accelLatPrev_ = 0.0f;
+    float transAccelSmooth_ = 0.0f;
     float steerSmooth_ = 0.0f;
     float driftValue_ = 0.0f;
     std::array<float, 4> wheelAv_{};
     std::array<float, 4> traction_{1, 1, 1, 1};
     std::array<float, 4> slip_{};
     std::array<float, 4> roadSpeed_{};
+    std::array<float, 4> fwdAccSmooth_{};
     std::array<float, 4> angAcc_{};
     std::array<float, 4> lastTorque_{};
     std::array<bool, 4> locked_{};

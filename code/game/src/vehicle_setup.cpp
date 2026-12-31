@@ -122,12 +122,14 @@ void ArcadeVehicle::reset(const core::Vec3& position, float yaw) {
     shiftTimer_ = 0.0f;
     accelLongPrev_ = 0.0f;
     accelLatPrev_ = 0.0f;
+    transAccelSmooth_ = 0.0f;
     steerSmooth_ = 0.0f;
     driftValue_ = 0.0f;
     wheelAv_ = {};
     traction_ = {1, 1, 1, 1};
     slip_ = {};
     roadSpeed_ = {};
+    fwdAccSmooth_ = {};
     angAcc_ = {};
     lastTorque_ = {};
     locked_ = {};

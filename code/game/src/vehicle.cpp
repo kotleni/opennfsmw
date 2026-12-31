@@ -18,6 +18,11 @@ float ramp01(float x, float lo, float hi) {
 
 float lerpF(float a, float b, float t) { return a + (b - a) * t; }
 
+float smooth01(float x, float lo, float hi) {
+    float t = ramp01(x, lo, hi);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 // Evenly spaced table over [lo, hi], clamped at the ends.
 float tableLookup(const float* values, int count, float x, float lo, float hi) {
     if (count <= 0) return 0.0f;
@@ -79,33 +84,68 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         std::sqrt(state_.velocity.x * state_.velocity.x + state_.velocity.y * state_.velocity.y);
     float absSpeed = std::abs(fwdSpeed);
 
-    // Steering: speed-sensitive range with Ackermann split. The range
-    // tables are indexed by road speed in mph (domain 0..160), and the
-    // steer input is first-order smoothed so binary keyboard input
-    // does not snap the wheels to full lock in one step.
+    // Lateral capability for the steering cap and yaw assist: peak
+    // tire lateral accel at the mean loaded wheel, with downforce.
+    static constexpr float kMphPerMs = 2.23694f;
+    static constexpr float kGripTable[10] = {0.833f, 0.958f, 1.008f,  1.0167f, 1.033f,
+                                             1.033f, 1.033f, 1.0167f, 1.0f,    1.0f};
+    float rSpeed = ramp01(bodySpeed, 0.0f, 38.0f);
+    float gripBoost = tableLookup(kGripTable, 10, rSpeed, 0.0f, 1.0f) * 1.2f;
+    float downforce = 0.0f;
+    if (bodySpeed > 1e-4f) {
+        core::Vec2 moveDir{state_.velocity.x / bodySpeed, state_.velocity.y / bodySpeed};
+        float forwardness =
+            std::max(0.4f, std::sqrt(std::max(moveDir.x * fwd.x + moveDir.y * fwd.y, 0.0f)));
+        float speedMphNow = bodySpeed * kMphPerMs;
+        downforce = forwardness * params_.aeroCoefficient * speedMphNow * speedMphNow;
+        if (groundedCount == 0) downforce *= 0.8f;
+    }
+    float surfaceGrip = 1.0f;
+    {
+        float sumGrip = 0.0f;
+        int cntGrip = 0;
+        for (int i = 0; i < 4; ++i)
+            if (probes[i].loaded) {
+                sumGrip += probes[i].latGrip;
+                ++cntGrip;
+            }
+        if (cntGrip > 0) surfaceGrip = sumGrip / static_cast<float>(cntGrip);
+    }
+    float avgWheelLoad =
+        params_.massKg * gAbs * (1.0f + downforce / std::max(params_.massKg * gAbs, 1.0f)) * 0.25f;
+    float latCap = peakLatPerLoad(avgWheelLoad, gripBoost) * gAbs * surfaceGrip;
+
+    // Steering: speed-sensitive range (tables over 0..160 mph) with
+    // Ackermann split; input is smoothed (slow build, fast release).
     static constexpr float kRange[10] = {40, 20, 10, 5.5f, 4.5f, 3.25f, 2.9f, 2.9f, 2.9f, 2.9f};
     static constexpr float kSpeedCoef[10] = {1, 1, 1, 0.56f, 0.5f, 0.35f, 0.3f, 0.3f, 0.3f, 0.3f};
     static constexpr float kRangeCoef[6] = {1, 1, 1.1f, 1.2f, 1.25f, 1.35f};
-    static constexpr float kMphPerMs = 2.23694f;
-    static constexpr float kSteerTauSec = 0.08f;
     float throttleIn = std::clamp(input.throttle, 0.0f, 1.0f);
     float brakeIn = std::clamp(input.brake, 0.0f, 1.0f);
-    float steerBlend = 1.0f - std::exp(-dt / kSteerTauSec);
-    steerSmooth_ += (std::clamp(input.steer, -1.0f, 1.0f) - steerSmooth_) * steerBlend;
+    float steerTargetIn = std::clamp(input.steer, -1.0f, 1.0f);
+    bool steerBuilding =
+        steerTargetIn * steerSmooth_ >= 0.0f && std::abs(steerTargetIn) > std::abs(steerSmooth_);
+    float steerBlend = 1.0f - std::exp(-dt / (steerBuilding ? 0.12f : 0.05f));
+    steerSmooth_ += (steerTargetIn - steerSmooth_) * steerBlend;
     float steerIn = steerSmooth_;
     float speedMph = absSpeed * kMphPerMs;
-    // Steering range depends on speed only, at the mid-throttle
-    // reference of the original pedal-weighted term. Coupling it to
-    // the pedals made the lock surge when lifting off mid-corner
-    // (full lock at 120 km/h coasted reached over twice the
-    // on-throttle angle), which destabilised the car and felt like
-    // sliding on ice.
+    // Range depends on speed only: pedal coupling surged lock when
+    // lifting off mid-corner, destabilising the car (felt like ice).
     float maxSteerDeg = tableLookup(kRange, 10, speedMph, 0.0f, 160.0f) *
                         (0.42f * tableLookup(kSpeedCoef, 10, speedMph, 0.0f, 160.0f) + 1.0f);
     maxSteerDeg *=
         tableLookup(kRangeCoef, 6, std::abs(steerIn), 0.0f, 1.0f) * params_.steeringFactor;
     maxSteerDeg = std::min(maxSteerDeg, 45.0f);
     float steerRadTarget = steerIn * maxSteerDeg * 0.01745329f;
+    {
+        float insidePre = std::abs(steerRadTarget);
+        float outsidePre =
+            params_.wheelBase * insidePre / (params_.trackWidth[0] * insidePre + params_.wheelBase);
+        float avgAck = 0.5f * (insidePre + outsidePre);
+        float avgMaxRad =
+            std::atan(params_.wheelBase * 0.85f * latCap / std::max(fwdSpeed * fwdSpeed, 1.0f));
+        if (avgAck > avgMaxRad && avgAck > 1e-6f) steerRadTarget *= avgMaxRad / avgAck;
+    }
     float inside = std::abs(steerRadTarget);
     float outside =
         params_.wheelBase * inside / (params_.trackWidth[0] * inside + params_.wheelBase);
@@ -128,10 +168,6 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     // Speed-dependent grip scales.
     static constexpr float kTractionTable[10] = {0.909f, 1.045f, 1.09f, 1.09f,  1.09f,
                                                  1.09f,  1.09f,  1.09f, 1.045f, 1.0f};
-    static constexpr float kGripTable[10] = {0.833f, 0.958f, 1.008f,  1.0167f, 1.033f,
-                                             1.033f, 1.033f, 1.0167f, 1.0f,    1.0f};
-    float rSpeed = ramp01(bodySpeed, 0.0f, 38.0f);
-    float gripBoost = tableLookup(kGripTable, 10, rSpeed, 0.0f, 1.0f) * 1.2f;
     float tractionBoost =
         inReverse ? 2.0f : tableLookup(kTractionTable, 10, rSpeed, 0.0f, 1.0f) * 1.1f;
     float maxSlipSpeed = 0.5f + ramp01(bodySpeed, 10.0f, 71.0f);
@@ -141,18 +177,6 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
             : tableLookup(params_.yawControl.data(), static_cast<int>(params_.yawControl.size()),
                           rSpeed, 0.0f, 1.0f);
 
-    // Aerodynamic loads added to the tires this step. The stored aero
-    // coefficient acts per mph^2, so downforce grows with the square of
-    // speed (about 0.45x the car weight at 250 km/h for a 0.25 coeff.).
-    float downforce = 0.0f;
-    if (bodySpeed > 1e-4f) {
-        core::Vec2 moveDir{state_.velocity.x / bodySpeed, state_.velocity.y / bodySpeed};
-        float forwardness =
-            std::max(0.4f, std::sqrt(std::max(moveDir.x * fwd.x + moveDir.y * fwd.y, 0.0f)));
-        float speedMphNow = bodySpeed * kMphPerMs;
-        downforce = forwardness * params_.aeroCoefficient * speedMphNow * speedMphNow;
-        if (groundedCount == 0) downforce *= 0.8f;
-    }
     float cgHeight =
         params_.rideHeight[0] * kInch * 0.5f + params_.rideHeight[1] * kInch * 0.5f + 0.25f;
     float transferN =
@@ -251,7 +275,9 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     float omegaTransOld = omegaTrans_;
     // Transmission-side engine speed implied by the driven wheels.
     if (gear != 1) omegaTrans_ = ratio * drivenMean;
-    float transAccel = dt > 0 ? (omegaTrans_ - omegaTransOld) / dt : 0.0f;
+    float transAccelRaw = dt > 0 ? (omegaTrans_ - omegaTransOld) / dt : 0.0f;
+    transAccelSmooth_ += (transAccelRaw - transAccelSmooth_) * (1.0f - std::exp(-dt / 0.05f));
+    float transAccel = transAccelSmooth_;
     float inertia = (params_.flywheelMass * 0.025f + 0.25f) * (gear == 1 ? 0.35f : 1.0f);
     float driveT = totalT, roadT = 0.0f;
     if (clutchState_ == 0) {
@@ -262,7 +288,8 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
             response += params_.torqueSplit * 0.1f * ratio * ratio * 0.5f;
         if (params_.torqueSplit < 1.0f)
             response += (1.0f - params_.torqueSplit) * 0.1f * ratio * ratio * 0.5f;
-        float r = (ae - transAccel) / response;
+        float rLimit = 0.75f * std::abs(totalT);
+        float r = std::clamp((ae - transAccel) / response, -rLimit, rLimit);
         driveT += std::min(r, 0.0f);
         roadT -= r * wheelsRatio;
     } else if (clutchState_ == 1) {
@@ -375,44 +402,28 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     totalForce.x -= state_.velocity.x * dragCoef;
     totalForce.y -= state_.velocity.y * dragCoef;
 
-    // Yaw stability assist: resist yaw rate beyond the kinematic
-    // (bicycle-model) rate for the current steer angle and speed,
-    // capped at the lateral acceleration the loaded tires can
-    // sustain, with gain from the yaw-control table. It never drives
-    // turn-in (inactive while yaw lags the target), is eased while a
-    // handbrake drift is fully developed so the car can hold a slide,
-    // but is never off, so releasing the input recovers from a spin.
+    // Yaw assist: resist yaw beyond the kinematic rate (capped at
+    // latCap), gain from the yaw-control table; eased in a developed
+    // drift so it can hold a slide, but never fully off (spin recovery).
     static constexpr float kYawTrackRate = 9.0f;
     float kinYawRate =
         fwdSpeed * std::tan(state_.steerAngleRad) / std::max(params_.wheelBase, 0.1f);
-    // Sustainable lateral acceleration from the tire curve peak at
-    // the current average wheel load (static load plus downforce).
-    // Capping the kinematic yaw target at the raw grip coefficients
-    // overstated it by ~25%, letting yaw overshoot the achievable
-    // rate on lift-off and in steady corners.
-    float avgWheelLoad =
-        params_.massKg * gAbs * (1.0f + downforce / std::max(params_.massKg * gAbs, 1.0f)) * 0.25f;
-    float latCap = peakLatPerLoad(avgWheelLoad, gripBoost) * gAbs;
+    // latCap (above) caps the kinematic target at the sustainable
+    // lateral accel; raw grip coefficients overstated it by ~25%.
     if (std::abs(fwdSpeed) > 1.0f) {
         float capRate = latCap / std::abs(fwdSpeed);
         kinYawRate = std::clamp(kinYawRate, -capRate, capRate);
     }
     float yawExcess = std::abs(state_.yawVelocity) - std::abs(kinYawRate);
-    float assistGate = ramp01(yawExcess, 0.0f, 0.1f);
+    float assistGate = smooth01(yawExcess, 0.0f, 0.3f);
     float assistEase = yawLimit * (1.0f - 0.25f * driftValue_);
     float yawAssist = assistEase * kYawTrackRate * assistGate;
-    // Tire yaw torque acts on the physical inertia directly. Scaling
-    // it by the tuning yaw-speed value (0.4) multiplied the effective
-    // inertia by 2.5, so the heading lagged the velocity vector for
-    // the better part of a second on turn-in.
+    // Tire yaw torque acts on the physical inertia directly; scaling
+    // by the tuning yaw-speed (0.4) lagged heading on turn-in.
     float yawAccel = yawTorque / yawInertia_ - yawAssist * (state_.yawVelocity - kinYawRate);
-    // Body-slip limiter: beyond a free slip angle (wider while a
-    // handbrake drift is developed) add yaw acceleration opposing
-    // further rotation, so a held handbrake turn settles into a
-    // bounded slide instead of swapping ends. The free angle is a
-    // normal-cornering slip budget: saturated tires provide almost
-    // no yaw damping of their own, so a wide dead-zone let body slip
-    // creep past 20 degrees in steady cornering.
+    // Body-slip limiter beyond a free angle (wider in a drift):
+    // opposing yaw accel bounds the slide; the free angle is the
+    // normal-cornering slip budget (saturated tires add little damping).
     static constexpr float kBetaFreeRad = 0.12f;
     static constexpr float kBetaDriftRad = 0.28f;
     static constexpr float kBetaRate = 15.0f;
@@ -420,13 +431,18 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     if (fwdSpeed > 1.0f) {
         float bodySlip = std::atan2(latSpeedBody, fwdSpeed);
         float betaFree = kBetaFreeRad + kBetaDriftRad * driftValue_;
-        float betaExcess = bodySlip - std::clamp(bodySlip, -betaFree, betaFree);
+        float betaRawExcess = std::abs(bodySlip) > betaFree ? std::abs(bodySlip) - betaFree : 0.0f;
+        constexpr float kBetaSoftBand = 0.08f;
+        float betaSoftExcess = betaRawExcess < kBetaSoftBand
+                                   ? betaRawExcess * betaRawExcess / (2.0f * kBetaSoftBand)
+                                   : betaRawExcess - 0.5f * kBetaSoftBand;
+        float betaExcess = std::copysign(betaSoftExcess, bodySlip);
         float velDirRate = bodySpeed > 1.0f
                                ? (fwdSpeed * accelLatPrev_ - latSpeedBody * accelLongPrev_) /
                                      (bodySpeed * bodySpeed)
                                : 0.0f;
         float betaRate = velDirRate - state_.yawVelocity;
-        float betaGate = ramp01(std::abs(betaExcess), 0.0f, 0.2f);
+        float betaGate = smooth01(betaSoftExcess, 0.0f, 0.2f);
         // Slip limiter keeps a gain floor for tunes with very low
         // yaw-control values, which otherwise swap ends under a
         // handbrake turn instead of holding a bounded slide.
@@ -436,8 +452,9 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     state_.yawVelocity += yawAccel * dt;
     state_.yaw += state_.yawVelocity * dt;
     core::Vec2 accel{totalForce.x / params_.massKg, totalForce.y / params_.massKg};
-    accelLongPrev_ = accel.x * fwd.x + accel.y * fwd.y;
-    accelLatPrev_ = accel.x * left.x + accel.y * left.y;
+    float accelBlend = 1.0f - std::exp(-dt / 0.12f);
+    accelLongPrev_ += ((accel.x * fwd.x + accel.y * fwd.y) - accelLongPrev_) * accelBlend;
+    accelLatPrev_ += ((accel.x * left.x + accel.y * left.y) - accelLatPrev_) * accelBlend;
     state_.velocity.x += accel.x * dt;
     state_.velocity.y += accel.y * dt;
     state_.position.x += state_.velocity.x * dt;
@@ -463,8 +480,13 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         ++cnt;
     }
     if (cnt > 0) {
-        state_.position.z = sumH / static_cast<float>(cnt);
-        state_.verticalVelocity = 0.0f;
+        float targetZ = sumH / static_cast<float>(cnt);
+        float errZ = targetZ - state_.position.z;
+        float prevZ = state_.position.z;
+        float stepZ = std::abs(errZ) > 0.35f ? errZ : errZ * (1.0f - std::exp(-dt / 0.05f));
+        state_.position.z += stepZ;
+        state_.verticalVelocity =
+            dt > 0 ? std::clamp((state_.position.z - prevZ) / dt, -60.0f, 60.0f) : 0.0f;
         state_.grounded = true;
     } else {
         state_.verticalVelocity = std::max(state_.verticalVelocity - gAbs * dt, -60.0f);
