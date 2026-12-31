@@ -144,6 +144,10 @@ void ArcadeVehicle::reset(const core::Vec3& position, float yaw) {
     transAccelSmooth_ = 0.0f;
     steerSmooth_ = 0.0f;
     driftValue_ = 0.0f;
+    planeGradX_ = 0.0f;
+    planeGradY_ = 0.0f;
+    planeSlopeF_ = 0.0f;
+    planeSlopeR_ = 0.0f;
     comp_ = {};
     compPrev_ = {};
     compPrevValid_ = {};

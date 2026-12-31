@@ -56,21 +56,27 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         wx = state_.position.x + fwd.x * fOff + right.x * rOff;
         wy = state_.position.y + fwd.y * fOff + right.y * rOff;
     };
-    // Ground probes at the current pose.
+    // Ground probes at the current pose. Window: lagged ground plane, widened past travel.
     std::array<Probe, 4> probes;
     int groundedCount = 0;
     float gAbs = std::abs(params_.gravity);
     float biasFrac = params_.frontWeightBias * 0.01f;
+    float meanArmF = 0.25f * (armF_[0] + armF_[1] + armF_[2] + armF_[3]);
+    float meanArmR = 0.25f * (armR_[0] + armR_[1] + armR_[2] + armR_[3]);
+    auto planeRefZ = [&](int i) {
+        float sF = planeGradX_ * cy + planeGradY_ * sy;
+        float sR = planeGradX_ * sy - planeGradY_ * cy;
+        return state_.position.z + sF * (armF_[i] - meanArmF) + sR * (armR_[i] - meanArmR);
+    };
     for (int i = 0; i < 4; ++i) {
         int axle = i < 2 ? 0 : 1;
         float wx, wy;
         bodyPoint(armF_[i], armR_[i], wx, wy);
-        auto g = groundAt(wx, wy, state_.position.z + 0.75f);
+        float refZ = planeRefZ(i);
+        auto g = groundAt(wx, wy, refZ + 0.75f);
         float travelM = params_.travel[axle] * kInch;
         if (!g || g->normal.z <= 0.2f) continue;
-        if (g->height > state_.position.z + 0.75f ||
-            g->height < state_.position.z - (travelM + 0.25f))
-            continue;
+        if (g->height > refZ + 0.75f || g->height < refZ - (travelM + 0.45f)) continue;
         probes[i] = {true, g->height, g->normal, g->lateralGrip, g->driveGrip, g->rollingResistance,
                      0};
         ++groundedCount;
@@ -140,8 +146,10 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         float outsidePre =
             params_.wheelBase * insidePre / (params_.trackWidth[0] * insidePre + params_.wheelBase);
         float avgAck = 0.5f * (insidePre + outsidePre);
-        float avgMaxRad =
-            std::atan(params_.wheelBase * 0.85f * latCap / std::max(fwdSpeed * fwdSpeed, 1.0f));
+        // Kinematic cap plus highway slip allowance (front slip at
+        // 2-3 deg is below the lateral peak); yaw assist bounds yaw.
+        float capRad = 0.85f * latCap * params_.wheelBase / std::max(fwdSpeed * fwdSpeed, 1.0f);
+        float avgMaxRad = std::atan(capRad) + 0.04f * ramp01(absSpeed, 24.0f, 33.0f);
         if (avgAck > avgMaxRad && avgAck > 1e-6f) steerRadTarget *= avgMaxRad / avgAck;
     }
     float inside = std::abs(steerRadTarget);
@@ -463,11 +471,12 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         int axle = i < 2 ? 0 : 1;
         float wx = state_.position.x + ncy * armF_[i] + nsy * armR_[i];
         float wy = state_.position.y + nsy * armF_[i] - ncy * armR_[i];
-        auto g = groundAt(wx, wy, state_.position.z + 0.75f + travelStep);
+        float refZ = planeRefZ(i);
+        auto g = groundAt(wx, wy, refZ + 0.75f + travelStep);
         float travelM = params_.travel[axle] * kInch;
         if (!g || g->normal.z <= 0.2f) continue;
-        if (g->height > state_.position.z + 0.75f + travelStep) continue;
-        if (g->height < state_.position.z - (travelM + 0.25f)) continue;
+        if (g->height > refZ + 0.75f + travelStep) continue;
+        if (g->height < refZ - (travelM + 0.45f)) continue;
         sumH += g->height;
         ++cnt;
     }

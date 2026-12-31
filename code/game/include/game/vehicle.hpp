@@ -115,6 +115,7 @@ class ArcadeVehicle {
     void setParams(const VehicleParams& params);
     void update(float dt, const VehicleInput& input, const GroundFn& groundAt);
     const VehicleState& state() const { return state_; }
+    const std::array<float, 4>& wheelLoads() const { return wheelLoad_; }  // FL FR RL RR, N
     float speedKmh() const;
     float steerInput() const { return steerSmooth_; }  // smoothed, -1..1 (+ left)
     float driftFactor() const { return driftValue_; }  // 0..1 handbrake-drift state
@@ -189,6 +190,10 @@ class ArcadeVehicle {
     std::array<float, 2> shockDigrExp_{};
     std::array<float, 2> swayK_{};
     float blowoutForce_ = 0.0f;
+    float planeGradX_ = 0.0f;  // lagged ground gradient, world frame (dz per metre)
+    float planeGradY_ = 0.0f;
+    float planeSlopeF_ = 0.0f;  // plane slope along body forward, derived per step
+    float planeSlopeR_ = 0.0f;  // plane slope along body right, derived per step
     std::array<float, 4> comp_{};
     std::array<float, 4> compPrev_{};
     std::array<bool, 4> compPrevValid_{};
