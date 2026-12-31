@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+
+#include <render/renderer.hpp>
+#include <string>
+#include <vector>
+
+namespace nfsmw::app {
+
+struct AppConfig {
+    std::string gameDir;     // empty = autodetect
+    bool smokeTest = false;  // headless driver/game/FS check, then exit
+    int maxFrames = -1;      // auto-quit after N frames (-1 = until Esc/close)
+    render::RenderAPI renderer = render::RenderAPI::OpenGL;
+};
+
+// Returns false on bad arguments; usageText then holds the help string.
+bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::string& usageText);
+
+// Explicit option, $OPENNFSMW_GAME_DIR, ./game, <exe>/game, <exe>/../game —
+// first existing directory wins; empty string if none.
+std::string findGameDir(const AppConfig& config, const std::string& argv0);
+
+class App {
+   public:
+    int run(const AppConfig& config, const std::string& argv0);
+};
+
+}  // namespace nfsmw::app

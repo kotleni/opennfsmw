@@ -5,7 +5,7 @@ Planned stack: SDL3 (windowing/input), OpenGL now / Vulkan later
 Everything sits behind driver interfaces (`code/render`, `code/audio`,
 `code/fs`, `code/platform`, …) so backends can be swapped.
 
-## Status: milestone — resources extracted
+## Status: milestone — scaffold builds and runs
 
 The installer ISO parses as ISO9660/Joliet with two numbered ZIP64
 payload archives (`0compressed.zip`, `1compressed.zip`). Both are
@@ -21,6 +21,16 @@ python3 tools/inventory.py       # regenerate docs/ASSET_INVENTORY.md
 from the disc root. See `docs/ASSET_INVENTORY.md` for the full list
 with SHA-256 hashes, and `docs/FORMATS.md` for what is known about
 each format so far.
+
+The milestone C++ scaffold (SDL3 platform, OpenGL/null renderer
+drivers, miniaudio driver, loose-file FS, ImGui debug shell) builds
+and runs against that payload:
+
+```bash
+cmake --preset release && cmake --build --preset release
+./build/release/opennfsmw --smoke-test   # headless check
+./build/release/opennfsmw                # windowed debug shell (Esc closes)
+```
 
 ## Docs
 

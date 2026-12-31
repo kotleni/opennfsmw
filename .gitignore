@@ -9,6 +9,9 @@ __pycache__/
 # Disc images and archives of the original game
 *.iso
 
+# ImGui window-settings state written next to the executable/workdir
+imgui.ini
+
 # Ghidra project databases (large, machine-local)
 *.gpr
 *.rep/

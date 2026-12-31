@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <string_view>
+
+namespace nfsmw::platform {
+
+enum class Key { Escape, Enter, Space, W, A, S, D, Left, Right, Up, Down, F1 };
+
+struct WindowDesc {
+    std::string_view title = "OpenNFSMW";
+    int width = 1280;
+    int height = 720;
+    bool resizable = true;
+    bool opengl = true;  // create a GL context (debug UI needs one for now)
+    int glMajor = 3;
+    int glMinor = 3;
+    bool vsync = true;
+};
+
+// Opaque native handles for driver code (e.g. ImGui backends). Game code
+// must not depend on these; only same-level drivers interpret them.
+struct NativeHandles {
+    void* window = nullptr;
+    void* glContext = nullptr;
+};
+
+class IWindow {
+   public:
+    virtual ~IWindow() = default;
+    virtual bool init(const WindowDesc& desc) = 0;
+    virtual void shutdown() = 0;
+    virtual bool shouldClose() const = 0;
+    virtual void pollEvents() = 0;  // drains the OS queue, refreshes key state
+    virtual bool isKeyDown(Key key) const = 0;
+    virtual int width() const = 0;  // drawable pixels
+    virtual int height() const = 0;
+    virtual void swapBuffers() = 0;
+    virtual NativeHandles nativeHandles() const = 0;
+};
+
+std::unique_ptr<IWindow> createSdlWindow();
+
+}  // namespace nfsmw::platform

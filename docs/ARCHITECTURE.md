@@ -62,5 +62,6 @@ drop-in addition rather than a rewrite.
   `docs/FORMATS.md` from observation (hexdump + Ghidra on
   `speed.exe`); no EA code or assets enter the repo.
 
-Status: milestone (extraction + docs) done. `code/` CMake scaffold is
-milestone — see `docs/ROADMAP.md`.
+Status: done — extraction, docs base, and the C++ scaffold
+(platform/render/audio/fs/game/debugui/app modules as tabled above;
+`code/assets` arrives in milestone). See `docs/ROADMAP.md`.

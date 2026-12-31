@@ -63,8 +63,9 @@ game/        extracted original data — gitignored, never commit
 build/       CMake build dir — gitignored
 ```
 
-`code/` CMake scaffold lands in milestone; until then this repo contains
-docs and Python tools only.
+`code/` CMake scaffold landed in milestone (`code/assets` follows in
+milestone); driver implementations live next to their subsystem, e.g.
+`code/render/gl/`, `code/audio/miniaudio/`, `code/platform/src/` (SDL).
 
 ## Workflow
 

@@ -2,14 +2,14 @@
 
 ## Prerequisites
 
-Extraction needs only Python 3 (standard library alone —
+milestone extraction needs only Python 3 (standard library alone —
 no pip packages, no `sudo`).
 
-Later work (the CMake/C++ scaffold) will additionally
-need, on Arch Linux: `cmake`, `gcc` or `clang`, system **SDL3** and
-Mesa OpenGL. Small libraries are vendored (see table below), not
-installed. Ghidra (optional, for format research on `speed.exe`) is
-used standalone; its project database stays outside the repo.
+The C++ build needs, on Arch Linux: `cmake`, `gcc` or
+`clang`, system **SDL3** and Mesa OpenGL — that's all. Small libraries
+are vendored (see table below), not installed. Ghidra (optional, for
+format research on `speed.exe`) is used standalone; its project
+database stays outside the repo.
 
 ## Extracting the game data
 
@@ -45,10 +45,26 @@ offset inside the ISO (no multi-GB intermediates).
 
 ## C++ build
 
-Not yet scaffolded. Intended setup: CMake presets, C++20, `Debug`/
-`Release`, binaries `opennfsmw` (engine) and small tools linking the
-same `code/fs` readers. This section gets real commands once the
-scaffold lands.
+```bash
+cmake --preset release            # or: debug
+cmake --build --preset release
+./build/release/opennfsmw --smoke-test   # headless check, then exit
+./build/release/opennfsmw                # windowed (Esc closes)
+```
+
+Plain-cmake equivalent: `cmake -S . -B build/release
+-DCMAKE_BUILD_TYPE=Release && cmake --build build/release`. The
+executable lands at the build-dir root (`build/<preset>/opennfsmw`).
+
+Run options (`--help`): `--game-dir PATH` (strict; otherwise
+autodetected from `$OPENNFSMW_GAME_DIR`, `./game`, `<exe>/game`,
+`<exe>/../game`), `--renderer null|gl|vulkan`, `--frames N` (auto-quit
+after N frames), `--smoke-test` (null renderer + audio init attempt +
+game-dir validation; exit 0 = payload found, 2 = no/invalid game dir;
+no audio device is *not* a failure).
+
+Headless GL check without a display:
+`SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 60`.
 
 ## Vendored dependencies
 
@@ -58,4 +74,9 @@ modified in place (see `AGENTS.md`). Entries appear here as they land:
 
 | Library | Version | Source | License | Used by |
 |---|---|---|---|---|
-| — (none vendored yet) | | | | |
+| Dear ImGui | 1.92.9b (`f1cc2ae`) | github.com/ocornut/imgui tag `v1.92.9b` | MIT (`thirdparty/imgui/LICENSE.txt`) | `code/debugui` (+ SDL3/OpenGL3 backends; examples/docs/misc excluded) |
+| stb_truetype | `21866938` (nothings/stb HEAD at pin time) | github.com/nothings/stb | public domain / MIT (`thirdparty/stb/LICENSE`) | reserved: render text module |
+| miniaudio | 0.11.26 | github.com/mackron/miniaudio tag `0.11.26` | public domain / MIT-0 (in-file) | `code/audio` driver |
+
+Update procedure: replace the vendored tree with the new pinned
+snapshot, bump this table, rebuild. Never patch inside `thirdparty/`.
