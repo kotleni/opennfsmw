@@ -55,10 +55,13 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         driftValue_ = std::max(driftValue_ - 2.0f * dt, 0.0f);
     static constexpr float kDriftRear[10] = {1.1f, 0.95f, 0.87f, 0.77f, 0.67f,
                                              0.6f, 0.51f, 0.43f, 0.37f, 0.34f};
-    float countersteer = (ctx.steerIn * bodySlipRad > 0.0f) ? std::abs(ctx.steerIn) : 0.0f;
-    float driftCoeff =
-        0.5f * std::abs(bodySlipRad) + 4.0f * countersteer + 0.5f * std::abs(state_.yawVelocity);
-    float rearDriftFriction = tableLookup(kDriftRear, 10, driftCoeff * driftValue_, 0.0f, 1.0f);
+    // Rear grip falls with the handbrake-drift state, deepened (but
+    // bounded) by body slip angle. Yaw rate and countersteer are kept
+    // out of the index: feeding them back made rear grip collapse as
+    // yaw built, which spun the car instead of holding a drift.
+    float slipFactor = ramp01(std::abs(bodySlipRad), 0.0f, 0.5f);
+    float driftIndex = driftValue_ * (0.7f + 0.3f * slipFactor);
+    float rearDriftFriction = tableLookup(kDriftRear, 10, driftIndex, 0.0f, 1.0f);
 
     // Per-wheel tire forces.
     core::Vec2 totalForce{0, 0};
@@ -77,7 +80,10 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         float fwdVel = pointVel.x * wFwd.x + pointVel.y * wFwd.y;
         float latVel = pointVel.x * wLat.x + pointVel.y * wLat.y;
         float brakeSpec = params_.brakes[axle] * kFtLb * 4.0f;
-        float ebrakeSpec = params_.ebrake * kFtLb * 10.0f;
+        // Same per-wheel scale as the service brakes: strong enough to
+        // lock at parking speeds, but rolling (with slip) at speed so
+        // the rear tires keep some lateral force while drifting.
+        float ebrakeSpec = params_.ebrake * kFtLb * 4.0f;
         bool rear = axle == 1;
         if (!ctx.probes[i].loaded) {
             // Free wheel: torques only slow the spin; no drive torque.
@@ -160,6 +166,14 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
             if (prevTraction >= 1.0f && !wasLocked)
                 fx += (angAcc_[i] * radius - fwdAcc) * 10.0f / radius;
         }
+        // Tire lateral force falls off past the peak slip angle
+        // instead of staying saturated at extreme angles, so a car
+        // rotated far past its velocity direction stops being driven
+        // around by the front tires.
+        {
+            float aDeg = std::abs(slipAngle) * 57.29578f;
+            if (aDeg > 18.0f) fy *= std::clamp(1.0f - (aDeg - 18.0f) * 0.012f, 0.4f, 1.0f);
+        }
         bool stretched = false;
         if (totalWheelTorque * fwdVel > 0.0f && !wasLocked) {
             fx *= 1.5f;
@@ -167,13 +181,9 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         }
         float driftFriction = rear ? rearDriftFriction : 1.0f;
         float maxF = load * params_.staticGrip[axle] * ctx.tractionBoost * driftFriction * pilot;
-        if (rear && driftValue_ <= 0.0f && !ctx.handbrake) {
-            float yawLimit = params_.yawControl.empty()
-                                 ? 1.0f
-                                 : tableLookup(params_.yawControl.data(),
-                                               static_cast<int>(params_.yawControl.size()),
-                                               ramp01(ctx.bodySpeed, 0.0f, 38.0f), 0.0f, 1.0f);
-            float boost = std::min(std::abs(bodySlipRad) * yawLimit * ctx.bodySpeed / 30.0f, 0.35f);
+        if (rear && !ctx.handbrake) {
+            float boost =
+                std::min(std::abs(bodySlipRad) * ctx.yawLimit * ctx.bodySpeed / 30.0f, 0.35f);
             maxF *= 1.0f + boost;
         }
         float tractionNow = 1.0f;

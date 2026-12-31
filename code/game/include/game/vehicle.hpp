@@ -88,9 +88,11 @@ struct VehicleState {
 // Planar vehicle model driven by tuning-database parameters: engine
 // torque curve with clutch and automatic gearbox, per-wheel tire
 // forces with a friction ellipse, speed-sensitive steering with
-// Ackermann geometry, aerodynamic drag/downforce, and ground contact
-// probed at the four wheels. Suspension spring/damper load dynamics
-// and body pitch/roll are not modelled yet.
+// Ackermann geometry and smoothed input, aerodynamic drag/downforce,
+// longitudinal and lateral load transfer, a yaw-rate stability assist
+// scaled by the tuning yaw-control table, and ground contact probed
+// at the four wheels. Suspension spring/damper load dynamics and
+// body pitch/roll are not modelled yet.
 class ArcadeVehicle {
    public:
     using GroundFn = std::function<std::optional<WheelGround>(float x, float y, float ceilingZ)>;
@@ -100,6 +102,8 @@ class ArcadeVehicle {
     void update(float dt, const VehicleInput& input, const GroundFn& groundAt);
     const VehicleState& state() const { return state_; }
     float speedKmh() const;
+    float steerInput() const { return steerSmooth_; }  // smoothed, -1..1 (+ left)
+    float driftFactor() const { return driftValue_; }  // 0..1 handbrake-drift state
     void setPosition(const core::Vec3& position) { state_.position = position; }
     // Removes velocity into a wall (outward unit normal, x/y), with a
     // small restitution bounce and tangential scrub.
@@ -121,6 +125,7 @@ class ArcadeVehicle {
         float gripBoost = 1, tractionBoost = 1, maxSlipSpeed = 1;
         float bodySpeed = 0, fwdSpeed = 0, latSpeedBody = 0;
         float brake = 0, ebrake = 0;
+        float yawLimit = 1.0f;
         bool handbrake = false;
         float steerIn = 0;
     };
@@ -152,6 +157,8 @@ class ArcadeVehicle {
     float clutchEngageTime_ = 0.25f;
     float shiftTimer_ = 0.0f;
     float accelLongPrev_ = 0.0f;
+    float accelLatPrev_ = 0.0f;
+    float steerSmooth_ = 0.0f;
     float driftValue_ = 0.0f;
     std::array<float, 4> wheelAv_{};
     std::array<float, 4> traction_{1, 1, 1, 1};
