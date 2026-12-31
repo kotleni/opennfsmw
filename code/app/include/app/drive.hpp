@@ -20,8 +20,8 @@ class DriveController {
     bool init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
               const std::string& textureSubstring, bool showDamage);
     void step(const platform::IWindow& window, float dt);
-    // Render blend between the pose before and after the last fixed step:
-    // 0 renders the previous pose, 1 (default) the current one.
+    // Fraction of a fixed step elapsed since the last step (0..1):
+    // 0 renders the latest pose, 1 the pose predicted from the last step.
     void setInterpolation(float alpha);
     void updateCamera(float frameDt);
     void draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint);
@@ -44,7 +44,7 @@ class DriveController {
         float pitchRad = 0.0f;
         float rollRad = 0.0f;
     };
-    Pose interpolatedPose() const;
+    Pose renderPose() const;
 
     CarViewer trackViewer_;
     CarViewer carViewer_;
@@ -57,7 +57,7 @@ class DriveController {
     float prevPitchRad_ = 0.0f;
     float prevRollRad_ = 0.0f;
     std::array<float, 4> spinAngles_{};
-    float interpolationAlpha_ = 1.0f;
+    float interpolationAlpha_ = 0.0f;
     float airTime_ = 0.0f;
     float lastGroundZ_ = 0.0f;
     core::Vec3 cameraPos_{};

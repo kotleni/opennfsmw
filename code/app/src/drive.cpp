@@ -264,27 +264,28 @@ void DriveController::setInterpolation(float alpha) {
     interpolationAlpha_ = std::clamp(alpha, 0.0f, 1.0f);
 }
 
-DriveController::Pose DriveController::interpolatedPose() const {
+DriveController::Pose DriveController::renderPose() const {
     const game::VehicleState& s = vehicle_.state();
     float alpha = std::clamp(interpolationAlpha_, 0.0f, 1.0f);
-    if (alpha >= 1.0f) return Pose{s.position, s.yaw, s.pitchRad, s.rollRad};
-    if (alpha <= 0.0f) return Pose{prevPosition_, prevYaw_, prevPitchRad_, prevRollRad_};
+    // alpha is the fraction of a step elapsed since the last step, so the
+    // pose at frame time extends the last segment by alpha from the latest
+    // pose. Respawn sets prev == current, keeping the extension at zero.
     Pose pose;
-    pose.position = prevPosition_ + (s.position - prevPosition_) * alpha;
+    pose.position = s.position + (s.position - prevPosition_) * alpha;
     constexpr float kPi = std::numbers::pi_v<float>;
     float delta = std::fmod(s.yaw - prevYaw_ + kPi, 2.0f * kPi);
     if (delta < 0.0f) delta += 2.0f * kPi;
     delta -= kPi;
-    pose.yaw = prevYaw_ + delta * alpha;
-    pose.pitchRad = prevPitchRad_ + (s.pitchRad - prevPitchRad_) * alpha;
-    pose.rollRad = prevRollRad_ + (s.rollRad - prevRollRad_) * alpha;
+    pose.yaw = s.yaw + delta * alpha;
+    pose.pitchRad = s.pitchRad + (s.pitchRad - prevPitchRad_) * alpha;
+    pose.rollRad = s.rollRad + (s.rollRad - prevRollRad_) * alpha;
     return pose;
 }
 
 void DriveController::updateCamera(float frameDt) {
     if (!active_) return;
     const game::VehicleState& s = vehicle_.state();
-    Pose pose = interpolatedPose();
+    Pose pose = renderPose();
     // Look ahead along the velocity so the chase camera tracks motion
     // instead of trailing it; the offset is capped so it stays a lead,
     // not a teleport, at high speed.
@@ -314,7 +315,7 @@ void DriveController::updateCamera(float frameDt) {
 
 void DriveController::draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint) {
     if (!active_) return;
-    Pose pose = interpolatedPose();
+    Pose pose = renderPose();
     float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
     core::Vec3 look{pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
                     pose.position.z + 1.2f};
