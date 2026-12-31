@@ -174,6 +174,12 @@ Submesh vertex/index data:
   95/95 parts of 911GT2 (30,459 verts / 24,623 tris), bounds
   x −2.37…2.16 (length), y ±0.97 (width), z −0.32…1.15 (height);
   car forward is +X.
+- **LODs/damage:** part names carry LOD suffixes (`_A` highest …
+  `_E` proxy; e.g. BODY_A…E = 7323…232 verts) and damage states
+  (`DAMAGE0_…`). The game shows one LOD and one damage state at a
+  time (plus long-triangle underbody panels at z≈0 in BODY_A-D);
+  the viewer keeps the best LOD per group and hides `DAMAGE*`
+  unless `--damage`.
 - **Transforms:** most parts (body, glass, decals) are already in car
   space. Tires/brakes (and per-wheel details) are in local space
   around the origin — placement comes from the pivot hierarchy
