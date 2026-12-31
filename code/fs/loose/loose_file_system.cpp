@@ -9,7 +9,11 @@ namespace {
 class LooseFileSystem final : public IFileSystem {
    public:
     explicit LooseFileSystem(std::filesystem::path root)
-        : root_(std::filesystem::absolute(root).lexically_normal()) {}
+        : root_(std::filesystem::absolute(root).lexically_normal()) {
+        std::string s = root_.string();
+        while (s.size() > 1 && s.back() == '/') s.pop_back();
+        root_ = std::filesystem::path(s);
+    }
 
     bool exists(const std::filesystem::path& rel) const override {
         auto p = resolve(rel);
@@ -37,9 +41,11 @@ class LooseFileSystem final : public IFileSystem {
         std::ifstream in(*p, std::ios::binary);
         if (!in) return std::nullopt;
         std::vector<std::byte> data(static_cast<size_t>(std::filesystem::file_size(*p)));
-        if (!data.empty() && !in.read(reinterpret_cast<char*>(data.data()),
-                                      static_cast<std::streamsize>(data.size())))
-            return std::nullopt;
+        if (!data.empty()) {
+            in.read(reinterpret_cast<char*>(data.data()),
+                    static_cast<std::streamsize>(data.size()));
+            if (in.gcount() != static_cast<std::streamsize>(data.size())) return std::nullopt;
+        }
         return data;
     }
 
@@ -56,9 +62,12 @@ class LooseFileSystem final : public IFileSystem {
     std::optional<std::filesystem::path> resolve(const std::filesystem::path& rel) const {
         if (rel.is_absolute()) return std::nullopt;
         std::filesystem::path candidate = (root_ / rel).lexically_normal();
-        std::string base = root_.string();
-        std::string cand = candidate.string();
-        if (cand != base && cand.rfind(base + "/", 0) != 0) return std::nullopt;
+        // Component-wise containment (string prefix checks break on a
+        // trailing separator in root_, e.g. absolute(".") keeps one).
+        auto ci = candidate.begin();
+        for (auto bi = root_.begin(); bi != root_.end(); ++bi, ++ci) {
+            if (ci == candidate.end() || *ci != *bi) return std::nullopt;
+        }
         return candidate;
     }
 
