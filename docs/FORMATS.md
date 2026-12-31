@@ -228,24 +228,29 @@ GEOMETRY.BIN: `0x134002` name like `eLabScenery_L2RA_Library_Walls_PART1.bin`,
 477× `0x33300000` texture bundles, plus other zone data types
 (`0x34100`, `0x36000`, `0x3b801`… — collision/extra data TBD, ×~400-900).
 
-- Submeshes: same `0x134100` structure as cars, but **local-space**
-  with placement in the group header `0x134011`: column-major 4×4 at
-  **+64 or +72** depending on header variant (+12 word). Parser tries
-  both offsets and validates rigidity (orthonormal columns, last row
-  0,0,0,1). Some submeshes carry two `0x134b01` streams sharing one
-  index buffer (30,204 b01 vs 20,377 b03) — parser tries each stream.
-- Vertex stride varies per submesh (i900 flags word after the `0x12`
-  field): only the standard 36-byte float layout is decoded —
-  car-family flags (low byte `0x80`) and track `0x4000`. All other
-  flags are packed formats (60-byte records observed; layout not yet
-  decoded) and are **skipped by flag gate**. Validators: full-scan
-  unit normals, header-bounds containment (variant A +32/+48,
-  variant B shifted +8 with leading zero), abs normal-vs-face
-  coherence ≥0.65, i900 last-word index count for header length.
-  Accepted: 4,990 submeshes (of 20,377 groups) — roads/buildings/
-  terrain render coherently; packed props are holes for now.
-  Street-level "spikes" are mostly legit long-span geometry
-  (power-line cables, road quads) plus a small garbage subset.
+- Solids are **shading-group based** (verified against the public
+  independent format documentation): `0x134B02` holds
+  104-byte group records (bounds, texture slots, EffectId +0x30,
+  NumVerts +0x3C, NumTris +0x40, NumIndices +0x5C); `0x134900` counts
+  groups/buffers/indices. Vertex buffers are **per run of consecutive
+  groups with equal EffectId**, stride by effect (0/4/5/6→36,
+  1/3→60 tangent, 2→60 bone, 19→44 skyshader). Payloads are
+  `0x11`-left-padded to alignment (SolidInfo/indices/groups 0x10,
+  vertex buffers 0x80) — fill length derives from the entry's file
+  offset. The earlier "+64/+72 matrix variants" were the 8-byte fill
+  shift of this alignment (SolidInfo transform is at +0x40 after fill).
+- **Placement is via scenery instances**, not the solid header:
+  `0x34100` ScenerySections (947 in STREAM) hold `0x34102` infos
+  (name + 4 LOD solid hashes) and `0x34103` instances (64 B: world
+  bbox, position, i16 rotation ÷8192 row-major, info index).
+  World = x·row0 + y·row1 + z·row2 + Position. World-space
+  instances (flag `0x200`, terrain/roads/`_DEINST`, sky domes) carry
+  identity transforms with geometry already in world coords.
+  Parsed: 77,783 instances (docs: 77,776 in map tiles), resolved
+  against solids by `SolidInfo` hash. The full city renders
+  coherently (viewer screenshot) — earlier "explosions" were tile
+  solids rendered without their instance transforms, piled at origin.
+  Parser result: 46,351 group parts, 19 solids skipped.
 - Textures: bundles mirror the car layout (`0x33310001` name/path,
   `0x33310002/04/05` TOC leaves, `0x33320001`, `0x33320002` pixels)
   but pixels are **raw DXT blocks** after a 120-byte `0x11` prefix —
