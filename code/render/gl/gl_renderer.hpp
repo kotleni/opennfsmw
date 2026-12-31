@@ -36,6 +36,7 @@ class GlRenderer final : public IRenderer {
         GLuint position = 0, normal = 0, uv = 0, color = 0, indices = 0;
         std::uint32_t indexCount = 0;
         std::uint32_t vertexCount = 0;
+        bool transparent = false;
     };
 
     bool compileProgram();
@@ -45,6 +46,7 @@ class GlRenderer final : public IRenderer {
     GLuint program_ = 0;
     std::map<std::uint64_t, GlMesh> meshes_;
     std::map<std::uint64_t, GLuint> textures_;
+    std::map<std::uint64_t, bool> textureHasAlpha_;
     std::uint64_t nextId_ = 1;
     std::uint64_t boundTexture_ = 0;
     core::Mat4 view_ = core::Mat4::identity();

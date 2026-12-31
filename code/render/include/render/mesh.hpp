@@ -16,6 +16,7 @@ struct MeshData {
     std::vector<core::Vec2> uvs;
     std::vector<core::Vec3> colors;
     std::vector<std::uint32_t> indices;  // empty = non-indexed triangle soup
+    bool transparent = false;
 };
 
 enum class TextureFormat { Rgba8, Dxt1, Dxt3, Dxt5 };
@@ -24,6 +25,7 @@ struct TextureData {
     int width = 0;
     int height = 0;
     TextureFormat format = TextureFormat::Rgba8;
+    bool hasAlpha = false;
     std::vector<std::byte> pixels;
 };
 

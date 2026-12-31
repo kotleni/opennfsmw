@@ -39,9 +39,11 @@ in vec2 vUv;
 uniform sampler2D uTex;
 uniform int uUseTexture;
 uniform vec3 uTint;
+uniform float uAlpha;
 out vec4 outColor;
 void main() {
-    vec3 tex = uUseTexture > 0 ? texture(uTex, vUv).rgb : vec3(1.0);
+    vec4 sampled = uUseTexture > 0 ? texture(uTex, vUv) : vec4(1.0);
+    vec3 tex = sampled.rgb;
     vec3 n = normalize(vNormal);
     vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
     float diff = max(dot(n, lightDir), 0.0);
@@ -58,13 +60,18 @@ void main() {
     // Textures carry baked shading (paint interiors etc.): light them flatter.
     vec3 light = uUseTexture > 0 ? (vec3(1.0) + vec3(0.35) * diff) : (ambient + sun);
     vec3 tinted = uUseTexture > 0 ? tex * uTint : tex;
-    outColor = vec4(tinted * vcol * light, 1.0);
+    float alpha = (uUseTexture > 0 ? sampled.a : 1.0) * uAlpha;
+    outColor = vec4(tinted * vcol * light, alpha);
 }
 )";
 
 constexpr GLenum kDxt1 = 0x83F1;  // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
 constexpr GLenum kDxt3 = 0x83F2;  // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
 constexpr GLenum kDxt5 = 0x83F3;  // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+
+// Alpha for transparent draws whose texture carries no alpha channel
+// (untextured glass); alpha-channel textures keep their sampled alpha.
+constexpr float kTransparentAlpha = 0.4f;
 
 bool compileShader(const GlFunctions& gl, GLenum type, const char* source, GLuint& out,
                    std::string& log) {
@@ -137,6 +144,7 @@ void GlRenderer::shutdown() {
     meshes_.clear();
     for (auto& [id, tex] : textures_) gl_.deleteTextures(1, &tex);
     textures_.clear();
+    textureHasAlpha_.clear();
 }
 
 void GlRenderer::beginFrame() { ++stats_.frames; }
@@ -177,6 +185,7 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
     makeBuffer(1, mesh.normals, 3);
     makeBuffer(2, mesh.uvs, 2);
     makeBuffer(3, mesh.colors, 3);
+    out.transparent = mesh.transparent;
     out.vertexCount = static_cast<std::uint32_t>(mesh.positions.size());
     out.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
     if (!mesh.indices.empty()) {
@@ -206,17 +215,30 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
     setMat("uProj", projection_);
     setMat("uModel", model_);
     bool useTexture = false;
+    bool texHasAlpha = false;
     auto texIt = textures_.find(boundTexture_);
     if (boundTexture_ != 0 && texIt != textures_.end()) {
         gl_.activeTexture(GL_TEXTURE0);
         gl_.bindTexture(GL_TEXTURE_2D, texIt->second);
         useTexture = true;
+        auto alphaIt = textureHasAlpha_.find(boundTexture_);
+        texHasAlpha = alphaIt != textureHasAlpha_.end() && alphaIt->second;
     }
+    bool transparent = mesh.transparent || texHasAlpha;
+    float alphaScale = 1.0f;
+    if (mesh.transparent && !(useTexture && texHasAlpha)) alphaScale = kTransparentAlpha;
     if (GLint loc = gl_.getUniformLocation(program_, "uTex"); loc >= 0) gl_.uniform1i(loc, 0);
     if (GLint loc = gl_.getUniformLocation(program_, "uUseTexture"); loc >= 0)
         gl_.uniform1i(loc, useTexture ? 1 : 0);
     if (GLint loc = gl_.getUniformLocation(program_, "uTint"); loc >= 0)
         gl_.uniform3f(loc, tint_.x, tint_.y, tint_.z);
+    if (GLint loc = gl_.getUniformLocation(program_, "uAlpha"); loc >= 0)
+        gl_.uniform1f(loc, alphaScale);
+    if (transparent) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask(GL_FALSE);
+    }
     gl_.bindVertexArray(mesh.vao);
     if (mesh.indexCount > 0)
         gl_.drawElements(GL_TRIANGLES, static_cast<GLsizei>(mesh.indexCount), GL_UNSIGNED_INT,
@@ -224,6 +246,10 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
     else if (mesh.vertexCount > 0)
         gl_.drawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(mesh.vertexCount));
     gl_.bindVertexArray(0);
+    if (transparent) {
+        glDepthMask(GL_TRUE);
+        glDisable(GL_BLEND);
+    }
     ++stats_.drawCalls;
 }
 
@@ -249,6 +275,7 @@ std::uint64_t GlRenderer::uploadTexture(const TextureData& texture) {
     gl_.generateMipmap(GL_TEXTURE_2D);
     std::uint64_t handle = nextId_++;
     textures_[handle] = id;
+    textureHasAlpha_[handle] = texture.hasAlpha;
     ++stats_.textures;
     return handle;
 }
