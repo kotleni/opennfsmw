@@ -351,7 +351,7 @@ std::vector<std::string> cstrSeq(std::span<const std::byte> payload, size_t off)
     }
     return out;
 }
-
+}  // namespace
 std::optional<FrontendFont> parseFont(std::span<const std::byte> payload) {
     if (payload.size() < 512) return std::nullopt;
     FrontendFont font;
@@ -397,8 +397,6 @@ std::optional<FrontendFont> parseFont(std::span<const std::byte> payload) {
     }
     return font;
 }
-
-}  // namespace
 
 std::uint32_t FrontendSubRecord::word(size_t index) const {
     size_t off = index * 4;

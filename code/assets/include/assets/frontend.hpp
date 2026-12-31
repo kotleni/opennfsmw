@@ -139,6 +139,9 @@ struct FrontendVehicle {
     std::int32_t cost = 0;
 };
 
+// Parses one 0x30201 font package payload (also used for GLOBALA.BUN fonts).
+std::optional<FrontendFont> parseFont(std::span<const std::byte> payload);
+
 // Reads the vehicle inventory from GLOBAL/FE_ATTRIB.bin using class
 // definitions from GLOBAL/attributes.bin (multi-pack VPAK): the
 // vehicles root's region -> manufacturer -> car collection tree.
