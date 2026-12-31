@@ -27,3 +27,5 @@ include(cmake/imgui.cmake)
 foreach(mod core platform fs render audio net game debugui app)
   add_subdirectory(code/${mod})
 endforeach()
+
+add_subdirectory(tools)
