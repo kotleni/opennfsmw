@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <assets/collision.hpp>
 #include <assets/geometry.hpp>
 #include <assets/track_height.hpp>
 #include <cstdint>
@@ -29,6 +30,9 @@ class CarViewer {
     void drawWith(render::IRenderer& renderer, const core::Mat4& view, const core::Mat4& proj,
                   const core::Mat4& model) const;
     const assets::HeightGrid* heightGrid() const { return heightGrid_ ? &*heightGrid_ : nullptr; }
+    const assets::CollisionWorld* collisionWorld() const {
+        return collisionWorld_ ? &*collisionWorld_ : nullptr;
+    }
     float modelBoundsMinZ() const { return model_ ? model_->boundsMin.z : 0.0f; }
 
     const std::string& carName() const { return car_; }
@@ -54,6 +58,7 @@ class CarViewer {
     core::Vec3 camCenter_{};
     float camRadius_ = 0.0f;
     std::optional<assets::HeightGrid> heightGrid_;
+    std::optional<assets::CollisionWorld> collisionWorld_;
     float distOverride_ = 0.0f;
     float pitchOverride_ = -1.0f;
     bool hasTargetOverride_ = false;

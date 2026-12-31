@@ -268,6 +268,10 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     for (auto& [textureId, mesh] : merged)
         viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
     heightGrid_ = assets::buildHeightGrid(worldParts);
+    collisionWorld_ = assets::loadCollisionWorld(*archive);
+    core::logInfo(std::format("viewer: collision packs={} instances={} tris={} barriers={}",
+                              collisionWorld_->packCount, collisionWorld_->instanceCount,
+                              collisionWorld_->triangles.size(), collisionWorld_->barriers.size()));
     if (camMn.x < camMx.x) {
         camCenter_ = (camMn + camMx) * 0.5f;
         camRadius_ = std::max((camMx - camMn).length() * 0.5f, 0.5f);
