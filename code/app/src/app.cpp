@@ -195,6 +195,7 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
     DriveController drive;
     bool driveActive = false;
     bool launchDrive = false;
+    std::string frontendCar;
     if (config.frontend) {
         FrontendRunner runner;
         if (!runner.init(game.fileSystem(), *renderer)) return 5;
@@ -207,10 +208,12 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
             return 0;
         }
         launchDrive = true;
+        frontendCar = runner.selectedCar();
     }
     if (config.drive || launchDrive) {
         driveActive =
-            drive.init(game.fileSystem(), *renderer, config.car, config.texture, config.damage);
+            drive.init(game.fileSystem(), *renderer, frontendCar.empty() ? config.car : frontendCar,
+                       config.texture, config.damage);
         if (!driveActive) return 5;
     } else if (config.track) {
         viewer.setCameraOverride(config.camDist, config.hasCamTarget, config.camTargetX,

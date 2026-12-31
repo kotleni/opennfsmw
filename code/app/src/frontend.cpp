@@ -96,6 +96,47 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
     if (auto corner = textureByNormalizedName_.find("CORNERCROSSHAIR");
         corner != textureByNormalizedName_.end())
         cornerTexture_ = corner->second;
+    // Garage inventory data and font glyph map for list text.
+    vehicles_ = assets::loadFrontendVehicles(fs);
+    vehicleDirs_.assign(vehicles_.size(), {});
+    {
+        std::vector<std::string> dirs;
+        for (const std::string& entry : fs.list("CARS")) {
+            if (fs.exists("CARS/" + entry + "/GEOMETRY.BIN")) dirs.push_back(entry);
+        }
+        for (size_t i = 0; i < vehicles_.size(); ++i) {
+            std::string want = normalizeName(vehicles_[i].name);
+            for (const std::string& dir : dirs) {
+                std::string dn = normalizeName(dir);
+                if (dn == want || dn.rfind(want, 0) == 0 || want.rfind(dn, 0) == 0 ||
+                    dn.find(want) != std::string::npos || want.find(dn) != std::string::npos) {
+                    vehicleDirs_[i] = dir;
+                    break;
+                }
+            }
+            if (vehicleDirs_[i].empty()) vehicleDirs_[i] = want;
+        }
+        core::logInfo(std::format("frontend: {} garage vehicles", vehicles_.size()));
+    }
+    if (titleFont_) {
+        for (const auto& g : titleFont_->glyphs) glyphByCode_[g.code] = &g;
+        std::string stem = normalizeName(
+            titleFont_->bitmapName.substr(0, titleFont_->bitmapName.find_last_of('.')));
+        for (const auto& [name, id] : textureByNormalizedName_) {
+            if (name == stem || name.find(stem) != std::string::npos) {
+                fontTexture_ = id;
+                break;
+            }
+        }
+        for (const auto& t : data_->textures) {
+            if (normalizeName(t.name) == stem ||
+                normalizeName(t.name).find(stem) != std::string::npos) {
+                atlasW_ = static_cast<float>(std::max(t.width, 1));
+                atlasH_ = static_cast<float>(std::max(t.height, 1));
+                break;
+            }
+        }
+    }
     // String tables: token-index aligned keys/values after a binary index.
     if (auto labels = fs.read("LANGUAGES/Labels.bin"); labels) {
         if (auto english = fs.read("LANGUAGES/English.bin"); english) {
@@ -114,6 +155,147 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
     core::logInfo(std::format("frontend: {} screens, {} textures, {} fonts", data_->screens.size(),
                               data_->textures.size(), data_->fonts.size()));
     return true;
+}
+
+namespace {
+
+render::MeshData makeQuad(const core::Vec3 corners[4], const core::Vec2 uvs[4],
+                          const core::Vec3& color, bool transparent) {
+    render::MeshData mesh;
+    mesh.transparent = transparent;
+    for (int i = 0; i < 4; ++i) {
+        mesh.positions.push_back(corners[i]);
+        mesh.normals.push_back({0, 0, 1});
+        mesh.uvs.push_back(uvs[i]);
+        mesh.colors.push_back(color);
+    }
+    mesh.indices = {0, 1, 2, 0, 2, 3};
+    return mesh;
+}
+
+std::string formatCost(std::int32_t cost) {
+    std::string digits = std::to_string(cost);
+    std::string out;
+    for (size_t i = 0; i < digits.size(); ++i) {
+        if (i > 0 && (digits.size() - i) % 3 == 0) out += ",";
+        out += digits[i];
+    }
+    return "$" + out;
+}
+
+constexpr float kPanelHalfW = 320.0f;
+constexpr float kPanelHalfH = 185.0f;
+constexpr float kRowH = 28.0f;
+constexpr int kVisibleRows = 12;
+
+}  // namespace
+
+void FrontendRunner::openInventory() {
+    inventoryOpen_ = true;
+    if (inventoryBuilt_ || vehicles_.empty()) return;
+    inventoryBuilt_ = true;
+    core::Vec3 panel[4] = {{-kPanelHalfW, -kPanelHalfH, 0},
+                           {kPanelHalfW, -kPanelHalfH, 0},
+                           {kPanelHalfW, kPanelHalfH, 0},
+                           {-kPanelHalfW, kPanelHalfH, 0}};
+    core::Vec2 zeroUv[4] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
+    inventoryPanel_ = renderer_->uploadMesh(makeQuad(panel, zeroUv, {0.03f, 0.04f, 0.08f}, true));
+    float cellH = 32.0f;
+    for (const auto& g : titleFont_ ? titleFont_->glyphs : std::vector<assets::FrontendGlyph>{})
+        cellH = std::max(cellH, static_cast<float>(g.topOffset + g.height));
+    auto findGlyph = [&](unsigned char ch) -> const assets::FrontendGlyph* {
+        auto it = glyphByCode_.find(ch);
+        if (it != glyphByCode_.end()) return it->second;
+        if (ch >= 'a' && ch <= 'z') {
+            auto up = glyphByCode_.find(static_cast<unsigned char>(ch - 'a' + 'A'));
+            if (up != glyphByCode_.end()) return up->second;
+        }
+        return nullptr;
+    };
+    auto upperCopy = [](std::string s) {
+        for (char& c : s) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        return s;
+    };
+    for (size_t vi = 0; vi < vehicles_.size(); ++vi) {
+        const auto& v = vehicles_[vi];
+        std::string line =
+            upperCopy(v.name) + "  " + upperCopy(v.manufacturer) + "  " + formatCost(v.cost);
+        float centreY = -kPanelHalfH + kRowH * 0.5f + static_cast<float>(vi) * kRowH;
+        render::MeshData mesh;
+        mesh.transparent = true;
+        float penX = -kPanelHalfW + 16.0f;
+        for (unsigned char ch : line) {
+            const assets::FrontendGlyph* gp = findGlyph(ch);
+            if (!gp) {
+                penX += 8.0f;
+                continue;
+            }
+            const auto& g = *gp;
+            float x0 = penX + g.bearingX;
+            float y0 = centreY - cellH * 0.5f + g.topOffset;
+            core::Vec3 corners[4] = {{x0, y0, 0},
+                                     {x0 + g.width, y0, 0},
+                                     {x0 + g.width, y0 + g.height, 0},
+                                     {x0, y0 + g.height, 0}};
+            float u0 = g.atlasX / atlasW_, v0 = g.atlasY / atlasH_;
+            float u1 = (g.atlasX + g.width) / atlasW_, v1 = (g.atlasY + g.height) / atlasH_;
+            core::Vec2 uvs[4] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+            std::uint32_t base = static_cast<std::uint32_t>(mesh.positions.size());
+            for (int k = 0; k < 4; ++k) {
+                mesh.positions.push_back(corners[k]);
+                mesh.normals.push_back({0, 0, 1});
+                mesh.uvs.push_back(uvs[k]);
+                mesh.colors.push_back({1, 1, 1});
+            }
+            mesh.indices.insert(mesh.indices.end(),
+                                {base, base + 1, base + 2, base, base + 2, base + 3});
+            penX += g.advance;
+        }
+        inventoryRowMeshes_.push_back(renderer_->uploadMesh(mesh));
+        std::array<std::uint64_t, 4> cornersMeshes{};
+        float rowTop = centreY - kRowH * 0.5f;
+        float cx[4] = {-kPanelHalfW + 6, kPanelHalfW - 6, kPanelHalfW - 6, -kPanelHalfW + 6};
+        float cy[4] = {rowTop + 6, rowTop + 6, rowTop + kRowH - 6, rowTop + kRowH - 6};
+        for (int c = 0; c < 4; ++c) {
+            float cs = std::cos(static_cast<float>(c) * 1.5707963f);
+            float sn = std::sin(static_cast<float>(c) * 1.5707963f);
+            core::Vec3 corners[4];
+            for (int k = 0; k < 4; ++k) {
+                float lx = (k == 1 || k == 2) ? 6.0f : -6.0f;
+                float ly = k >= 2 ? 6.0f : -6.0f;
+                corners[k] = {cx[c] + lx * cs - ly * sn, cy[c] + lx * sn + ly * cs, 0};
+            }
+            core::Vec2 uvs[4] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+            cornersMeshes[static_cast<size_t>(c)] =
+                renderer_->uploadMesh(makeQuad(corners, uvs, {1, 1, 1}, true));
+        }
+        inventoryRowCorners_.push_back(cornersMeshes);
+    }
+}
+
+void FrontendRunner::drawInventory(const core::Mat4& proj, float& order) {
+    if (!inventoryOpen_ || !inventoryBuilt_ || vehicles_.empty()) return;
+    auto drawWithOrder = [&](std::uint64_t mesh, std::uint64_t tex) {
+        renderer_->setMatrices(core::Mat4::identity(), proj,
+                               core::Mat4::translation({0, 0, order * 0.05f}));
+        renderer_->bindTexture(tex);
+        renderer_->drawMesh(mesh);
+        order += 1.0f;
+    };
+    drawWithOrder(inventoryPanel_, 0);
+    int n = static_cast<int>(vehicles_.size());
+    int start = std::clamp(inventoryIndex_ - 5, 0, std::max(0, n - kVisibleRows));
+    int end = std::min(n, start + kVisibleRows);
+    for (int i = start; i < end; ++i)
+        drawWithOrder(inventoryRowMeshes_[static_cast<size_t>(i)], fontTexture_);
+    if (cornerTexture_ != 0 && inventoryIndex_ >= 0 && inventoryIndex_ < n) {
+        renderer_->setMatrices(core::Mat4::identity(), proj,
+                               core::Mat4::translation({0, 0, order * 0.05f}));
+        renderer_->bindTexture(cornerTexture_);
+        for (int c = 0; c < 4; ++c)
+            renderer_->drawMesh(
+                inventoryRowCorners_[static_cast<size_t>(inventoryIndex_)][static_cast<size_t>(c)]);
+    }
 }
 
 std::string FrontendRunner::textForObject(const assets::FrontendObject& obj) const {
@@ -205,6 +387,7 @@ void FrontendRunner::drawScreen(const BuiltScreen& built, int focusIndex, int wi
         renderer_->bindTexture(cornerTexture_);
         for (int c = 0; c < 4; ++c) renderer_->drawMesh(f.corners[c]);
     }
+    if (inventoryOpen_) drawInventory(proj, order);
     renderer_->bindTexture(0);
 }
 
@@ -246,12 +429,26 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
             focusIndex = 0;
             advancedFromTitle = true;
         }
+        bool wantInventory = current->screen && (current->screen->name == "GarageMain.fng" ||
+                                                 current->screen->name == "Car_Select.fng" ||
+                                                 current->screen->name == "MyCarsManager.fng");
+        if (wantInventory && !inventoryOpen_ && !vehicles_.empty()) openInventory();
+        if (!wantInventory) inventoryOpen_ = false;
         int nFocus = static_cast<int>(current->focusables.size());
-        if (!advancedFromTitle && nFocus > 0) {
+        if (inventoryOpen_) {
+            int n = static_cast<int>(vehicles_.size());
+            if (navNext) inventoryIndex_ = (inventoryIndex_ + 1) % n;
+            if (navPrev) inventoryIndex_ = (inventoryIndex_ - 1 + n) % n;
+            if (confirm) {
+                selectedCar_ = vehicleDirs_[static_cast<size_t>(inventoryIndex_)];
+                return Result::LaunchDrive;
+            }
+        } else if (!advancedFromTitle && nFocus > 0) {
             if (navNext) focusIndex = (focusIndex + 1) % nFocus;
             if (navPrev) focusIndex = (focusIndex - 1 + nFocus) % nFocus;
         }
-        if (!advancedFromTitle && confirm && focusIndex >= 0 && focusIndex < nFocus) {
+        if (!inventoryOpen_ && !advancedFromTitle && confirm && focusIndex >= 0 &&
+            focusIndex < nFocus) {
             const Focusable& f = current->focusables[static_cast<size_t>(focusIndex)];
             if (f.action == 1) return Result::Exit;
             if (f.action == 2) return Result::LaunchDrive;
@@ -263,7 +460,9 @@ FrontendRunner::Result FrontendRunner::run(platform::IWindow& window, int maxFra
                 }
             }
         }
-        if (back) {
+        if (back && inventoryOpen_) {
+            inventoryOpen_ = false;
+        } else if (back) {
             if (stack.size() > 1) {
                 stack.pop_back();
                 current = showScreen(stack.back());

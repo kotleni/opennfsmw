@@ -2,6 +2,7 @@
 #pragma once
 
 #include <assets/frontend.hpp>
+#include <array>
 #include <cstdint>
 #include <fs/file_system.hpp>
 #include <map>
@@ -23,6 +24,7 @@ class FrontendRunner {
 
     bool init(fs::IFileSystem& fs, render::IRenderer& renderer);
     Result run(platform::IWindow& window, int maxFrames, const std::string& screenshotPath);
+    const std::string& selectedCar() const { return selectedCar_; }
 
    private:
     struct DrawItem {
@@ -47,6 +49,8 @@ class FrontendRunner {
 
     const BuiltScreen* showScreen(const std::string& name);
     void drawScreen(const BuiltScreen& built, int focusIndex, int windowW, int windowH);
+    void openInventory();
+    void drawInventory(const core::Mat4& proj, float& order);
     std::uint64_t textureForResource(const assets::FrontendScreen& screen,
                                      std::uint32_t hashOh) const;
     std::string textForObject(const assets::FrontendObject& obj) const;
@@ -58,6 +62,18 @@ class FrontendRunner {
     std::map<std::string, BuiltScreen> builtByName_;
     std::uint64_t cornerTexture_ = 0;
     const assets::FrontendFont* titleFont_ = nullptr;
+    std::vector<assets::FrontendVehicle> vehicles_;
+    std::vector<std::string> vehicleDirs_;
+    bool inventoryOpen_ = false;
+    bool inventoryBuilt_ = false;
+    int inventoryIndex_ = 0;
+    std::string selectedCar_;
+    std::uint64_t inventoryPanel_ = 0;
+    std::vector<std::uint64_t> inventoryRowMeshes_;
+    std::vector<std::array<std::uint64_t, 4>> inventoryRowCorners_;
+    std::uint64_t fontTexture_ = 0;
+    float atlasW_ = 512, atlasH_ = 512;
+    std::unordered_map<unsigned, const assets::FrontendGlyph*> glyphByCode_;
 };
 
 }  // namespace nfsmw::app
