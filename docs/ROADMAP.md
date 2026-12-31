@@ -110,8 +110,14 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   PtrN fix-ups and VLT32 hashing; per-car tuning (mass, torque curve,
   gears, wheelbase, rim sizes) read from `attributes.bin` and applied
   to drive-mode vehicle params. Smoke-verified for 911gt2.
-- Remaining: wheel spin/steer visuals, slope pitch,
-  collisions/barriers, audio.
+- World collision packs (`0x3B801`) parsed and used for driving
+  ground/wall queries; grouped barriers excluded in free drive.
+  Vehicle model rebuilt on the tuning data: torque curve, clutch,
+  automatic gearbox, per-wheel tire forces, surface grip,
+  speed-sensitive steering, aero drag/downforce. Synthetic tests
+  verify launch, shifting, braking/reverse, and wall impacts.
+- Remaining: suspension load dynamics and body pitch/roll, wheel
+  spin/steer visuals, prop/vehicle collisions, audio.
 
 ## Risks / open questions
 

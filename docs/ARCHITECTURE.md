@@ -41,7 +41,7 @@ drop-in addition rather than a rewrite.
 | `code/audio` | music/SFX playback, streaming | `audio_miniaudio` |
 | `code/fs` | virtual FS: mount loose dirs and archive files, list/read entries | loose; archives (chunk-stream `.bun/.bin`, `.big` SCHl segments, JDLZ/VPAK raw) behind `openArchive` + `ArchiveFileSystem` |
 | `code/assets` | format parsers producing engine-side data (car geometry submeshes, decoded DXT textures) | pure parsers, no GL/SDL headers |
-| `code/game` | world, arcade vehicle physics (original model, tuned by observation), camera, frontend state machine | — |
+| `code/game` | world, vehicle physics (tuning-database parameters, collision-pack queries), camera, frontend state machine | — |
 | `code/debugui` | ImGui panels: asset/archive browser, scene stats, cvars | ImGui + SDL3/OpenGL backends |
 | `code/net` | multiplayer interface placeholder | none yet |
 

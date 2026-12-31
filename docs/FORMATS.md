@@ -127,9 +127,9 @@ with a `0x100` sentinel bit, consumed LSB-first):
 
 Our decoder (`code/fs/jdlz/`) verified byte-identical against the
 same-stem plain files (`gameplay.lzc`→`gameplay.bin`,
-`GlobalB.lzc`→`GLOBALB.BUN`). (Format semantics cross-checked with
-public decoders; `speed.exe` itself is
-packed, so no loader RE was possible.)
+`GlobalB.lzc`→`GLOBALB.BUN`). (`speed.exe` itself is packed, so no
+loader recovery from the binary was possible; the semantics above are
+what the local files themselves verify.)
 
 ### 3.4 `VPAK` files (vaults) — confirmed for tuning data
 
@@ -149,13 +149,19 @@ table referenced from `.bin`), ClassLoadData (16-byte field
 definitions in `.bin`: key, type hash, u16 offset/size/max, flags),
 CollectionLoadData (`mKey`, class, parent, layout pointer, then
 12-byte entries; in-layout fields at layout+offset, others by-value
-or via `.bin` pointers / `Attrib::Array` headers). Name hash is the
-VaultLib VLT32 Jenkins variant (init `0xABCDEF00`). Our reader
-(`code/assets/src/vpak.cpp`) extracts per-car tuning: `pvehicle`
-collection by lowercase name → RefSpec siblings (engine TORQUE/
-MAX_RPM/RED_LINE, chassis WHEEL_BASE/FRONT_WEIGHT_BIAS, transmission
-GEAR_RATIO/FINAL_GEAR, tires RIM_SIZE) plus in-layout MASS. Verified:
-911gt2 mass 1440 kg, peak torque 435, wheelbase 2.355 m.
+or via `.bin` pointers / `Attrib::Array` headers). Name hash is a
+Jenkins lookup2 variant (init `0xABCDEF00`). Our reader extracts
+per-car tuning: `pvehicle` collection by lowercase name → RefSpec
+siblings (engine TORQUE/IDLE/RED_LINE/MAX_RPM/FLYWHEEL_MASS/
+ENGINE_BRAKING, transmission GEAR_RATIO/GEAR_EFFICIENCY/FINAL_GEAR/
+DIFFERENTIAL/TORQUE_SPLIT/TORQUE_CONVERTER/CLUTCH_SLIP/SHIFT_SPEED,
+chassis WHEEL_BASE/FRONT_AXLE/FRONT_WEIGHT_BIAS/TRACK_WIDTH/drag and
+aero coefficients, tires grip and size fields, brakes BRAKES/EBRAKE/
+BRAKE_LOCK, rigid-body gravity/friction fields) plus in-layout MASS
+and the `ecar` collection's TireOffsets. Verified: 911gt2 mass
+1440 kg, peak torque 435 ft·lb, wheelbase 2.355 m. `simsurface`
+collections (LATERAL_GRIP/DRIVE_GRIP/ROLLING_RESISTANCE keyed by
+collection hash) load the same way.
 
 ### 3.5 Not containers (browser shows raw)
 
@@ -246,8 +252,8 @@ GEOMETRY.BIN: `0x134002` name like `eLabScenery_L2RA_Library_Walls_PART1.bin`,
 477× `0x33300000` texture bundles, plus other zone data types
 (`0x34100`, `0x36000`, `0x3b801`… — collision/extra data TBD, ×~400-900).
 
-- Solids are **shading-group based** (verified against the public
-  independent format documentation): `0x134B02` holds
+- Solids are **shading-group based** (offsets verified against the
+  local files): `0x134B02` holds
   104-byte group records (bounds, texture slots, EffectId +0x30,
   NumVerts +0x3C, NumTris +0x40, NumIndices +0x5C); `0x134900` counts
   groups/buffers/indices. Vertex buffers are **per run of consecutive
@@ -281,7 +287,57 @@ GEOMETRY.BIN: `0x134002` name like `eLabScenery_L2RA_Library_Walls_PART1.bin`,
 - Map extent is genuinely ~±10 km (ocean planes, island interchanges
   at (±7100,−1800)); heights vary −1300…+5500 in raw bounds incl.
   sky-dome parts. `assets::HeightGrid` (spatial hash over triangles)
-  provides ground sampling for driving.
+  provides ground sampling for viewers/spawn search.
+
+### 3.9 World collision packs (`0x3B801`) and driving — confirmed
+
+Driving queries use the dedicated collision data, not the render
+mesh. Each `0x3B801` chunk payload is 16-aligned in the file (skip
+the alignment fill derived from the entry offset), then a 16-byte
+header `{i32 blobSize, i32 section, i32 flags, ptr}` and a tagged
+group tree (16-byte group/record headers; record size in flags
+bits 8+, data offset relative to the record header). Root group
+holds one `Arti` group with: `Name` (unused), `ca<N>` article
+records, `ci0` instance records (64 B each), and no collision-object
+record in this install. Counts in the local file: 390 packs,
+7,544 instances/articles, ~243k triangles, ~46k barriers before
+filtering.
+
+- **Instances** store the world-to-local rotation rows, half
+  extents, group number and article index, plus translation `t`;
+  the instance centre is `-(t·rowX, t·rowY, t·rowZ)`. Every instance
+  in the local file is axis-aligned (translation only). Coordinates
+  are physics space (x right, y up, z forward); conversion to render
+  space is `(x, y, z) → (z, -x, y)`.
+- **Articles**: 16-byte header (strip/barrier counts and sizes,
+  surface count), then a sphere table (centre + radius + offset,
+  16 B each), packed strip vertices (i16×3 at 1/128 m relative to
+  the sphere centre; byte 6 = surface index, byte 7 = flags — of
+  vertex 0 they hold the vertex count, of vertex 1 the strip flags;
+  triangle *i* uses the surface/flags of vertex *i+2*), then
+  barriers, then u32 surface hashes (`simsurface` keys).
+- **Barriers** (32 B): two points (f32×3 local), surface index and
+  flags; the wall spans the endpoints' height range over the
+  horizontal segment. Flag `0x10` makes it two-sided; otherwise it
+  blocks only from its normal side. Barriers of grouped instances
+  (race/pursuit gates) are excluded from free driving.
+- **Ground queries** take the highest surface below the probe whose
+  flags do not ignore ground queries (`0x08`); steep faces are not
+  ground. **Wall queries** take the nearest barrier or steep face
+  crossing the swept segment.
+
+Our parser (`code/assets/src/collision.cpp`) converts all packs to
+render space with an XY spatial hash. The vehicle model
+(`code/game`) is driven by the tuning-database parameters above:
+torque curve over IDLE..RED_LINE sampled IDLE..MAX_RPM, clutch
+states, automatic shift points derived from the curve, per-wheel
+tire forces with a friction-ellipse limit and surface grip
+multipliers, speed-sensitive steering with Ackermann geometry, and
+aero drag (doubled off-throttle) plus linear downforce. Known gaps
+vs. the original behaviour: suspension spring/damper wheel loads
+(static axle loads plus longitudinal transfer are used instead),
+body pitch/roll, prop/vehicle body collisions, input-shaping
+histories, and the full drift/burnout assist state machines.
 
 ## 4. Known unknowns / next format targets
 
@@ -291,7 +347,9 @@ GEOMETRY.BIN: `0x134002` name like `eLabScenery_L2RA_Library_Walls_PART1.bin`,
    trailer hashes/names).
 3. `.big` index region after the sample segments; `SCDl` sample codec.
 4. General VPAK reader beyond attributes tuning (multi-vault
-   `gameplay.bin` collections, `FE_ATTRIB.bin` frontend data).
+   `gameplay.bin` collections, `FE_ATTRIB.bin` frontend data);
+   vehicle suspension/body-roll dynamics and body-vs-body collision
+   response for driving parity.
 5. `.mus` song/chunk index + codec; `.abk`/`.gin` sample formats.
 6. `*.loc`, subtitle files, attributes tables — text/table formats,
    probably easy early wins when frontend work starts.
