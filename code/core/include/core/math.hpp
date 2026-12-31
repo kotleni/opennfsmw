@@ -94,6 +94,19 @@ struct Mat4 {
         return r;
     }
 
+    // Left/right/bottom/top in view space, near/far clip distances (positive).
+    static Mat4 orthographic(float left, float right, float bottom, float top, float nearPlane,
+                             float farPlane) {
+        Mat4 r = identity();
+        r.m[0] = 2.0f / (right - left);
+        r.m[5] = 2.0f / (top - bottom);
+        r.m[10] = 1.0f / (nearPlane - farPlane);
+        r.m[12] = -(right + left) / (right - left);
+        r.m[13] = -(top + bottom) / (top - bottom);
+        r.m[14] = nearPlane / (nearPlane - farPlane);
+        return r;
+    }
+
     static Mat4 rotationZ(float radians) {
         Mat4 r = identity();
         float c = std::cos(radians), s = std::sin(radians);
