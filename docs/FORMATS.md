@@ -332,16 +332,32 @@ render space with an XY spatial hash. The vehicle model
 torque curve over IDLE..RED_LINE sampled IDLE..MAX_RPM, clutch
 states, automatic shift points derived from the curve, per-wheel
 tire forces with a friction-ellipse limit and surface grip
-multipliers, speed-sensitive steering with Ackermann geometry capped
-at the achievable kinematic angle for the current load, asymmetric
-steer smoothing for binary input, and aero drag (doubled
-off-throttle) plus quadratic downforce. Wheel loads come from a
-spring/damper/anti-roll suspension model over per-wheel compression,
-with body pitch/roll derived from compression differences (lagged);
-wheel steer/spin visuals use per-corner angles and speeds. Known
-gaps vs. the original behaviour: torque-integrated 6-DOF body
-dynamics, prop/vehicle body collisions, full input-shaping
-histories, and the full drift/burnout assist state machines.
+multipliers, speed-sensitive steering with Ackermann geometry and
+pedal-coupled lock range, asymmetric steer smoothing for binary
+input, and aero drag (doubled off-throttle) plus quadratic
+downforce. Wheel loads come from a spring/damper/anti-roll
+suspension model over per-wheel compression measured against a
+lagged ground plane, with body pitch/roll derived from compression
+differences (lagged); wheel steer/spin visuals use per-corner
+angles and speeds.
+
+Binary analysis (patched image, semantic findings only): the
+original per-step suspension behavior probes each wheel along its
+axis, derives compression from suspension length along the tilted
+axis (deepest over-extension lifts the body), applies progressive
+spring + asymmetric damper with flat-saturating digression and
+total-force blow-out near 1x vehicle weight, scales tire load by a
+tilt factor, and sums forces/torques about the body origin with
+the up-axis torque component scaled by a tuning field. Lock is set
+upstream by a speed-sensitive limiter (tables over 0..160 mph) and
+tires saturate naturally; there is no kinematic steering cap and
+no yaw/slip assist in the suspension step. Rigid-body inertia is
+a box formula from body bounds (pairwise squared extents x mass,
+per-axis scale). Known gaps vs. the original behaviour: the
+6-DOF rigid-body integrator itself (vtable targets identified,
+not yet extracted), landing velocity damping, prop/vehicle body
+collisions, full input-shaping histories, and the full
+drift/burnout assist state machines.
 
 ## 4. Known unknowns / next format targets
 
