@@ -147,9 +147,11 @@ void ArcadeVehicle::computeSuspensionLoads(float dt, std::array<Probe, 4>& probe
         float coeff = rise >= 0.0f ? damperBump_[axle] : damperExt_[axle];
         float mag = std::abs(rise);
         float valve = shockValve_[axle];
-        if (valve > 1e-6f && mag > valve) mag = valve * std::pow(mag / valve, shockDigrExp_[axle]);
+        // Digression: past the valve speed the rise saturates flat
+        // (no growth with |rise|) when digression is below 1.
+        if (valve > 1e-6f && mag > valve && params_.shockDigression[axle] < 1.0f)
+            mag = valve * std::sqrt(valve);
         float damp = coeff * (rise >= 0.0f ? mag : -mag);
-        if (std::abs(damp) > blowoutForce_) damp = 0.0f;
         dampF[i] = damp;
         float share = axle == 0 ? params_.aeroCg * 0.01f : 1.0f - params_.aeroCg * 0.01f;
         downF[i] = downforce * share * 0.5f;
@@ -169,8 +171,11 @@ void ArcadeVehicle::computeSuspensionLoads(float dt, std::array<Probe, 4>& probe
             int i = a * 2 + s;
             if (!probes[i].loaded) continue;
             float swayF = s == 0 ? sway : -sway;
-            float load =
-                springF[i] + dampF[i] + swayF + transferF[i] * kTransferLoadScale + downF[i];
+            // Blow-out: zero the total suspension force (spring +
+            // damper + sway) past the per-wheel weight threshold.
+            float suspForce = springF[i] + dampF[i] + swayF;
+            if (std::abs(suspForce) > blowoutForce_) suspForce = 0.0f;
+            float load = suspForce + transferF[i] * kTransferLoadScale + downF[i];
             probes[i].load = std::max(load, 0.0f);
             wheelLoad_[i] = probes[i].load;
         }

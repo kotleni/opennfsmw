@@ -51,15 +51,6 @@ float lateralCurve(float loadN, float slipDegAbs) {
 
 }  // namespace
 
-// Lateral force at the curve peak per unit load, averaged over the
-// axles: the sustainable lateral acceleration of the tires as
-// modelled, used to cap the kinematic yaw target.
-float ArcadeVehicle::peakLatPerLoad(float avgWheelLoad, float gripBoost) const {
-    if (avgWheelLoad <= 1.0f) return 0.0f;
-    float scale = 0.5f * (params_.gripScale[0] + params_.gripScale[1]);
-    return lateralCurve(avgWheelLoad, 12.0f) * gripBoost * scale * 2500.0f / avgWheelLoad;
-}
-
 ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireContext& ctx) {
     // Drift state (handbrake-driven): rear friction drops while drifting.
     float bodySlipRad = ctx.fwdSpeed > 1.0f ? std::atan2(ctx.latSpeedBody, ctx.fwdSpeed) : 0.0f;

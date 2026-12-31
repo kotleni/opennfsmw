@@ -59,7 +59,7 @@ struct VehicleParams {
     std::array<float, 2> shockExtStiffness{80, 80};  // lb*s/in, extension
     std::array<float, 2> shockValving{24, 24};       // in/s
     std::array<float, 2> shockDigression{0.3f, 0.3f};
-    float shockBlowout = 8.0f;                        // multiple of vehicle weight
+    float shockBlowout = 8.0f;  // retained tuning data; blow-out threshold is total wheel force
     std::array<float, 2> swaybarStiffness{300, 320};  // lb/in
     float rollCenter = 9.0f;                          // inches
     std::array<float, 2> rimSize{18, 18};             // inches
@@ -104,8 +104,8 @@ struct VehicleState {
 // forces with a friction ellipse, speed-sensitive steering with
 // Ackermann geometry and smoothed input, aerodynamic drag/downforce,
 // per-wheel spring/damper/anti-roll-bar loads with longitudinal and
-// lateral transfer, derived body pitch/roll, a yaw-rate stability
-// assist scaled by the tuning yaw-control table, and ground contact
+// lateral transfer, derived body pitch/roll, yaw from the tire yaw
+// torque scaled by the tuning yaw-speed value, and ground contact
 // probed at the four wheels.
 class ArcadeVehicle {
    public:
@@ -152,7 +152,6 @@ class ArcadeVehicle {
     void computeSuspensionLoads(float dt, std::array<Probe, 4>& probes, float downforce,
                                 float transferLongAxle,
                                 const std::array<float, 2>& latTransferAxle);
-    float peakLatPerLoad(float avgWheelLoad, float gripBoost) const;
     void computeDerived();
     float torqueFtLb(float rpm) const;
     float curveLookup(const std::vector<float>& points, float x, float lo, float hi) const;
@@ -187,7 +186,6 @@ class ArcadeVehicle {
     std::array<float, 2> damperBump_{};
     std::array<float, 2> damperExt_{};
     std::array<float, 2> shockValve_{};  // m/s
-    std::array<float, 2> shockDigrExp_{};
     std::array<float, 2> swayK_{};
     float blowoutForce_ = 0.0f;
     float planeGradX_ = 0.0f;  // lagged ground gradient, world frame (dz per metre)

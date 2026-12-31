@@ -62,10 +62,11 @@ void ArcadeVehicle::computeDerived() {
         damperBump_[a] = std::max(params_.shockStiffness[a] * kLbInToNm, 0.0f);
         damperExt_[a] = std::max(params_.shockExtStiffness[a] * kLbInToNm, 0.0f);
         shockValve_[a] = std::max(params_.shockValving[a] * kInch, 0.0f);
-        shockDigrExp_[a] = 1.0f - std::clamp(params_.shockDigression[a], 0.0f, 0.95f);
         swayK_[a] = std::max(params_.swaybarStiffness[a] * kLbInToNm, 0.0f);
     }
-    blowoutForce_ = std::max(params_.shockBlowout, 0.0f) * 9.81f * params_.massKg;
+    // Total wheel suspension force blow-out threshold: one vehicle
+    // weight. The retained shockBlowout tuning field is not used.
+    blowoutForce_ = params_.massKg * 9.81f;
     // Wheel arms (FL, FR, RL, RR), right-positive lateral offsets.
     bool haveOffsets = false;
     for (const auto& o : params_.tireOffsets)
