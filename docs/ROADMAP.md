@@ -82,6 +82,19 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
 - Local-space parts (tires/brakes) render at the origin pending
   pivot-hierarchy decoding (FORMATS 3.6).
 
+## milestone5c results (viewer finish + track loading)
+
+- Pivot probe: `0x13401a` records and header matrices identified, but
+  part→pivot linkage unresolved; front tires/brakes are placed by
+  measured arch geometry instead (see FORMATS 3.6). Paint tint added.
+- Track: STREAML2RA.BUN structure decoded (3305 zones, 20,377 groups,
+  477 texture bundles). Parser generalized (multi-submesh groups,
+  per-submesh stride detection, header transforms at +64/+72).
+  12,677 submeshes parse (7,681 packed-format ones skipped), whole
+  map renders merged in `--track` mode; height grid built + smoke
+  verified. Track textures (raw DXT + TOC leaves) pending.
+- Next: VPAK decode, then drive mode on the track mesh.
+
 ## Risks / open questions
 
 - Per-material texture binding needs the geometry↔texture hash/name

@@ -89,7 +89,14 @@ orbit, wheel zoom, R reset); `--no-viewer` gives the empty debug shell:
 ./build/release/opennfsmw                                  # viewer + debug panel (Esc closes)
 ./build/release/opennfsmw --no-viewer                      # empty shell: archive browser only
 SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 30 --screenshot build/car.png
+./build/release/opennfsmw --track --cam-target 0,-150 --dist 600 --screenshot build/map.png
+./build/release/opennfsmw --smoke-test --track             # parse track + height-grid check
 ```
+
+Track mode renders `TRACKS/STREAML2RA.BUN` (standard-format
+submeshes; packed-format props skipped; textures not yet decoded —
+raw DXT TOC pending, see FORMATS 3.8). `--dist`/`--cam-target`
+override the orbit camera (target height snapped to the grid).
 
 Textures are decoded (JDLZ + DXT1/DXT3) and bound per part by
 material hash (geometry `0x134012` → trailer hash). `--texture NAME`

@@ -219,6 +219,38 @@ hashes (e.g. tire parts → TIRE, body/brake parts → MISC); the viewer
 binds per part by first matching hash (paint tinting still pending —
 templates look dark without it).
 
+### 3.8 Track bundle (`TRACKS/STREAML2RA.BUN`) — structure confirmed
+
+Top level alternates small `0x0` records with containers:
+3305× `0x134000` zone part-files (same internal layout as car
+GEOMETRY.BIN: `0x134002` name like `eLabScenery_L2RA_Library_Walls_PART1.bin`,
+`0x134003` node-hash list, `0x134004` node TOC, then `0x134010` groups),
+477× `0x33300000` texture bundles, plus other zone data types
+(`0x34100`, `0x36000`, `0x3b801`… — collision/extra data TBD, ×~400-900).
+
+- Submeshes: same `0x134100` structure as cars, but **local-space**
+  with placement in the group header `0x134011`: column-major 4×4 at
+  **+64 or +72** depending on header variant (+12 word). Parser tries
+  both offsets and validates rigidity (orthonormal columns, last row
+  0,0,0,1). ~28% of groups validate at +64, most of the rest at +72.
+- Vertex stride varies per submesh (i900 flags word after the `0x12`
+  field): `0x4000` = standard 36-byte float layout (as cars, ~53% of
+  groups, parse validated); other flags (0x2a4000, 0x224000, …) are
+  packed formats not yet decoded — those submeshes are **skipped**
+  (7,681 of 20,358 submeshes; roads/buildings mostly parse, small
+  props often don't). Header bounds at +32 are variant-dependent and
+  not used for validation.
+- Textures: bundles mirror the car layout (`0x33310001` name/path,
+  `0x33310002/04/05` TOC leaves, `0x33320001`, `0x33320002` pixels)
+  but pixels are **raw DXT blocks** after a 120-byte `0x11` prefix —
+  no JDLZ, no per-stream trailers. Per-texture dims/offsets live in
+  the `0x33310004/05` TOC leaves (not yet decoded); hashes for
+  material binding presumably in `0x33320001`/TOC entries.
+- Map extent is genuinely ~±10 km (ocean planes, island interchanges
+  at (±7100,−1800)); heights vary −1300…+5500 in raw bounds incl.
+  sky-dome parts. `assets::HeightGrid` (spatial hash over triangles)
+  provides ground sampling for driving.
+
 ## 4. Known unknowns / next format targets
 
 1. Pivot hierarchy transforms (`0x13401a` records + hash links) for
