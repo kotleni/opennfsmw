@@ -215,6 +215,10 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     std::map<std::uint64_t, render::MeshData> merged;
     for (const assets::GeometryPart& part : model_->parts) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
+        // Skip panorama backdrops (PAN_*/SKYDOME): legit giant silhouette
+        // cards that read as debris from orbit views; remain in the model.
+        if (part.name.find("PAN_") != std::string::npos || part.name.find("SKYDOME") != std::string::npos)
+            continue;
         // Skip sky-dome/ocean-scale parts in the static viewer (they
         // dominate every framing); they remain in the parsed model.
         core::Vec3 mn = part.positions.empty() ? core::Vec3{} : part.positions.front();
