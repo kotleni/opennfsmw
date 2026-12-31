@@ -12,6 +12,9 @@ __pycache__/
 # ImGui window-settings state written next to the executable/workdir
 imgui.ini
 
+# Local player profiles (save/profile.txt) created at runtime
+save/
+
 # Ghidra project databases (large, machine-local)
 *.gpr
 *.rep/
