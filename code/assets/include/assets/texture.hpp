@@ -13,6 +13,7 @@ enum class TextureFormat { Dxt1, Dxt3, Dxt5 };
 
 struct DecodedTexture {
     std::string name;
+    std::uint32_t hash = 0;  // trailer u32 at +36; geometry 0x134012 references these
     int width = 0;
     int height = 0;
     TextureFormat format = TextureFormat::Dxt1;

@@ -100,7 +100,8 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
     // first would silently shift every triangle grouping by 4 indices
     // on large parts. Validation below still guards the result.
     bool hasPrefix = b03.size() >= 8 && allOf(b03, 0, 8, std::byte{0x11});
-    const size_t candidates[2] = {hasPrefix ? size_t{8} : size_t{0}, hasPrefix ? size_t{0} : size_t{8}};
+    const size_t candidates[2] = {hasPrefix ? size_t{8} : size_t{0},
+                                  hasPrefix ? size_t{0} : size_t{8}};
     for (size_t header : candidates) {
         if (header > b03.size() || ((b03.size() - header) % 2) != 0) continue;
         if (header > 0 && !allOf(b03, 0, header, std::byte{0x11})) continue;
@@ -145,12 +146,17 @@ std::optional<ParsedSubmesh> parseSubmesh(const std::vector<std::byte>& b01,
 std::optional<CarModel> parseCarGeometry(const fs::IArchive& archive, std::string carName) {
     // partKey -> (masked chunk type -> archive entry index)
     std::map<std::string, std::map<std::uint32_t, size_t>> parts;
-    std::map<std::string, std::vector<std::byte>> headers;  // partKey -> 0x134011 payload
+    std::map<std::string, std::vector<std::byte>> headers;    // partKey -> 0x134011 payload
+    std::map<std::string, std::vector<std::byte>> texChunks;  // partKey -> 0x134012 payload
     for (size_t i = 0; i < archive.entries().size(); ++i) {
         const std::string& name = archive.entries()[i].name;
         size_t lastSlash = name.rfind('/');
         if (lastSlash != std::string::npos && name.compare(lastSlash + 1, 7, "t134011") == 0) {
             if (auto data = archive.read(i)) headers[name.substr(0, lastSlash)] = *data;
+            continue;
+        }
+        if (lastSlash != std::string::npos && name.compare(lastSlash + 1, 7, "t134012") == 0) {
+            if (auto data = archive.read(i)) texChunks[name.substr(0, lastSlash)] = *data;
             continue;
         }
         auto split = splitEntry(name);
@@ -179,6 +185,9 @@ std::optional<CarModel> parseCarGeometry(const fs::IArchive& archive, std::strin
             continue;
         }
         GeometryPart& part = parsed->part;
+        if (auto it = texChunks.find(partKey); it != texChunks.end())
+            for (size_t o = 0; o + 4 <= it->second.size(); o += 4)
+                part.textureHashes.push_back(readU32(it->second, o));
         if (part.name.empty()) part.name = partKey.substr(partKey.rfind('/') + 1);
         for (const core::Vec3& p : part.positions) {
             model.boundsMin.x = std::min(model.boundsMin.x, p.x);

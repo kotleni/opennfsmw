@@ -40,6 +40,7 @@ std::optional<DecodedTexture> decodeStream(const std::vector<std::byte>& plain) 
                             ? static_cast<size_t>(tex.width * tex.height / 2)
                             : static_cast<size_t>(tex.width * tex.height);
     if (pixelBytes == 0 || pixelBytes > plain.size() - kTrailerSize) return std::nullopt;
+    tex.hash = readU32(plain, plain.size() - kTrailerSize + 36);
     size_t nameOffset = plain.size() - kTrailerSize + 12;
     size_t nameLength = 0;
     while (nameLength < 24 && plain[nameOffset + nameLength] != std::byte{0}) ++nameLength;

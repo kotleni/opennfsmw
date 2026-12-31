@@ -11,6 +11,7 @@ namespace nfsmw::assets {
 
 struct GeometryPart {
     std::string name;
+    std::vector<std::uint32_t> textureHashes;  // u32s from the 0x134012 chunk (trailer hashes)
     std::vector<core::Vec3> positions;
     std::vector<core::Vec3> normals;
     std::vector<core::Vec2> uvs;
