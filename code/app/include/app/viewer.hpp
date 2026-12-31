@@ -7,10 +7,11 @@
 #include <platform/window.hpp>
 #include <render/renderer.hpp>
 #include <string>
+#include <vector>
 
 namespace nfsmw::app {
 
-// Static car viewer: merged car mesh + orbit camera.
+// Static car viewer: per-part meshes + orbit camera.
 // Car axes in the source data: +X length, +Y width, +Z up.
 class CarViewer {
    public:
@@ -32,7 +33,11 @@ class CarViewer {
 
     std::string car_;
     std::optional<assets::CarModel> model_;
-    std::uint64_t meshId_ = 0;
+    struct ViewPart {
+        std::uint64_t mesh = 0;
+        std::uint64_t texture = 0;  // 0 = untextured
+    };
+    std::vector<ViewPart> viewParts_;
     std::uint64_t renderedParts_ = 0;
     std::uint64_t renderedVerts_ = 0;
     std::uint64_t renderedIndices_ = 0;

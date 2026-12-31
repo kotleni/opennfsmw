@@ -135,7 +135,8 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
     CarViewer viewer;
     bool viewerActive = false;
     if (config.viewer) {
-        viewerActive = viewer.init(game.fileSystem(), *renderer, config.car, config.texture, config.damage);
+        viewerActive =
+            viewer.init(game.fileSystem(), *renderer, config.car, config.texture, config.damage);
         if (!viewerActive) return 5;
     }
     std::optional<render::FrameCapture> pendingCapture;

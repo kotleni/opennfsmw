@@ -207,9 +207,11 @@ to **DXT blocks + a 156-byte trailer**:
 | +72 | u8 log2(height), u8 log2(width), u8 flags (`0x22` DXT1-like, `0x24` DXT3-like) |
 | +144 | format magic `DXT1` / `DXT3` / `DXT5` |
 
-~92 cars × ~10 textures. The viewer binds one texture at a time
-(--texture substring); per-material binding (part `0x134c02` material
-names / trailer hashes vs geometry `0x134012` hashes) is milestone
+~92 cars × ~10 textures. **Material linkage confirmed:** geometry
+`0x134012` holds u64 pairs whose low u32s include texture trailer
+hashes (e.g. tire parts → TIRE, body/brake parts → MISC); the viewer
+binds per part by first matching hash (paint tinting still pending —
+templates look dark without it).
 
 ## 4. Known unknowns / next format targets
 

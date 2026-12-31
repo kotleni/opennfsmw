@@ -91,12 +91,13 @@ orbit, wheel zoom, R reset); `--no-viewer` gives the empty debug shell:
 SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 30 --screenshot build/car.png
 ```
 
-Textures are decoded (JDLZ + DXT1/DXT3); the viewer binds one
-texture selected by `--texture NAME` (default: none — clay shading,
-since per-material binding is milestone; try `--texture MISC`).
-Only the best LOD (`_A`) per part group is rendered and `DAMAGE*`
-variants are hidden unless `--damage` is given. Tire/brake parts
-render at the origin (pivot transforms pending, FORMATS 3.6).
+Textures are decoded (JDLZ + DXT1/DXT3) and bound per part by
+material hash (geometry `0x134012` → trailer hash). `--texture NAME`
+forces one texture for all parts, `--texture NONE` gives clay
+shading. Only the best LOD (`_A`) per part group is rendered and
+`DAMAGE*` variants are hidden unless `--damage` is given.
+Tire/brake parts render at the origin (pivot transforms pending,
+FORMATS 3.6); template textures look dark without paint tinting.
 
 ## Vendored dependencies
 

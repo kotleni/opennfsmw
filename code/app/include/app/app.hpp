@@ -14,9 +14,10 @@ struct AppConfig {
     render::RenderAPI renderer = render::RenderAPI::OpenGL;
     bool viewer = true;  // orbit-viewer for --car (default on in interactive mode)
     std::string car = "911GT2";
-    std::string texture;  // viewer: bind first texture whose name contains this (empty = clay shading)
-    bool damage = false;  // viewer: include DAMAGE* variant parts (off = clean body)
-    std::string screenshot;        // write PNG on exit (needs GL renderer)
+    std::string
+        texture;  // viewer texture mode: "" = per-part auto, "NONE" = clay, else forced substring
+    bool damage = false;     // viewer: include DAMAGE* variant parts (off = clean body)
+    std::string screenshot;  // write PNG on exit (needs GL renderer)
 };
 
 // Returns false on bad arguments; usageText then holds the help string.

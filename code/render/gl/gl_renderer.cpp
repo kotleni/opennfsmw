@@ -44,7 +44,9 @@ void main() {
     vec3 n = normalize(vNormal);
     vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
     float diff = max(dot(n, lightDir), 0.12);
-    outColor = vec4(tex * vColor * (0.22 + 0.62 * diff), 1.0);
+    // Textures carry baked shading (paint interiors etc.): light them flatter.
+    float light = uUseTexture > 0 ? (0.82 + 0.33 * diff) : (0.38 + 0.72 * diff);
+    outColor = vec4(tex * vColor * light, 1.0);
 }
 )";
 

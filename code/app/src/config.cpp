@@ -18,7 +18,8 @@ const char* kUsage =
     "  --viewer         orbit-viewer for car geometry (drag/wheel/R) [default on]\n"
     "  --no-viewer      empty debug shell instead of the car viewer\n"
     "  --car NAME       car directory under CARS/ (default: 911GT2)\n"
-    "  --texture NAME   viewer texture name substring (default: none/clay; e.g. MISC)\n"
+    "  --texture NAME   viewer textures: NAME substring forces one texture, NONE = clay,\n"
+    "                   omitted = per-part material binding (default)\n"
     "  --damage         viewer: include DAMAGE* variant parts (default: hidden)\n"
     "  --screenshot F   write the final frame as PNG (use with --frames, GL only)\n";
 
