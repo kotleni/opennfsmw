@@ -106,8 +106,12 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   sampleHeightBelow), chase camera, spawn search on the height grid,
   HUD speed readout. Verified by physics smoke simulation and an
   offscreen chase-camera screenshot (spawned in the stadium).
-- Remaining: VPAK car tuning data (research in progress), wheel
-  spin/steer visuals, slope pitch, collisions/barriers, audio.
+- VPAK decoded (`code/assets/src/vpak.cpp`): vault/chunk walk,
+  PtrN fix-ups and VLT32 hashing; per-car tuning (mass, torque curve,
+  gears, wheelbase, rim sizes) read from `attributes.bin` and applied
+  to drive-mode vehicle params. Smoke-verified for 911gt2.
+- Remaining: wheel spin/steer visuals, slope pitch,
+  collisions/barriers, audio.
 
 ## Risks / open questions
 

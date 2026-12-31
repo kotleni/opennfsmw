@@ -131,13 +131,31 @@ same-stem plain files (`gameplay.lzc`→`gameplay.bin`,
 public decoders; `speed.exe` itself is
 packed, so no loader RE was possible.)
 
-### 3.4 `VPAK` files (header words only)
+### 3.4 `VPAK` files (vaults) — confirmed for tuning data
 
 `GLOBAL/gameplay.bin`, `attributes.bin`, `FE_ATTRIB.bin` start `VPAK`
-then u32s, e.g. attributes: `[1, 0x40, 3, 0, 0x55b7f, 0x52a10, 0x80,
-0x55c00…]`, gameplay: `[0x110, 0x1580, 0x1332, …]`. TOC entry layout
-not yet decoded — milestone exposes one raw entry. Needed for gameplay
-data in milestone; revisit with targeted hexdump work then.
+(+4 vault count, +8 string-block offset, +12 string-block size), then
+20-byte vault metadata at +16: name offset, bin size, vlt size, bin
+offset, vlt offset (file-absolute; rely on these, padding varies).
+The `.vlt` blob is chunks `{u32 id, u32 size incl. header}` in order
+DepN `NpeD`, StrN `NrtS`, DatN `NtaD`, ExpN `NpxE`, PtrN `NrtP`
+(ids reversed on disk). ExpN: count at payload, then 20-byte entries
+`{id, type, 0, size, offset}` where offset is **vlt-blob-relative**
+(first attributes record at 72 = DatN payload start). PtrN: 12-byte
+`{slot, kind u16, dep u16, dest}` fix-ups (kind 1 null, 2 set-dep,
+3 dep-relative → `.bin` destination; `.vlt` slots hold `0xEFFECADD`
+before patching). Records in DatN: DatabaseLoadData (type names/size
+table referenced from `.bin`), ClassLoadData (16-byte field
+definitions in `.bin`: key, type hash, u16 offset/size/max, flags),
+CollectionLoadData (`mKey`, class, parent, layout pointer, then
+12-byte entries; in-layout fields at layout+offset, others by-value
+or via `.bin` pointers / `Attrib::Array` headers). Name hash is the
+VaultLib VLT32 Jenkins variant (init `0xABCDEF00`). Our reader
+(`code/assets/src/vpak.cpp`) extracts per-car tuning: `pvehicle`
+collection by lowercase name → RefSpec siblings (engine TORQUE/
+MAX_RPM/RED_LINE, chassis WHEEL_BASE/FRONT_WEIGHT_BIAS, transmission
+GEAR_RATIO/FINAL_GEAR, tires RIM_SIZE) plus in-layout MASS. Verified:
+911gt2 mass 1440 kg, peak torque 435, wheelbase 2.355 m.
 
 ### 3.5 Not containers (browser shows raw)
 
@@ -272,7 +290,8 @@ GEOMETRY.BIN: `0x134002` name like `eLabScenery_L2RA_Library_Walls_PART1.bin`,
 2. Per-material texture binding (geometry material hashes/names →
    trailer hashes/names).
 3. `.big` index region after the sample segments; `SCDl` sample codec.
-4. VPAK TOC.
+4. General VPAK reader beyond attributes tuning (multi-vault
+   `gameplay.bin` collections, `FE_ATTRIB.bin` frontend data).
 5. `.mus` song/chunk index + codec; `.abk`/`.gin` sample formats.
 6. `*.loc`, subtitle files, attributes tables — text/table formats,
    probably easy early wins when frontend work starts.
