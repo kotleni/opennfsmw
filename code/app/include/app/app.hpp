@@ -13,7 +13,7 @@ struct AppConfig {
     int maxFrames = -1;      // auto-quit after N frames (-1 = until Esc/close)
     render::RenderAPI renderer = render::RenderAPI::OpenGL;
     bool viewer = true;  // orbit-viewer for --car (default on in interactive mode)
-    std::string car = "911GT2";
+    std::string car = "PUNTO";
     std::string
         texture;  // viewer texture mode: "" = per-part auto, "NONE" = clay, else forced substring
     bool damage = false;     // viewer: include DAMAGE* variant parts (off = clean body)

@@ -17,7 +17,7 @@ const char* kUsage =
     "  --renderer API   null | gl (default) | vulkan (not implemented yet)\n"
     "  --viewer         orbit-viewer for car geometry (drag/wheel/R) [default on]\n"
     "  --no-viewer      empty debug shell instead of the car viewer\n"
-    "  --car NAME       car directory under CARS/ (default: 911GT2)\n"
+    "  --car NAME       car directory under CARS/ (default: PUNTO)\n"
     "  --texture NAME   viewer textures: NAME substring forces one texture, NONE = clay,\n"
     "                   omitted = per-part material binding (default)\n"
     "  --damage         viewer: include DAMAGE* variant parts (default: hidden)\n"
