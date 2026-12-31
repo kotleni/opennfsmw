@@ -4,6 +4,7 @@
 #include <app/screenshot.hpp>
 #include <app/viewer.hpp>
 #include <assets/geometry.hpp>
+#include <assets/texture.hpp>
 #include <assets/texture_info.hpp>
 #include <audio/audio_engine.hpp>
 #include <chrono>
@@ -90,6 +91,9 @@ int runSmokeTest(const AppConfig& config, const std::string& gameDir) {
             assets::TextureSetInfo info = assets::parseTextureInfo(*texArchive);
             core::logInfo(std::format("smoke: car textures names={} jdlzStreams={}",
                                       info.names.size(), info.jdlzDecompressedSizes.size()));
+            auto decoded = assets::parseTextures(*texArchive);
+            core::logInfo(std::format("smoke: car textures decoded={}", decoded.size()));
+            if (decoded.empty()) carOk = false;
         }
     }
 
@@ -131,7 +135,7 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
     CarViewer viewer;
     bool viewerActive = false;
     if (config.viewer) {
-        viewerActive = viewer.init(game.fileSystem(), *renderer, config.car);
+        viewerActive = viewer.init(game.fileSystem(), *renderer, config.car, config.texture);
         if (!viewerActive) return 5;
     }
     std::optional<render::FrameCapture> pendingCapture;

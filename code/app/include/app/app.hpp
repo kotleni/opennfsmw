@@ -14,7 +14,8 @@ struct AppConfig {
     render::RenderAPI renderer = render::RenderAPI::OpenGL;
     bool viewer = false;  // orbit-viewer for --car
     std::string car = "911GT2";
-    std::string screenshot;  // write PNG on exit (needs GL renderer)
+    std::string texture = "MISC";  // viewer: bind first texture whose name contains this
+    std::string screenshot;        // write PNG on exit (needs GL renderer)
 };
 
 // Returns false on bad arguments; usageText then holds the help string.

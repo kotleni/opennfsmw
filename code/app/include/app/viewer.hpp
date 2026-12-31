@@ -14,7 +14,8 @@ namespace nfsmw::app {
 // Car axes in the source data: +X length, +Y width, +Z up.
 class CarViewer {
    public:
-    bool init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car);
+    bool init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
+              const std::string& textureSubstring);
     void update(const platform::IWindow& window);
     void draw(render::IRenderer& renderer, float aspect) const;
 

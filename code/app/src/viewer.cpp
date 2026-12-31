@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/viewer.hpp>
+#include <assets/texture.hpp>
 #include <cmath>
 #include <core/log.hpp>
 #include <format>
@@ -8,7 +9,8 @@
 
 namespace nfsmw::app {
 
-bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car) {
+bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
+                     const std::string& textureSubstring) {
     car_ = car;
     std::string geoPath = std::format("CARS/{}/GEOMETRY.BIN", car);
     auto archive = fs::openArchive(fs, geoPath);
@@ -37,6 +39,25 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
         for (std::uint32_t i : part.indices) merged.indices.push_back(offset + i);
     }
     meshId_ = renderer.uploadMesh(merged);
+    if (!textureSubstring.empty()) {
+        if (auto texArchive = fs::openArchive(fs, std::format("CARS/{}/TEXTURES.BIN", car))) {
+            for (assets::DecodedTexture& tex : assets::parseTextures(*texArchive)) {
+                if (tex.name.find(textureSubstring) == std::string::npos) continue;
+                render::TextureData data;
+                data.width = tex.width;
+                data.height = tex.height;
+                data.format =
+                    tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
+                    : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
+                                                                : render::TextureFormat::Dxt5;
+                data.pixels = std::move(tex.pixels);
+                renderer.bindTexture(renderer.uploadTexture(data));
+                core::logInfo(
+                    std::format("viewer: texture {} ({}x{})", tex.name, tex.width, tex.height));
+                break;
+            }
+        }
+    }
     resetCamera();
     core::logInfo(
         std::format("viewer: {} loaded ({} parts, {} verts)", car, partCount(), vertexCount()));

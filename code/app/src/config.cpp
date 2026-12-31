@@ -17,6 +17,7 @@ const char* kUsage =
     "  --renderer API   null | gl (default) | vulkan (not implemented yet)\n"
     "  --viewer         orbit-viewer for car geometry (drag/wheel/R)\n"
     "  --car NAME       car directory under CARS/ (default: 911GT2)\n"
+    "  --texture NAME   viewer texture name substring (default: MISC; empty = none)\n"
     "  --screenshot F   write the final frame as PNG (use with --frames, GL only)\n";
 
 bool nextValue(const std::vector<std::string>& args, size_t& i, const std::string& flag,
@@ -47,6 +48,9 @@ bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::str
         } else if (a == "--car") {
             if (!nextValue(args, i, a, value)) return false;
             config.car = value;
+        } else if (a == "--texture") {
+            if (!nextValue(args, i, a, value)) return false;
+            config.texture = value;
         } else if (a == "--screenshot") {
             if (!nextValue(args, i, a, value)) return false;
             config.screenshot = value;
