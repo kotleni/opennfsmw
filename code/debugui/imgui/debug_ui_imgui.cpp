@@ -36,12 +36,17 @@ class ImguiDebugUI final : public DebugUI {
             core::logError("debugui: ImGui_ImplOpenGL3_Init failed");
             return false;
         }
+        window_ = &window;
+        window.setNativeEventHandler([](const void* nativeEvent) {
+            ImGui_ImplSDL3_ProcessEvent(static_cast<const SDL_Event*>(nativeEvent));
+        });
         ready_ = true;
         return true;
     }
 
     void shutdown() override {
         if (!ready_) return;
+        if (window_) window_->setNativeEventHandler(nullptr);
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
@@ -156,6 +161,7 @@ class ImguiDebugUI final : public DebugUI {
    private:
     DebugSettings settings_;
     bool ready_ = false;
+    platform::IWindow* window_ = nullptr;
     char pathBuf_[256] = "CARS/911GT2/GEOMETRY.BIN";
 };
 

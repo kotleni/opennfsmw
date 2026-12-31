@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string_view>
 
@@ -34,6 +35,11 @@ struct NativeHandles {
     void* glContext = nullptr;
 };
 
+// Receives every native event (SDL_Event* on the SDL platform) during
+// pollEvents. Same-level drivers (e.g. ImGui backends) register here;
+// game code should use the key/mouse state accessors instead.
+using NativeEventHandler = std::function<void(const void* nativeEvent)>;
+
 class IWindow {
    public:
     virtual ~IWindow() = default;
@@ -41,6 +47,7 @@ class IWindow {
     virtual void shutdown() = 0;
     virtual bool shouldClose() const = 0;
     virtual void pollEvents() = 0;  // drains the OS queue, refreshes key state
+    virtual void setNativeEventHandler(NativeEventHandler handler) = 0;
     virtual bool isKeyDown(Key key) const = 0;
     virtual MouseState mouseState() const = 0;
     virtual int width() const = 0;  // drawable pixels

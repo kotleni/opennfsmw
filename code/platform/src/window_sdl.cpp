@@ -100,6 +100,10 @@ class SdlWindow final : public IWindow {
 
     bool shouldClose() const override { return quit_; }
 
+    void setNativeEventHandler(NativeEventHandler handler) override {
+        handler_ = std::move(handler);
+    }
+
     void pollEvents() override {
         mouse_.dx = 0;
         mouse_.dy = 0;
@@ -138,6 +142,7 @@ class SdlWindow final : public IWindow {
                 default:
                     break;
             }
+            if (handler_) handler_(&event);
         }
     }
 
@@ -173,6 +178,7 @@ class SdlWindow final : public IWindow {
     bool quit_ = false;
     std::array<bool, SDL_SCANCODE_COUNT> keys_{};
     MouseState mouse_;
+    NativeEventHandler handler_;
 };
 
 }  // namespace
