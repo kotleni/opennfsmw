@@ -27,20 +27,25 @@ std::optional<DecodedTexture> decodeStream(const std::vector<std::byte>& plain) 
     if (plain.size() < kTrailerSize) return std::nullopt;
     const std::byte* trailer = plain.data() + plain.size() - kTrailerSize;
     DecodedTexture tex;
+    bool uncompressed = false;
     if (std::memcmp(trailer + 144, "DXT1", 4) == 0)
         tex.format = TextureFormat::Dxt1;
     else if (std::memcmp(trailer + 144, "DXT3", 4) == 0)
         tex.format = TextureFormat::Dxt3;
     else if (std::memcmp(trailer + 144, "DXT5", 4) == 0)
         tex.format = TextureFormat::Dxt5;
-    else
+    else if (std::uint32_t fmt = readU32(plain, plain.size() - kTrailerSize + 144);
+             fmt == 21 || fmt == 20) {  // D3DFMT_A8R8G8B8 / X8R8G8B8 (BGRA bytes)
+        tex.format = TextureFormat::Rgba8;
+        uncompressed = true;
+    } else
         return std::nullopt;
     tex.width = readU16(plain, plain.size() - kTrailerSize + 68);
     tex.height = readU16(plain, plain.size() - kTrailerSize + 70);
     if (tex.width <= 0 || tex.height <= 0) return std::nullopt;
-    size_t pixelBytes = tex.format == TextureFormat::Dxt1
-                            ? static_cast<size_t>(tex.width * tex.height / 2)
-                            : static_cast<size_t>(tex.width * tex.height);
+    size_t pixelBytes = tex.format == TextureFormat::Dxt1  ? static_cast<size_t>(tex.width * tex.height / 2)
+                        : uncompressed                     ? static_cast<size_t>(tex.width * tex.height * 4)
+                                                           : static_cast<size_t>(tex.width * tex.height);
     if (pixelBytes == 0 || pixelBytes > plain.size() - kTrailerSize) return std::nullopt;
     tex.hash = readU32(plain, plain.size() - kTrailerSize + 36);
     size_t nameOffset = plain.size() - kTrailerSize + 12;
@@ -48,6 +53,10 @@ std::optional<DecodedTexture> decodeStream(const std::vector<std::byte>& plain) 
     while (nameLength < 24 && plain[nameOffset + nameLength] != std::byte{0}) ++nameLength;
     tex.name.assign(reinterpret_cast<const char*>(plain.data() + nameOffset), nameLength);
     tex.pixels.assign(plain.begin(), plain.begin() + static_cast<long>(pixelBytes));
+    if (uncompressed) {
+        for (size_t i = 0; i + 2 < tex.pixels.size(); i += 4)
+            std::swap(tex.pixels[i], tex.pixels[i + 2]);  // BGRA -> RGBA
+    }
     return tex;
 }
 
@@ -56,6 +65,8 @@ std::optional<TextureFormat> formatFromFourCc(std::uint32_t fourcc) {
         case 0x31545844u: return TextureFormat::Dxt1;  // 'DXT1'
         case 0x33545844u: return TextureFormat::Dxt3;  // 'DXT3'
         case 0x35545844u: return TextureFormat::Dxt5;  // 'DXT5'
+        case 21u: return TextureFormat::Rgba8;         // D3DFMT_A8R8G8B8
+        case 20u: return TextureFormat::Rgba8;         // D3DFMT_X8R8G8B8
         default: return std::nullopt;
     }
 }
@@ -65,6 +76,7 @@ std::optional<TextureFormat> formatFromTexComp(std::uint8_t value) {
         case 0x22: return TextureFormat::Dxt1;
         case 0x24: return TextureFormat::Dxt3;
         case 0x26: return TextureFormat::Dxt5;
+        case 0x20: return TextureFormat::Rgba8;
         default: return std::nullopt;
     }
 }
@@ -125,6 +137,10 @@ void parseRawBundles(const fs::IArchive& archive, std::vector<DecodedTexture>& o
             (void)imageSize;
             tex.pixels.assign(pixels->begin() + static_cast<long>(start),
                               pixels->begin() + static_cast<long>(start + static_cast<size_t>(baseSize)));
+            if (tex.format == TextureFormat::Rgba8) {
+                for (size_t i = 0; i + 2 < tex.pixels.size(); i += 4)
+                    std::swap(tex.pixels[i], tex.pixels[i + 2]);  // BGRA -> RGBA
+            }
             out.push_back(std::move(tex));
         }
     }

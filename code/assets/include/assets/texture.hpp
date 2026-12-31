@@ -9,7 +9,7 @@
 
 namespace nfsmw::assets {
 
-enum class TextureFormat { Dxt1, Dxt3, Dxt5 };
+enum class TextureFormat { Dxt1, Dxt3, Dxt5, Rgba8 };
 
 struct DecodedTexture {
     std::string name;

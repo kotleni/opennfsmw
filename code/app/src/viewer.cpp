@@ -112,7 +112,9 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 data.format =
                     tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
                     : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
-                                                                : render::TextureFormat::Dxt5;
+                    : tex.format == assets::TextureFormat::Rgba8
+                        ? render::TextureFormat::Rgba8
+                        : render::TextureFormat::Dxt5;
                 data.hasAlpha = decodedTextureHasAlpha(tex.format, tex.pixels);
                 data.pixels = std::move(tex.pixels);
                 std::uint64_t id = renderer.uploadTexture(data);
