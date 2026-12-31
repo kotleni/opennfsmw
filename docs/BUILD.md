@@ -93,9 +93,9 @@ SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 30 --screenshot bui
 ./build/release/opennfsmw --smoke-test --track             # parse track + height-grid check
 ```
 
-Track mode renders `TRACKS/STREAML2RA.BUN` (standard-format
-submeshes; packed-format props skipped; textures not yet decoded —
-raw DXT TOC pending, see FORMATS 3.8). `--dist`/`--cam-target`
+Track mode renders `TRACKS/STREAML2RA.BUN` placed by scenery
+instances (77,783 instances; textures not yet decoded — raw DXT
+TOC pending, see FORMATS 3.8). `--dist`/`--cam-target`/`--pitch`
 override the orbit camera (target height snapped to the grid).
 
 Textures are decoded (JDLZ + DXT1/DXT3) and bound per part by
