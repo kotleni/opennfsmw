@@ -199,9 +199,23 @@ std::string FrontendRunner::textForObject(const assets::FrontendObject& obj) con
     if (obj.text) return *obj.text;
     return {};
 }
-std::uint64_t FrontendRunner::textureForResource(std::uint32_t hashOh) const {
+std::uint64_t FrontendRunner::textureForResource(const assets::FrontendScreen& screen,
+                                                 std::uint32_t hashOh) const {
     // Ot1 Oh is the script hash of the texture record name (== record hash).
     if (auto it = textureByHash_.find(hashOh); it != textureByHash_.end()) return it->second;
+    // Else Oh hashes a screen resource stem; RsRq carries its record hash
+    // (record names may differ from resource names, e.g. Circle -> GREYCIRCLE).
+    for (size_t i = 0; i < screen.resources.size(); ++i) {
+        if (scriptHash(normalizeName(stemOf(screen.resources[i]))) != hashOh) continue;
+        if (i < screen.resourceRequests.size()) {
+            if (auto it = textureByHash_.find(screen.resourceRequests[i].hash);
+                it != textureByHash_.end())
+                return it->second;
+        }
+        if (auto it = textureByNormalizedName_.find(normalizeName(stemOf(screen.resources[i])));
+            it != textureByNormalizedName_.end())
+            return it->second;
+    }
     return 0;
 }
 void FrontendRunner::drawScreen(const BuiltScreen& built, int focusIndex, int windowW,

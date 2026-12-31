@@ -236,12 +236,15 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                 built.centreY1 = tr.pos.y + h * tr.scale[1] * 0.5f;
             }
             core::Vec2 uvs[4] = {{0, 0}, {ru, 0}, {ru, rv}, {0, rv}};
-            std::uint64_t tex = textureForResource(o.hashOh);
+            std::uint64_t tex = textureForResource(*screen, o.hashOh);
             if (tex == 0) {
                 ++unresolvedTex;
                 // Missing texture: keep solid-fill overlays (If>=1 or dark tint
                 // backdrops/boxes), skip textured images instead of solid blocks.
-                bool solidFill = o.ifWord.value_or(0) >= 1 ||
+                bool smallQuad = std::abs(w * tr.scale[0]) <= 16.0f &&
+                                 std::abs(h * tr.scale[1]) <= 16.0f &&
+                                 std::max({tint.x, tint.y, tint.z}) < 0.9f;
+                bool solidFill = o.ifWord.value_or(0) >= 1 || smallQuad ||
                                  std::max({tint.x, tint.y, tint.z}) < 0.35f;
                 if (!solidFill) continue;
             }

@@ -85,7 +85,8 @@ class FrontendRunner {
                                 const core::Vec3& color);
     std::uint64_t buildTextMeshAt(const FontView& view, const std::string& text, float x, float y,
                                   float scaleX, float scaleY, const core::Vec3& color);
-    std::uint64_t textureForResource(std::uint32_t hashOh) const;
+    std::uint64_t textureForResource(const assets::FrontendScreen& screen,
+                                     std::uint32_t hashOh) const;
     std::string textForObject(const assets::FrontendObject& obj) const;
     const BuiltScreen* showNameEntryScreen();
 
