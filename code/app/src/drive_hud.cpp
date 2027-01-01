@@ -466,7 +466,11 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
     };
 
     const core::Vec3 kOrange{1.0f, 0.765f, 0.45f};
-    const float kCx = 221.0f, kCy = 141.0f;  // tach dial centre (design coords)
+    // Corner-anchored clusters: dial/minimap centres sit 102 units
+    // in from the right/bottom screen edges at any aspect, instead
+    // of fixed design-space centres that leave huge side gaps on
+    // wider screens.
+    const float kCx = halfW - 102.0f, kCy = kHalfHeight - 102.0f;
 
     if (gaugeReady_) {
         // --- Tachometer dial (single circular cluster) ---
@@ -474,9 +478,9 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
         core::Mat4 fillModel = core::Mat4::translation({kCx, kCy, zOf()}) * scaleMat(74, 74, 1);
         drawMeshAt(fillDisc_, 0, fillModel, {1, 1, 1});
         // Rim arcs: two dim copies + two mirrored full copies tile the rim.
-        quadAt(rimDimQuad_, backing2Tex_, 220, 140, 152, 150, -40, {1, 1, 1});
-        quadAt(rimDimQuad_, backing2Tex_, 221.5f, 141.5f, 152, 150, 140, {1, 1, 1});
-        quadAt(unitQuad_, backing2Tex_, 220, 140, 152, -150, 0, {0.88f, 0.52f, 0.22f});
+        quadAt(rimDimQuad_, backing2Tex_, kCx - 1, kCy - 1, 152, 150, -40, {1, 1, 1});
+        quadAt(rimDimQuad_, backing2Tex_, kCx + 0.5f, kCy + 0.5f, 152, 150, 140, {1, 1, 1});
+        quadAt(unitQuad_, backing2Tex_, kCx - 1, kCy - 1, 152, -150, 0, {0.88f, 0.52f, 0.22f});
         // Tick lines, then the redline sector over them.
         quadAt(unitQuad_, linesTex_, kCx, kCy - 1, 133, 128, 0, {0.92f, 0.92f, 0.92f});
         core::Mat4 arcModel = core::Mat4::translation({kCx, kCy, zOf()});
@@ -492,14 +496,14 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
         // Shift light inside the dial + N2O pod icon (dimmed).
         if (shiftTex_ != 0) {
             core::Vec3 tint = state.rpmNorm > 0.9f ? core::Vec3{1, 1, 1} : core::Vec3{0.3f, 0.3f, 0.3f};
-            quadAt(unitQuad_, shiftTex_, 215, 120, 20, 20, 0, tint);
+            quadAt(unitQuad_, shiftTex_, kCx - 6, kCy - 21, 20, 20, 0, tint);
         }
-        if (n20Tex_ != 0) quadAt(unitQuad_, n20Tex_, 155, 205, 30, 30, 0, {0.55f, 0.6f, 0.35f});
+        if (n20Tex_ != 0) quadAt(unitQuad_, n20Tex_, kCx - 66, kCy + 64, 30, 30, 0, {0.55f, 0.6f, 0.35f});
 
         // --- Minimap (backing disc + rim + player arrow; dynamic
         // road map texture is generated at runtime by the original
         // game and is not reproduced yet). ---
-        const float mx = -221.0f, my = 139.0f;
+        const float mx = -kCx, my = kCy;
         core::Mat4 mapModel = core::Mat4::translation({mx, my, zOf()}) * scaleMat(136, 136, 1);
         drawMeshAt(discQuad_, minimapTex_, mapModel, {0.02f, 0.02f, 0.02f});
         if (canvasReady_)
@@ -538,15 +542,15 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
         std::string speedText = std::to_string(static_cast<int>(std::lround(state.speedKmh)));
         float scale = 22.0f / cellH_;
         float w = fontReady_ ? textWidth(speedText, scale) : 34.0f;
-        quadAt(darkBox_, 0, 248.0f - w * 0.5f, 151, w + 12, 30, 0, {1, 1, 1});
-        drawText(renderer, proj, order, speedText, 248.0f - w * 0.5f, 151, 22, amber);
+        quadAt(darkBox_, 0, kCx + 27.0f - w * 0.5f, kCy + 10, w + 12, 30, 0, {1, 1, 1});
+        drawText(renderer, proj, order, speedText, kCx + 27.0f - w * 0.5f, kCy + 10, 22, amber);
     }
-    drawText(renderer, proj, order, "KM/H", kCx, 182, 13, {0.8f, 0.75f, 0.65f});
+    drawText(renderer, proj, order, "KM/H", kCx, kCy + 41, 13, {0.8f, 0.75f, 0.65f});
     // Gear digit in a small box, upper-right inside the dial.
     {
         std::string gearText = state.gear == -2 ? "R" : (state.gear == -1 ? "N" : std::to_string(state.gear));
-        quadAt(darkBox_, 0, 252, 116, 30, 26, 0, {1, 1, 1});
-        drawText(renderer, proj, order, gearText, 252, 116, 20, amber);
+        quadAt(darkBox_, 0, kCx + 31, kCy - 25, 30, 26, 0, {1, 1, 1});
+        drawText(renderer, proj, order, gearText, kCx + 31, kCy - 25, 20, amber);
     }
     renderer.setDepthTestEnabled(true);
 }
