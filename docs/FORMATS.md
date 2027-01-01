@@ -414,7 +414,13 @@ from the `INIT` scrp colour track (`To`/`Kd` records; `Kd` packs
 little-endian as `0x644b`) multiplied up the `PA` chain, with an
 `INIT` `Sc` follow-on to an alpha-0 state also starting hidden.
 Some texture streams are uncompressed D3DFMT_A8R8G8B8/X8R8G8B8
-(format word 21/20 at trailer+144, BGRA byte order) instead of DXT;
+(format word 21/20 at trailer+144, BGRA byte order) instead of DXT,
+and car vinyls (`CARS/*/VINYLS.BIN`) are paletted D3DFMT_P8
+(format word 41: 8-bit indices followed by a 1024-byte palette,
+then the 156-byte trailer). Car body paint is procedural: body
+shading groups' `diffuseHash` values are material ids with no
+texture record (vertex colours are greyscale AO masks), so body
+panels render tinted by a paint colour instead of an atlas texture;
 the same enum appears in raw-bundle FourCC fields (e.g.
 `GLOBALA.BUN`'s bundle holds `MW_LOGO`, `FONT_MW_BODY` atlas,
 `BASEPOLY`). `GLOBAL/DYNTEX.BIN` carries the FE backdrop textures

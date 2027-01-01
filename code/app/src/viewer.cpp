@@ -104,26 +104,27 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     std::uint64_t forcedTexture = 0;
     bool texturesEnabled = textureSubstring != "NONE";
     if (texturesEnabled) {
-        if (auto texArchive = fs::openArchive(fs, std::format("CARS/{}/TEXTURES.BIN", car))) {
-            for (assets::DecodedTexture& tex : assets::parseTextures(*texArchive)) {
-                render::TextureData data;
-                data.width = tex.width;
-                data.height = tex.height;
-                data.format =
-                    tex.format == assets::TextureFormat::Dxt1   ? render::TextureFormat::Dxt1
-                    : tex.format == assets::TextureFormat::Dxt3 ? render::TextureFormat::Dxt3
-                    : tex.format == assets::TextureFormat::Rgba8
-                        ? render::TextureFormat::Rgba8
-                        : render::TextureFormat::Dxt5;
-                data.hasAlpha = decodedTextureHasAlpha(tex.format, tex.pixels);
-                data.pixels = std::move(tex.pixels);
-                std::uint64_t id = renderer.uploadTexture(data);
-                if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
-                if (!textureSubstring.empty() && forcedTexture == 0 &&
-                    tex.name.find(textureSubstring) != std::string::npos) {
-                    forcedTexture = id;
-                    core::logInfo(std::format("viewer: forced texture {} ({}x{})", tex.name,
-                                              tex.width, tex.height));
+        for (const char* texFile : {"TEXTURES.BIN", "VINYLS.BIN", "PREVINVAL.BIN"}) {
+            if (auto texArchive = fs::openArchive(fs, std::format("CARS/{}/{}", car, texFile))) {
+                for (assets::DecodedTexture& tex : assets::parseTextures(*texArchive)) {
+                    render::TextureData data;
+                    data.width = tex.width;
+                    data.height = tex.height;
+                    data.format =
+                        tex.format == assets::TextureFormat::Dxt1    ? render::TextureFormat::Dxt1
+                        : tex.format == assets::TextureFormat::Dxt3  ? render::TextureFormat::Dxt3
+                        : tex.format == assets::TextureFormat::Rgba8 ? render::TextureFormat::Rgba8
+                                                                     : render::TextureFormat::Dxt5;
+                    data.hasAlpha = decodedTextureHasAlpha(tex.format, tex.pixels);
+                    data.pixels = std::move(tex.pixels);
+                    std::uint64_t id = renderer.uploadTexture(data);
+                    if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
+                    if (!textureSubstring.empty() && forcedTexture == 0 &&
+                        tex.name.find(textureSubstring) != std::string::npos) {
+                        forcedTexture = id;
+                        core::logInfo(std::format("viewer: forced texture {} ({}x{})", tex.name,
+                                                  tex.width, tex.height));
+                    }
                 }
             }
         }
@@ -217,13 +218,13 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
         }
         std::uint64_t textureId = forcedTexture;
         if (textureId == 0 && texturesEnabled && textureSubstring.empty()) {
-            for (std::uint32_t hash : part.textureHashes) {
-                if (auto it = textureByHash.find(hash); it != textureByHash.end()) {
+            if (part.diffuseHash != 0) {
+                if (auto it = textureByHash.find(part.diffuseHash); it != textureByHash.end())
                     textureId = it->second;
-                    break;
-                }
             }
         }
+        // No textureHashes fallback: those are atlas/material entries;
+        // binding them paints random atlas fragments on body panels.
         bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
         bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;
         bool frontBrake = part.name.find("FRONT_BRAKE") != std::string::npos;
@@ -239,6 +240,10 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             mesh.uvs = part.uvs;
             mesh.colors = part.colors;
             mesh.indices = part.indices;
+            if (textureId == 0 && part.name.find("BODY") != std::string::npos) {
+                // Procedural paint (no texture record): tint greyscale AO colours.
+                for (core::Vec3& c : mesh.colors) c = {c.x * 0.50f, c.y * 0.52f, c.z * 0.58f};
+            }
             if (part.name.find("WINDOW") != std::string::npos) mesh.transparent = true;
             if (textureId == 0 && part.name.find("WINDOW") != std::string::npos) {
                 // Glass is a shader material (no texture entry): shade it dark.

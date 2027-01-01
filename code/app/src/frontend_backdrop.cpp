@@ -250,12 +250,11 @@ bool FrontendBackdrop::ensureLoaded() {
                     if (bestLod[group] != part.name.back()) continue;
                 }
                 std::uint64_t textureId = 0;
-                for (std::uint32_t h : part.textureHashes) {
-                    if (auto it = carTex.find(h); it != carTex.end()) {
+                if (part.diffuseHash != 0) {
+                    if (auto it = carTex.find(part.diffuseHash); it != carTex.end())
                         textureId = it->second;
-                        break;
-                    }
                 }
+                // No textureHashes fallback: atlas fragments on body panels.
                 bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
                 bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;
                 bool frontBrake = part.name.find("FRONT_BRAKE") != std::string::npos;
@@ -274,6 +273,10 @@ bool FrontendBackdrop::ensureLoaded() {
                     mesh.uvs = part.uvs;
                     mesh.colors = part.colors;
                     mesh.indices = part.indices;
+                    if (textureId == 0 && part.name.find("BODY") != std::string::npos) {
+                        for (core::Vec3& c : mesh.colors)
+                            c = {c.x * 0.50f, c.y * 0.52f, c.z * 0.58f};
+                    }
                     if (part.name.find("WINDOW") != std::string::npos) mesh.transparent = true;
                     emit(mesh);
                     continue;
