@@ -191,6 +191,28 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             };
             frontArchX = measureArch(*bodyPart, false, frontArchX, outerY);
             rearArchX = measureArch(*bodyPart, true, rearArchX, rearOuterY);
+            // Physics wheel centres (ecar offsets) are more reliable
+            // for axle X than the arch-gap heuristic; Y stays
+            // measured (physics Y is a suspension-arm point, quoted
+            // outboard of the visual tire centre).
+            {
+                std::string lowerCar2 = car;
+                std::transform(lowerCar2.begin(), lowerCar2.end(), lowerCar2.begin(),
+                               [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                if (auto attr = fs.read("GLOBAL/attributes.bin")) {
+                    if (auto tuning = assets::loadCarTuning(*attr, lowerCar2);
+                        tuning && tuning->found) {
+                        const auto& offs = tuning->tireOffsets;
+                        if (std::abs(offs[0][0]) > 0.1f && std::abs(offs[2][0]) > 0.1f) {
+                            frontArchX = offs[0][0];
+                            rearArchX = offs[2][0];
+                            core::logInfo(std::format(
+                                "viewer: wheel axles from physics offsets front={:.2f} rear={:.2f}",
+                                frontArchX, rearArchX));
+                        }
+                    }
+                }
+            }
         }
     }
     // Wheel solids are local-space around the wheel centre in x/z, with

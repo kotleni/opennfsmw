@@ -497,9 +497,23 @@ std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
         }
     }
     if (const Collection* ecar = findCollection(*db, vltHash("ecar"), carKey)) {
-        auto offs = A(*ecar, "TireOffsets");
-        for (size_t i = 0; i < 4 && i * 4 + 3 < offs.size(); ++i)
-            out.tireOffsets[i] = {offs[i * 4], offs[i * 4 + 1], offs[i * 4 + 2], offs[i * 4 + 3]};
+        // Wheel-centre offsets live in a 16-byte x4 ecar field whose
+        // name hash matches no "TireOffsets" lookup (recovered key
+        // 0x5e39d209); stored order is FL, FR, RR, RL.
+        if (auto classIt2 = db->classes.find(ecar->classKey);
+            classIt2 != db->classes.end()) {
+            if (auto v = readField(*db, *ecar, classIt2->second, 0x5E39D209u);
+                v && v->numbers.size() >= 16) {
+                std::array<std::array<float, 4>, 4> raw{};
+                for (size_t i = 0; i < 4; ++i)
+                    raw[i] = {v->numbers[i * 4], v->numbers[i * 4 + 1], v->numbers[i * 4 + 2],
+                              v->numbers[i * 4 + 3]};
+                out.tireOffsets[0] = raw[0];
+                out.tireOffsets[1] = raw[1];
+                out.tireOffsets[2] = raw[3];
+                out.tireOffsets[3] = raw[2];
+            }
+        }
     }
     return out;
 }

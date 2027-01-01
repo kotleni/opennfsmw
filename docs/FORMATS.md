@@ -268,7 +268,15 @@ Submesh vertex/index data:
   do not match wheel centers — tire-local pivots sit near the hub).
   Fallback: viewer places front tire/brake copies at measured arch
   centroids from body geometry. Rear tires are merged into body
-  parts (no separate parts exist). Generic add-on parts mount on
+  parts (no separate parts exist). Exhaustive census (92 car
+  archives): no body pivot matches a tire pivot hash and none
+  sits at a wheel centre (nearest 0.59 m away) — there is no
+  pivot linkage for wheels; brakes carry no pivots. The car-side
+  wheel centres instead live in the `ecar` physics collection as
+  a 16-byte x4 field (key `0x5e39d209`, true name unknown; stored
+  FL, FR, RR, RL) whose X/Z agree with measured arches to ~4 cm
+  (Y is a suspension-arm point, outboard of the visual centre).
+  The viewer uses physics X for axle placement, measured Y/Z. Generic add-on parts mount on
   template pivot slots in the BASE solid: the Punto hatch spoiler
   (`SPOILER_STYLE01_HATCH_A` from `CARS/SPOILER_HATCH`, authored at
   the origin with feet at local origin) uses rear-deck node
