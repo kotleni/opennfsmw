@@ -132,8 +132,12 @@ render::LightRig frontendLightRig() {
 }
 
 core::Vec3 defaultSunDir() {
-    // Sun-position curve at p=0.5 (a=3.28, b=0.5 rad).
-    constexpr float a = 3.28f, b = 0.5f;
+    // Low-sun (sunset phase) point on the sun curve: elevation ~18
+    // deg towards the north-west, backlighting the garage street
+    // facades as in the reference scene. (Midday point was a=3.28,
+    // b=0.5 rad; no sunset curve point is recorded in the data, so
+    // this azimuth/elevation is tuned against the reference shot.)
+    constexpr float a = -0.79f, b = 1.25f;
     core::Vec3 v{std::sin(a) * std::sin(b), std::sin(b) * std::cos(a), std::cos(b)};
     return v.normalized();
 }

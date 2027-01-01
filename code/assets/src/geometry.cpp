@@ -174,6 +174,7 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
             part.name = solidName;
             part.solidHash = solidHash;
             part.textureHashes = textureHashes;
+            part.diffuseSlot = g.diffuseSlot;
             if (g.diffuseSlot < textureHashes.size()) part.diffuseHash = textureHashes[g.diffuseSlot];
             if (g.lightMaterialNumber != 0xFF && g.lightMaterialNumber < materialHashes.size())
                 part.lightMaterialHash = materialHashes[g.lightMaterialNumber];

@@ -247,11 +247,16 @@ const FrontendBackdrop::Stage* FrontendBackdrop::ensureStage(const std::string& 
                 mesh.material = it->second;
         }
         std::uint64_t nId = 0, sId = 0;
-        if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
-            if (auto it = texByHash.find(part.textureHashes[1]); it != texByHash.end())
-                nId = it->second;
-            if (auto it = texByHash.find(part.textureHashes[3]); it != texByHash.end())
-                sId = it->second;
+        if (part.effectId == 1 || part.effectId == 3) {
+            size_t d = static_cast<size_t>(part.diffuseSlot);
+            if (d + 2 < part.textureHashes.size()) {
+                if (auto it = texByHash.find(part.textureHashes[d + 2]); it != texByHash.end())
+                    nId = it->second;
+            }
+            if (d + 1 < part.textureHashes.size()) {
+                if (auto it = texByHash.find(part.textureHashes[d + 1]); it != texByHash.end())
+                    sId = it->second;
+            }
         }
         mesh.tangents = part.tangents;
         mesh.uvs1 = part.uvs1;

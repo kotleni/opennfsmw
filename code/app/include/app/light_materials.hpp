@@ -35,7 +35,7 @@ render::LightRig gameplayLightRig(const core::Vec3& sunDir);
 // Default midday sun direction (time-of-day curve at its midpoint).
 core::Vec3 defaultSunDir();
 
-// Process-wide cached atmosphere for the clear-day preset.
+// Process-wide cached atmosphere for the dusk_sunny preset.
 render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDir);
 
 struct ShadowCamera {

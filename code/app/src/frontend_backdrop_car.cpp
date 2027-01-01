@@ -182,9 +182,16 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
         if (pick.skip) continue;
         std::uint64_t textureId = pick.id;
         std::uint64_t normalId = 0, specId = 0;
-        if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
-            if (auto it = carTex.find(part.textureHashes[1]); it != carTex.end()) normalId = it->second;
-            if (auto it = carTex.find(part.textureHashes[3]); it != carTex.end()) specId = it->second;
+        if (part.effectId == 1 || part.effectId == 3) {
+            size_t d = static_cast<size_t>(part.diffuseSlot);
+            if (d + 2 < part.textureHashes.size()) {
+                if (auto it = carTex.find(part.textureHashes[d + 2]); it != carTex.end())
+                    normalId = it->second;
+            }
+            if (d + 1 < part.textureHashes.size()) {
+                if (auto it = carTex.find(part.textureHashes[d + 1]); it != carTex.end())
+                    specId = it->second;
+            }
         }
         bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
         bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;

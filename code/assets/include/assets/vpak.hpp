@@ -111,7 +111,7 @@ struct TimeOfDayPreset {
     bool found = false;
 };
 
-// Reads the clear-day timeofdaylighting preset (brightest diffuse).
+// Reads the dusk_sunny timeofdaylighting preset (career-start sunset).
 TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData);
 
 struct VisualTreatment {

@@ -142,11 +142,16 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
         if (pick.skip) continue;
         std::uint64_t textureId = pick.id;
         std::uint64_t normalId = 0, specId = 0;
-        if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
-            if (auto it = textureByHash.find(part.textureHashes[1]); it != textureByHash.end())
-                normalId = it->second;
-            if (auto it = textureByHash.find(part.textureHashes[3]); it != textureByHash.end())
-                specId = it->second;
+        if (part.effectId == 1 || part.effectId == 3) {
+            size_t d = static_cast<size_t>(part.diffuseSlot);
+            if (d + 2 < part.textureHashes.size()) {
+                if (auto it = textureByHash.find(part.textureHashes[d + 2]); it != textureByHash.end())
+                    normalId = it->second;
+            }
+            if (d + 1 < part.textureHashes.size()) {
+                if (auto it = textureByHash.find(part.textureHashes[d + 1]); it != textureByHash.end())
+                    specId = it->second;
+            }
         }
         if (!texturesEnabled)
             textureId = 0;
@@ -355,11 +360,16 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         // family instead (eff4 keeps the car-family shading).
         if (eff == 5) eff = 0;
         std::uint64_t nId = 0, sId = 0;
-        if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
-            if (auto it = textureByHash.find(part.textureHashes[1]); it != textureByHash.end())
-                nId = it->second;
-            if (auto it = textureByHash.find(part.textureHashes[3]); it != textureByHash.end())
-                sId = it->second;
+        if (part.effectId == 1 || part.effectId == 3) {
+            size_t d = static_cast<size_t>(part.diffuseSlot);
+            if (d + 2 < part.textureHashes.size()) {
+                if (auto it = textureByHash.find(part.textureHashes[d + 2]); it != textureByHash.end())
+                    nId = it->second;
+            }
+            if (d + 1 < part.textureHashes.size()) {
+                if (auto it = textureByHash.find(part.textureHashes[d + 1]); it != textureByHash.end())
+                    sId = it->second;
+            }
         }
         render::MeshData& out = merged[{textureId, nId, sId, eff}];
         out.effectId = eff;
@@ -380,14 +390,7 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         out.positions.insert(out.positions.end(), part.positions.begin(), part.positions.end());
         out.normals.insert(out.normals.end(), part.normals.begin(), part.normals.end());
         out.uvs.insert(out.uvs.end(), part.uvs.begin(), part.uvs.end());
-        if (!matResolved && (part.effectId == 5 || part.effectId == 4)) {
-            // Family 4/5 vertex stage scales the ramp by clamp(2*vertex.r);
-            // track facade vertex colours are near zero, which would
-            // crush the fallback ramp to black. Force a white base.
-            out.colors.insert(out.colors.end(), part.positions.size(), core::Vec3{1, 1, 1});
-        } else {
-            out.colors.insert(out.colors.end(), part.colors.begin(), part.colors.end());
-        }
+        out.colors.insert(out.colors.end(), part.colors.begin(), part.colors.end());
         out.colorAlphas.insert(out.colorAlphas.end(), part.colorAlphas.begin(), part.colorAlphas.end());
         out.tangents.insert(out.tangents.end(), part.tangents.begin(), part.tangents.end());
         out.uvs1.insert(out.uvs1.end(), part.uvs1.begin(), part.uvs1.end());

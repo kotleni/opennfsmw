@@ -482,7 +482,8 @@ VisualTreatment loadVisualTreatment(std::span<const std::byte> vpakData) {
     std::uint32_t cls = vltHash("visuallook");
     auto classIt = db->classes.find(cls);
     if (classIt == db->classes.end()) return out;
-    float best = -1.0f;
+    // Sunset grade: VLT32("sunset"), paired with the dusk preset.
+    constexpr std::uint32_t kSunsetKey = 0xCEDA4E4Fu;
     for (const auto& entry : db->collections) {
         const Collection& coll = entry.second;
         if (coll.classKey != cls) continue;
@@ -497,10 +498,10 @@ VisualTreatment loadVisualTreatment(std::span<const std::byte> vpakData) {
         F1("ColourBloomIntensity", cur.colourIntensity);
         F1("BlackBloomIntensity", cur.blackIntensity);
         F1("Desaturation", cur.desaturation);
-        if (cur.colourIntensity > best) {
-            best = cur.colourIntensity;
+        if (coll.key == kSunsetKey) {
             cur.found = true;
             out = cur;
+            break;
         }
     }
     return out;
@@ -618,7 +619,10 @@ TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData) {
         auto v = readField(*db, c, classIt->second, vltHash(n));
         if (v && !v->numbers.empty()) dst = v->numbers[0];
     };
-    float bestLum = -1.0f;
+    // Sunset phase of the dry (sunny) family: VLT32("dusk_sunny").
+    // Career start and free roam run at the low-sun blend, whose
+    // derived fog is a pure orange haze (see docs/FORMATS.md).
+    constexpr std::uint32_t kDuskSunnyKey = 0xB902CFADu;
     for (const auto& entry : db->collections) {
         const Collection& coll = entry.second;
         if (coll.classKey != cls) continue;
@@ -634,11 +638,10 @@ TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData) {
         F1(coll, "FogDistanceScale", cur.fogDistanceScale);
         F1(coll, "FogInLightScatter", cur.fogInScatter);
         F1(coll, "CarSpecScale", cur.carSpecScale);
-        float lum = cur.diffuse[0] * 0.2126f + cur.diffuse[1] * 0.7152f + cur.diffuse[2] * 0.0722f;
-        if (lum > bestLum) {
-            bestLum = lum;
+        if (coll.key == kDuskSunnyKey) {
             cur.found = true;
             out = cur;
+            break;
         }
     }
     return out;
