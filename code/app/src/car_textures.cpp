@@ -104,15 +104,18 @@ CarPartTexturePick pickCarPartTexture(const assets::GeometryPart& part, const st
         pick.glass = true;
     for (std::uint32_t h : kGlassGenerated)
         if (part.diffuseHash == h) pick.glass = true;
-    auto tryId = [&](std::uint32_t h) {
+    auto tryId = [&](std::uint32_t h, bool allowMask = false) {
         auto it = byHash.find(h);
         if (it == byHash.end()) return false;
         const std::string* n = nameOf(h);
-        if (n && (isMaskName(*n) || isNormalName(*n))) return false;
+        if (n && (isNormalName(*n) || (!allowMask && isMaskName(*n)))) return false;
         pick.id = it->second;
         return true;
     };
-    if (part.diffuseHash != 0 && tryId(part.diffuseHash)) return pick;
+    // A window part's own diffuse may legitimately be the WINDOW_MASK
+    // texture (the black frame shell group); bind it for those parts.
+    bool windowPart = part.name.find("WINDOW") != std::string::npos;
+    if (part.diffuseHash != 0 && tryId(part.diffuseHash, windowPart)) return pick;
     // Lens glass groups carry the per-car lens texture in a second slot.
     bool lensGlass = part.name.find("GLASS") != std::string::npos &&
                      (part.name.find("HEADLIGHT") != std::string::npos ||
