@@ -504,8 +504,8 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
         drawMeshAt(discQuad_, minimapTex_, mapModel, {0.02f, 0.02f, 0.02f});
         if (canvasReady_)
             drawMeshAt(roadDisc_, minimapCanvasTex_, mapModel, {1, 1, 1});
-        quadAt(unitQuad_, backing2Tex_, mx, my, 146, 144, 0, {0.55f, 0.45f, 0.32f});
-        quadAt(unitQuad_, backing2Tex_, mx, my, 146, 144, 180, {0.55f, 0.45f, 0.32f});
+        quadAt(unitQuad_, backing2Tex_, mx, my, 142, 140, 0, {0.45f, 0.38f, 0.28f});
+        quadAt(unitQuad_, backing2Tex_, mx, my, 142, 140, 180, {0.45f, 0.38f, 0.28f});
         auto drawPoi = [&](float px, float py, std::uint64_t tex) {
             if (tex == 0) return;
             float dx = px - state.playerPos.x;
