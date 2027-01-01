@@ -432,6 +432,10 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     std::map<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, int>, render::MeshData> merged;
     for (const assets::GeometryPart& part : worldParts) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
+        // Oil-stain decals carry an opaque black splatter texture whose
+        // blend mode is not reproduced; drawing them opaque leaves a
+        // black rectangle over the lot. Skip them.
+        if (part.name.find("OILSTAIN") != std::string::npos) continue;
         // SHD_* are shadow-overlay copies; drawn opaque they cover roads.
         if (part.name.rfind("SHD_", 0) == 0) {
             ++shadowOverlayParts;

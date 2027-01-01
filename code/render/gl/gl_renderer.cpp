@@ -333,6 +333,7 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uGainMap;
 uniform int uGainEnabled;
+uniform float uGamma;
 uniform float uDesat;
 uniform float uBloomIntensity;
 uniform vec3 uBloomTint;
@@ -377,6 +378,7 @@ void main() {
     vec3 blackBloom = blurBright(vUv) * uBlackIntensity * blackW * 0.25;
     vec3 rgb = base + bloom + blackBloom;
     if (uGainEnabled > 0) rgb *= texture(uGainMap, vec2(vUv.x, 1.0 - vUv.y)).b;
+    rgb = pow(clamp(rgb, 0.0, 1.0), vec3(uGamma));
     outColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
 }
 )";
@@ -403,7 +405,7 @@ bool GlRenderer::compilePostProgram() {
         core::logError(std::format("gl post program link failed: {}", buf));
         return false;
     }
-    for (const char* name : {"uScene", "uGainMap", "uGainEnabled", "uDesat", "uBloomIntensity",
+    for (const char* name : {"uScene", "uGainMap", "uGainEnabled", "uGamma", "uDesat", "uBloomIntensity",
                              "uBloomTint", "uBlackIntensity", "uSpeedBlur", "uViewportSize"})
         postUniforms_[name] = gl_.getUniformLocation(postProgram_, name);
     // Fullscreen triangle.
@@ -480,6 +482,13 @@ void GlRenderer::presentPost() {
     if (GLint l = U("uScene"); l >= 0) gl_.uniform1i(l, 0);
     if (GLint l = U("uGainMap"); l >= 0) gl_.uniform1i(l, 1);
     if (GLint l = U("uGainEnabled"); l >= 0) gl_.uniform1i(l, gainOn ? 1 : 0);
+    {
+        static const float gammaVal = [] {
+            const char* e = std::getenv("NFSMW_GAMMA");
+            return e ? static_cast<float>(std::atof(e)) : 0.8f;
+        }();
+        if (GLint l = U("uGamma"); l >= 0) gl_.uniform1f(l, gammaVal);
+    }
     if (GLint l = U("uDesat"); l >= 0) gl_.uniform1f(l, postDesat_);
     if (GLint l = U("uBloomIntensity"); l >= 0) gl_.uniform1f(l, postBloom_);
     if (GLint l = U("uBloomTint"); l >= 0) gl_.uniform3f(l, postTint_.x, postTint_.y, postTint_.z);
