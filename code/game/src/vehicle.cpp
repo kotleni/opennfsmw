@@ -7,9 +7,6 @@
 namespace nfsmw::game {
 namespace {
 
-constexpr float kInch = 0.0254f;
-constexpr float kFtLb = 1.3558f;
-constexpr float kRadPerRpm = 0.10471976f;  // 2pi/60
 
 float ramp01(float x, float lo, float hi) {
     if (hi <= lo) return x >= hi ? 1.0f : 0.0f;
@@ -113,9 +110,6 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     float bodySpeed = std::sqrt(vel3_.x * vel3_.x + vel3_.y * vel3_.y);
 
     // Speed-dependent grip boost for the tire forces, with downforce.
-    static constexpr float kMphPerMs = 2.23694f;
-    static constexpr float kGripTable[10] = {0.833f, 0.958f, 1.008f,  1.0167f, 1.033f,
-                                             1.033f, 1.033f, 1.0167f, 1.0f,    1.0f};
     float rSpeed = ramp01(bodySpeed, 0.0f, 38.0f);
     float gripBoost = tableLookup(kGripTable, 10, rSpeed, 0.0f, 1.0f) * 1.2f;
     float downforce = 0.0f;
@@ -130,14 +124,6 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     // Steering (binary 0x69e820/0x68e9e0/0x68ec70): shaped input feeds
     // two moving averages; rate limit from MA derivative; range from
     // signed m/s tables (domain 0..160 m/s via idx=v*0.05625).
-    static constexpr float kRange[10] = {40, 20, 10, 5.5f, 4.5f, 3.25f, 2.9f, 2.9f, 2.9f, 2.9f};
-    static constexpr float kSpeedCoef[10] = {1, 1, 1, 0.56f, 0.5f, 0.35f, 0.3f, 0.3f, 0.3f};
-    static constexpr float kRangeCoef[6] = {1, 1, 1.1f, 1.2f, 1.25f, 1.35f};
-    static constexpr float kRateA[6] = {1, 1.05f, 1.1f, 1.2f, 1.3f, 1.4f};
-    static constexpr float kDerivTable[6] = {1, 1.05f, 1.1f, 1.5f, 2.2f, 3.1f};
-    static constexpr float kShape[21] = {
-        -1,     -0.712f, -0.453f, -0.303f, -0.216f, -0.148f, -0.116f, -0.08f, -0.061f, -0.034f, 0,
-        0.034f, 0.061f,  0.08f,   0.116f,  0.148f,  0.216f,  0.303f,  0.453f, 0.712f,  1};
     float throttleIn = std::clamp(input.throttle, 0.0f, 1.0f);
     float brakeIn = std::clamp(input.brake, 0.0f, 1.0f);
     float ebrakeIn = input.handbrake ? 1.0f : 0.0f;
@@ -152,7 +138,7 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     maDeriv_.push(tableLookup(kDerivTable, 6, derivArg, 0.0f, 10.0f), steerTimeAccum_);
     float maSteerAvg = maSteer_.average();
     float rateDegPerSec = tableLookup(kRateA, 6, std::abs(maSteerAvg), 0.0f, 1.0f) *
-                          tableLookup(kSpeedCoef, 10, fwdSpeed, 0.0f, 160.0f) * 180.0f *
+                          tableLookup(kSpeedCoef, 10, fwdSpeed, 0.0f, 160.0f) * params_.steerSpeed *
                           maDeriv_.average();
     float rangeDeg =
         tableLookup(kRange, 10, fwdSpeed, 0.0f, 160.0f) *
@@ -217,8 +203,6 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     float ebrake = input.handbrake ? 1.0f : 0.0f;
 
     // Speed-dependent grip scales.
-    static constexpr float kTractionTable[10] = {0.909f, 1.045f, 1.09f, 1.09f,  1.09f,
-                                                 1.09f,  1.09f,  1.09f, 1.045f, 1.0f};
     float tractionBoost =
         inReverse ? 2.0f : tableLookup(kTractionTable, 10, rSpeed, 0.0f, 1.0f) * 1.1f;
     float maxSlipSpeed = 0.5f + ramp01(bodySpeed, 10.0f, 71.0f);

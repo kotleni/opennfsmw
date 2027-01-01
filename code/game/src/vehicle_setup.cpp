@@ -7,9 +7,6 @@
 namespace nfsmw::game {
 namespace {
 
-constexpr float kInch = 0.0254f;
-constexpr float kRadPerRpm = 0.10471976f;
-constexpr float kLbInToNm = 175.1268f;  // lbf per inch, in N/m (and N*s/m)
 
 float tableLookup(const float* values, int count, float x, float lo, float hi) {
     if (count <= 0) return 0.0f;

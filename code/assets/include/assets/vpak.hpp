@@ -64,6 +64,7 @@ struct CarTuning {
     std::array<float, 2> staticGrip{2.0f, 2.0f};
     std::array<float, 2> dynamicGrip{1.8f, 1.8f};
     float steeringFactor = 1.0f;
+    float steerSpeed = 180.0f;  // ecar SteerSpeed (constant 180 in all 92 cars)
     std::vector<float> yawControl;
     float yawSpeed = 0.4f;
     std::array<float, 2> brakes{300, 500};  // ft*lb per axle
@@ -85,6 +86,7 @@ struct SimSurface {
     float rollingResistance = 1.0f;
     float groundFriction = 1.0f;
     float muTotal = 1.0f;  // GROUND_FRICTION (ellipse-cap coefficient)
+    float worldFriction = 1.0f;  // WORLD_FRICTION (constant 1.0 in all surfaces)
 };
 
 // Reads car tuning from an attributes.bin VPAK image: finds the

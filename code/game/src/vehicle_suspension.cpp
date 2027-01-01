@@ -7,7 +7,6 @@
 namespace nfsmw::game {
 namespace {
 
-constexpr float kInch = 0.0254f;
 
 }  // namespace
 

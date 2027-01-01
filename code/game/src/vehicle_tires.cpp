@@ -7,7 +7,6 @@
 namespace nfsmw::game {
 namespace {
 
-constexpr float kFtLb = 1.3558f;
 
 float ramp01(float x, float lo, float hi) {
     if (hi <= lo) return x >= hi ? 1.0f : 0.0f;
@@ -15,11 +14,6 @@ float ramp01(float x, float lo, float hi) {
 }
 
 float lerpF(float a, float b, float t) { return a + (b - a) * t; }
-
-float smooth01(float x, float lo, float hi) {
-    float t = ramp01(x, lo, hi);
-    return t * t * (3.0f - 2.0f * t);
-}
 
 float tableLookup(const float* values, int count, float x, float lo, float hi) {
     if (count <= 0) return 0.0f;
@@ -32,13 +26,6 @@ float tableLookup(const float* values, int count, float x, float lo, float hi) {
 }
 
 float lateralCurve(float loadN, float slipDegAbs) {
-    static constexpr float kFamilies[7][6] = {{0, 0, 0, 0, 0, 0},
-                                              {0, 1.2f, 2.3f, 3.0f, 3.0f, 2.8f},
-                                              {0, 1.7f, 3.2f, 4.3f, 5.1f, 5.2f},
-                                              {0, 1.8f, 3.5f, 4.9f, 5.8f, 6.1f},
-                                              {0, 1.83f, 3.6f, 5.0f, 5.96f, 6.4f},
-                                              {0, 1.86f, 3.7f, 5.1f, 6.13f, 6.7f},
-                                              {0, 1.9f, 3.8f, 5.2f, 6.3f, 7.1f}};
     float x = loadN * 0.001f * 0.8f;
     float seg = slipDegAbs * 0.5f;
     int k = static_cast<int>(std::floor(seg));
@@ -58,8 +45,7 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         driftValue_ = std::min(driftValue_ + 8.0f * dt, 1.0f);
     else
         driftValue_ = std::max(driftValue_ - 2.0f * dt, 0.0f);
-    static constexpr float kDriftRear[10] = {1.1f, 0.95f, 0.87f, 0.77f, 0.67f,
-                                             0.6f, 0.51f, 0.43f, 0.37f, 0.34f};
+
     // Rear grip factor (binary 0x6a9760): table over
     // (|steer|*4 + (|yawRate|+|slipRad|)*0.5) * assistTimer, with the
     // steer term gated by slip/steer sign agreement.

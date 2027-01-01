@@ -509,6 +509,9 @@ std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
                     raw[i] = {v->numbers[i * 4], v->numbers[i * 4 + 1], v->numbers[i * 4 + 2],
                               v->numbers[i * 4 + 3]};
                 out.tireOffsets[0] = raw[0];
+                if (auto sv = readField(*db, *ecar, classIt2->second, 0x79356463u);
+                    sv && !sv->numbers.empty())
+                    out.steerSpeed = sv->numbers[0];
                 out.tireOffsets[1] = raw[1];
                 out.tireOffsets[2] = raw[3];
                 out.tireOffsets[3] = raw[2];
@@ -579,6 +582,8 @@ std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const st
             surf.rollingResistance = *v;
         if (auto v = readFloatField(*db, coll, vltHash("GROUND_FRICTION")))
             surf.groundFriction = *v;
+        if (auto v = readFloatField(*db, coll, vltHash("WORLD_FRICTION")))
+            surf.worldFriction = *v;
         // GROUND_FRICTION is the rigid-body ground-contact coefficient;
         // the tire ellipse uses the car's STATIC_GRIP instead. The
         // Vector4 field (0x740d3125) is particle colour, not friction.

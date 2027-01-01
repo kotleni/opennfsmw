@@ -3,6 +3,7 @@
 
 #include <array>
 #include <core/math.hpp>
+#include <game/vehicle_constants.h>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -71,6 +72,7 @@ struct VehicleParams {
     std::array<float, 2> staticGrip{2.0f, 2.0f};
     std::array<float, 2> dynamicGrip{1.8f, 1.8f};
     float steeringFactor = 1.0f;
+    float steerSpeed = 180.0f;  // ecar SteerSpeed: steering rate scale (deg/s domain)
     std::vector<float> yawControl{0.1f, 0.5f, 0.8f, 1.0f};
     float yawSpeed = 0.4f;
     std::array<float, 2> brakes{300, 500};  // ft*lb per axle

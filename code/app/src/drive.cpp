@@ -249,6 +249,7 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
             params.staticGrip = tuning->staticGrip;
             params.dynamicGrip = tuning->dynamicGrip;
             params.steeringFactor = tuning->steeringFactor;
+            params.steerSpeed = tuning->steerSpeed;
             params.yawControl = tuning->yawControl;
             params.yawSpeed = tuning->yawSpeed;
             params.brakes = tuning->brakes;
