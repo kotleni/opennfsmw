@@ -129,15 +129,13 @@ struct VisualTreatment {
     float colourIntensity = 0.0f;
     float blackIntensity = 0.0f;
     float desaturation = 1.0f;  // source-colour coefficient
-    // Per-channel post spline curves (4 knots each, as stored in the
-    // preset's three 4x4 matrix fields: first two columns hold the
-    // knot x/y pairs). Identity by default.
-    std::array<std::array<float, 4>, 3> splineX{{{0.0f, 0.333f, 0.667f, 1.0f},
-                                                 {0.0f, 0.333f, 0.667f, 1.0f},
-                                                 {0.0f, 0.333f, 0.667f, 1.0f}}};
-    std::array<std::array<float, 4>, 3> splineY{{{0.0f, 0.333f, 0.667f, 1.0f},
-                                                 {0.0f, 0.333f, 0.667f, 1.0f},
-                                                 {0.0f, 0.333f, 0.667f, 1.0f}}};
+    // Post spline curves: cubic-Bezier control ordinates (the four y
+    // components of each 4x4 matrix field; x components are unused
+    // editor data). Evaluated on scene luminance in the post pass:
+    // blackY weights the desaturated term, colourY weights the
+    // tinted colour-bloom term.
+    std::array<float, 4> blackY{0.0f, 0.333f, 0.667f, 1.0f};
+    std::array<float, 4> colourY{0.0f, 0.333f, 0.667f, 1.0f};
     bool splineFound = false;
     bool found = false;
 };

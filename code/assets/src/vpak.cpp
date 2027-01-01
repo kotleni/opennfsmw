@@ -526,25 +526,20 @@ VisualTreatment loadVisualTreatment(std::span<const std::byte> vpakData) {
         F1("ColourBloomIntensity", cur.colourIntensity);
         F1("BlackBloomIntensity", cur.blackIntensity);
         F1("Desaturation", cur.desaturation);
-        // Spline matrices (field hashes recovered from the class
-        // schema): first two columns hold the four knot (x, y) pairs.
+        // Spline curves: each matrix field stores four rows of
+        // (x, y, 0, 0); only the y ordinates (indices 1, 5, 9, 13)
+        // are used, as cubic-Bezier control points over luminance.
         {
-            static constexpr std::uint32_t kSplineFields[3] = {0x1D521C97u, 0x51376819u, 0xAAACCDF3u};
-            bool ok = true;
-            for (int ch = 0; ch < 3; ++ch) {
-                auto v = readField(*db, coll, classIt->second, kSplineFields[ch]);
-                if (!v || v->numbers.size() < 8) {
-                    ok = false;
-                    break;
-                }
-                for (int k = 0; k < 4; ++k) {
-                    cur.splineX[static_cast<size_t>(ch)][static_cast<size_t>(k)] =
-                        v->numbers[static_cast<size_t>(k)];
-                    cur.splineY[static_cast<size_t>(ch)][static_cast<size_t>(k)] =
-                        v->numbers[static_cast<size_t>(4 + k)];
-                }
-            }
-            cur.splineFound = ok;
+            auto bezY = [&](std::uint32_t fieldHash, std::array<float, 4>& dst) {
+                auto v = readField(*db, coll, classIt->second, fieldHash);
+                if (!v || v->numbers.size() < 14) return false;
+                for (int k = 0; k < 4; ++k)
+                    dst[static_cast<size_t>(k)] = v->numbers[static_cast<size_t>(4 * k + 1)];
+                return true;
+            };
+            const bool okBlack = bezY(0xAAACCDF3u, cur.blackY);    // BlackBloomCurve -> spline .r
+            const bool okColour = bezY(0x1D521C97u, cur.colourY);  // ColourBloomCurve -> spline .g
+            cur.splineFound = okBlack && okColour;
         }
         if (coll.key == kSunsetKey) {
             cur.found = true;

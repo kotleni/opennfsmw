@@ -102,7 +102,7 @@ class IRenderer {
     // radial speed-blur amount (0..1), all defaults = identity.
     virtual void setPostParams(float desaturation, float bloomIntensity, const core::Vec3& bloomTint,
                                float blackBloomIntensity, float speedBlur,
-                               const float* splineX = nullptr, const float* splineY = nullptr,
+                               const float* blackY = nullptr, const float* colourY = nullptr,
                                bool splineOn = false) = 0;
     virtual void bindPostGainMap(std::uint64_t textureId) = 0;  // vignette/gain texture, 0 = none
     virtual std::uint64_t captureEnvironmentMap(

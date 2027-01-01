@@ -334,8 +334,8 @@ uniform sampler2D uScene;
 uniform sampler2D uGainMap;
 uniform int uGainEnabled;
 uniform float uGamma;
-uniform vec4 uSplineX[3];
-uniform vec4 uSplineY[3];
+uniform vec4 uBlackY;
+uniform vec4 uColourY;
 uniform float uSplineOn;
 uniform float uDesat;
 uniform float uBloomIntensity;
@@ -345,20 +345,9 @@ uniform float uSpeedBlur;
 uniform vec2 uViewportSize;
 out vec4 outColor;
 float lumOf(vec3 c) { return dot(c, vec3(0.2125, 0.7154, 0.0721)); }
-float splineCurve(float v, int ch) {
-    vec4 xs = uSplineX[ch];
-    vec4 ys = uSplineY[ch];
-    if (v <= xs.x) return ys.x;
-    if (v >= xs.w) return ys.w;
-    for (int i = 0; i < 3; ++i) {
-        float x0 = xs[i];
-        float x1 = xs[i + 1];
-        if (v >= x0 && v <= x1) {
-            float t = x1 > x0 ? (v - x0) / (x1 - x0) : 0.0;
-            return mix(ys[i], ys[i + 1], t);
-        }
-    }
-    return v;
+float bezCurve(vec4 y, float t) {
+    float u = 1.0 - t;
+    return u * u * u * y.x + 3.0 * t * u * u * y.y + 3.0 * t * t * u * y.z + t * t * t * y.w;
 }
 vec3 brightPass(vec3 c) {
     float l = lumOf(c);
@@ -391,17 +380,21 @@ void main() {
     }
     float lum = lumOf(c);
     vec3 base = uDesat * c + (1.0 - uDesat) * lum;
+    vec3 rgb;
     if (uSplineOn > 0.5) {
-        float sc[3];
-        sc[0] = splineCurve(base.r, 0);
-        sc[1] = splineCurve(base.g, 1);
-        sc[2] = splineCurve(base.b, 2);
-        base = vec3(sc[0], sc[1], sc[2]);
+        // Original ps_2_0 chain: EA luminance drives both spline
+        // weights; no blur-bloom pass in the original effect.
+        float lumEA = clamp(dot(c, vec3(0.6125, 0.5154, 0.0721)), 0.0, 1.0);
+        vec3 desatC = mix(vec3(lumEA), c, uDesat);
+        float blkW = bezCurve(uBlackY, lumEA) * uBlackIntensity + (1.0 - uBlackIntensity);
+        float colW = bezCurve(uColourY, lumEA) * uBloomIntensity;
+        rgb = desatC * blkW + c * uBloomTint * colW;
+    } else {
+        vec3 bloom = blurBright(vUv) * uBloomTint * uBloomIntensity;
+        float blackW = clamp((0.45 - lum) * 2.0, 0.0, 1.0);
+        vec3 blackBloom = blurBright(vUv) * uBlackIntensity * blackW * 0.25;
+        rgb = base + bloom + blackBloom;
     }
-    vec3 bloom = blurBright(vUv) * uBloomTint * uBloomIntensity;
-    float blackW = clamp((0.45 - lum) * 2.0, 0.0, 1.0);
-    vec3 blackBloom = blurBright(vUv) * uBlackIntensity * blackW * 0.25;
-    vec3 rgb = base + bloom + blackBloom;
     if (uGainEnabled > 0) rgb *= texture(uGainMap, vec2(vUv.x, 1.0 - vUv.y)).b;
     rgb = pow(clamp(rgb, 0.0, 1.0), vec3(uGamma));
     outColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
@@ -430,7 +423,7 @@ bool GlRenderer::compilePostProgram() {
         core::logError(std::format("gl post program link failed: {}", buf));
         return false;
     }
-    for (const char* name : {"uScene", "uGainMap", "uGainEnabled", "uGamma", "uSplineX", "uSplineY",
+    for (const char* name : {"uScene", "uGainMap", "uGainEnabled", "uGamma", "uBlackY", "uColourY",
                              "uSplineOn", "uDesat", "uBloomIntensity",
                              "uBloomTint", "uBlackIntensity", "uSpeedBlur", "uViewportSize"})
         postUniforms_[name] = gl_.getUniformLocation(postProgram_, name);
@@ -520,18 +513,17 @@ void GlRenderer::presentPost() {
     if (GLint l = U("uBloomTint"); l >= 0) gl_.uniform3f(l, postTint_.x, postTint_.y, postTint_.z);
     if (GLint l = U("uBlackIntensity"); l >= 0) gl_.uniform1f(l, postBlack_);
     if (GLint l = U("uSpeedBlur"); l >= 0) gl_.uniform1f(l, postSpeedBlur_);
-    if (GLint l = U("uSplineX"); l >= 0) gl_.uniform4fv(l, 3, postSplineX_);
-    if (GLint l = U("uSplineY"); l >= 0) gl_.uniform4fv(l, 3, postSplineY_);
+    if (GLint l = U("uBlackY"); l >= 0)
+        gl_.uniform4f(l, postBlackY_[0], postBlackY_[1], postBlackY_[2], postBlackY_[3]);
+    if (GLint l = U("uColourY"); l >= 0)
+        gl_.uniform4f(l, postColourY_[0], postColourY_[1], postColourY_[2], postColourY_[3]);
     {
-        // Spline knot axis assignment is unverified (the captured
-        // result crushes to sepia), so the LUT stays off unless
-        // NFSMW_SPLINE=1 is set explicitly for experiments.
-        static const bool splineEnvOn = [] {
+        static const bool splineEnvOff = [] {
             const char* e = std::getenv("NFSMW_SPLINE");
-            return e && std::atoi(e) != 0;
+            return e && std::atoi(e) == 0;
         }();
         if (GLint l = U("uSplineOn"); l >= 0)
-            gl_.uniform1f(l, (postSplineOn_ && splineEnvOn) ? 1.0f : 0.0f);
+            gl_.uniform1f(l, (postSplineOn_ && !splineEnvOff) ? 1.0f : 0.0f);
     }
     if (GLint l = U("uViewportSize"); l >= 0)
         gl_.uniform2f(l, static_cast<float>(std::max(width_, 1)),
@@ -641,17 +633,17 @@ void GlRenderer::endFrame() {
 }
 
 void GlRenderer::setPostParams(float desaturation, float bloomIntensity, const core::Vec3& bloomTint,
-                               float blackBloomIntensity, float speedBlur, const float* splineX,
-                               const float* splineY, bool splineOn) {
+                               float blackBloomIntensity, float speedBlur, const float* blackY,
+                               const float* colourY, bool splineOn) {
     postDesat_ = desaturation;
     postBloom_ = bloomIntensity;
     postTint_ = bloomTint;
     postBlack_ = blackBloomIntensity;
     postSpeedBlur_ = speedBlur;
-    if (splineX && splineY) {
-        for (int i = 0; i < 12; ++i) {
-            postSplineX_[i] = splineX[i];
-            postSplineY_[i] = splineY[i];
+    if (blackY && colourY) {
+        for (int i = 0; i < 4; ++i) {
+            postBlackY_[i] = blackY[i];
+            postColourY_[i] = colourY[i];
         }
     }
     postSplineOn_ = splineOn;

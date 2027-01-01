@@ -408,8 +408,8 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
             else
                 renderer->setPostParams(vt.desaturation, vt.colourIntensity,
                                         core::Vec3{vt.tint[0], vt.tint[1], vt.tint[2]},
-                                        vt.blackIntensity, speedBlur, vt.splineX[0].data(),
-                                        vt.splineY[0].data(), vt.splineFound);
+                                        vt.blackIntensity, speedBlur, vt.blackY.data(),
+                                        vt.colourY.data(), vt.splineFound);
         }
         if (raceActive) {
             renderer->setWireframe(settings.wireframe);
