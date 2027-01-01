@@ -55,6 +55,7 @@ class DriveController {
 
    private:
     void respawn();
+    void captureEnvironment(render::IRenderer& renderer, fs::IFileSystem& fs);
     struct Pose {
         core::Vec3 position{};
         float yaw = 0.0f;
@@ -74,7 +75,10 @@ class DriveController {
     float prevPitchRad_ = 0.0f;
     float prevRollRad_ = 0.0f;
     std::uint64_t envMapId_ = 0;
+    fs::IFileSystem* fsForEnv_ = nullptr;
     std::uint64_t reflMapId_ = 0;
+    float envTimer_ = 0.0f;
+    bool envRefresh_ = true;
     bool shadowsEnabled_ = true;
     int shadowSize_ = 1024;
     std::array<float, 4> spinAngles_{};

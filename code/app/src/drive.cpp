@@ -104,6 +104,7 @@ void loadDriveLoop(fs::IFileSystem& fs, audio::IAudioEngine& audio, audio::LoopV
 
 bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
                            const std::string& textureSubstring, bool showDamage) {
+    fsForEnv_ = &fs;
     if (!trackViewer_.initTrack(fs, renderer)) return false;
     if (!carViewer_.init(fs, renderer, car, textureSubstring, showDamage)) return false;
     // Real tuning from attributes.bin when available (VPAK).
@@ -187,25 +188,30 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
     }
     respawn();
     if (const char* e = std::getenv("NFSMW_SHADOWS")) shadowsEnabled_ = std::atoi(e) != 0;
+    if (const char* e = std::getenv("NFSMW_ENV_REFRESH")) envRefresh_ = std::atoi(e) != 0;
     if (const char* e = std::getenv("NFSMW_SHADOW_SIZE")) shadowSize_ = std::max(256, std::atoi(e));
-    // Environment cube capture at the player anchor (scene reflections).
-    {
-        core::Vec3 sun = defaultSunDir();
-        renderer.setLightRig(gameplayLightRig(sun));
-        renderer.setAtmosphere(sharedAtmosphere(fs, sun));
-        renderer.clear(core::Color{0.37f, 0.60f, 1.0f, 1.0f});
-        int envSize = 128;
-        if (const char* e = std::getenv("NFSMW_ENV_SIZE")) envSize = std::max(16, std::atoi(e));
-        core::Vec3 center = vehicle_.state().position + core::Vec3{0, 0, 0.95f};
-        envMapId_ = renderer.captureEnvironmentMap(center, envSize, [&](const core::Mat4& view,
-                                                                        const core::Mat4& proj) {
+    captureEnvironment(renderer, fs);
+    return true;
+}
+
+void DriveController::captureEnvironment(render::IRenderer& renderer, fs::IFileSystem& fs) {
+    core::Vec3 sun = defaultSunDir();
+    renderer.setLightRig(gameplayLightRig(sun));
+    renderer.setAtmosphere(sharedAtmosphere(fs, sun));
+    renderer.clear(core::Color{0.37f, 0.60f, 1.0f, 1.0f});
+    int envSize = 128;
+    if (const char* e = std::getenv("NFSMW_ENV_SIZE")) envSize = std::max(16, std::atoi(e));
+    core::Vec3 center = vehicle_.state().position + core::Vec3{0, 0, 0.95f};
+    std::uint64_t fresh = renderer.captureEnvironmentMap(
+        center, envSize, [&](const core::Mat4& view, const core::Mat4& proj) {
             trackViewer_.drawWith(renderer, view, proj, core::Mat4::identity());
         });
-        renderer.bindEnvironmentMap(envMapId_);
-        if (envMapId_)
-            core::logInfo(std::format("drive: environment cube captured ({}px)", envSize));
+    if (fresh != 0) {
+        if (envMapId_ != 0) renderer.deleteTexture(envMapId_);
+        envMapId_ = fresh;
     }
-    return true;
+    renderer.bindEnvironmentMap(envMapId_);
+    core::logInfo(std::format("drive: environment cube captured ({}px)", envSize));
 }
 
 void DriveController::respawn() {
@@ -297,6 +303,7 @@ std::optional<float> DriveController::terrainHeightAt(float x, float y) const {
 }
 
 void DriveController::step(const platform::IWindow& window, float dt) {
+    envTimer_ += dt;
     if (!active_) return;
     bool reset = window.isKeyDown(platform::Key::R);
     if (reset && !prevResetKey_) respawn();
@@ -455,6 +462,10 @@ void DriveController::viewProjection(float aspect, core::Mat4& view, core::Mat4&
 }
 
 void DriveController::draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint) {
+    if (envRefresh_ && envTimer_ > 3.0f && active_ && fsForEnv_) {
+        envTimer_ = 0.0f;
+        captureEnvironment(renderer, *fsForEnv_);
+    }
     renderer.bindEnvironmentMap(envMapId_);
     if (!active_) return;
     Pose pose = renderPose();
