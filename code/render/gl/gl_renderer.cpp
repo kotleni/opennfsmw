@@ -136,6 +136,7 @@ uniform float uClipZ;
 uniform float uCloudScroll;
 uniform vec3 uCloudIntensity;
 uniform vec3 uFogMie;
+uniform vec3 uFogRayleigh;
 uniform float uFogInScatter;
 uniform sampler2DShadow uShadowMap;
 uniform int uShadowEnabled;
@@ -207,10 +208,14 @@ void main() {
         float cc = clamp(dot(normalize(uSunDir), Vv), -1.0, 1.0);
         float g2 = uFogG * uFogG;
         float hg = (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * uFogG * cc, 1e-4), 1.5);
-        // In-scatter: Mie (haze) driven so the forward-scatter glow
-        // toward the sun is tinted by the haze colour (orange at
-        // dusk), scaled by FogInLightScatter like the sky path.
-        vec3 S = clamp(uFogMie * hg * (1.0 - E) * uFogInScatter * 0.05, 0.0, 1.0);
+        // In-scatter (mirrors the sky path): phase-weighted
+        // Rayleigh+Mie over their sum, times (1-E) and by
+        // FogInLightScatter. hg above is the Mie HG phase.
+        float rayPhase = 0.0596831 * (1.0 + cc * cc);
+        vec3 invSum = 1.0 / max(uFogExt, vec3(0.000000001));
+        vec3 S = clamp((uFogRayleigh * rayPhase + uFogMie * 0.0795775 * hg) * invSum *
+                           (1.0 - E) * uFogInScatter,
+                       0.0, 1.0);
         vec3 V3 = vColor.rgb;
         float q = shadowFactor(vWorldPos, N);
         if ((uFamily == 3 || uFamily == 1) && uUseNormal > 0) {
@@ -250,7 +255,7 @@ void main() {
             return;
         }
         else if (uFamily == 6) {
-            vec3 rgb = 2.0 * tex * (uAmbCol * V3 + uDiffCol * L * E * q) + S;
+            vec3 rgb = 2.0 * tex * (clamp(uAmbCol * V3, 0.0, 1.0) + uDiffCol * L * E * q) + S;
             if (uCutout > 0 && sampled.a * uAlpha <= 0.375) discard;
             col = vec4(clamp(rgb, 0.0, 1.0), sampled.a * uAlpha);
         } else if (uFamily == 19) {
@@ -266,7 +271,7 @@ void main() {
             float a = uFamily == 17 ? 2.0 * sampled.a * vColor.a : sampled.a * vColor.a;
             col = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0) * uAlpha);
         } else {
-            vec3 rgb = 2.0 * tex * (uAmbCol * V3 * E + uDiffCol * L * q) + S;
+            vec3 rgb = 2.0 * tex * (clamp(uAmbCol * V3, 0.0, 1.0) * E + uDiffCol * L * q) + S;
             float a = sampled.a * vColor.a;
             if (uCutout > 0 && a * uAlpha <= 0.375) discard;
             col = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0) * uAlpha);

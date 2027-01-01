@@ -630,10 +630,19 @@ selection blends high/low sun pairs by cloud then dusk
 factor. The runtime forces ambient alpha to 4.0 (scales the
 ambient term). Fog: `dist = clamp(len*FogValue, 0, 2500)`,
 extinction `exp(-(Br+Bm)*dist)` per channel, in-scatter
-added after. Sun follows a cyclic curve (defaults a=3.28,
-b=0.5 rad; never sets — night is preset blending only).
-Diffuse intensity constant in the lighting update is
-calibrated at 0.42 in our upload (hypothesis; see loader).
+added after. `FogValue` is the raw `FogDistanceScale` (4 dry /
+10 cloudy); the `s*0.01*0.0099 + 1e-4` transform applies to the
+fog colour scales instead (Rayleigh = FogSky*f(FogSkyScale),
+Mie = FogHaze*f(FogHazeScale)), and in-scatter is the
+phase-weighted Rayleigh+Mie sum over `(Br+Bm)` times
+`(1-E)` times `FogInLightScatter`. Sun follows a cyclic curve:
+phase p clamped to [0.05, 0.95], theta = (p-0.5)*pi,
+V = cos(theta)*(sin a sin b, cos a sin b, cos b) +
+sin(theta)*(cos a, sin a, 0) with a=3.28, b=0.5 (never sets —
+night is preset blending only). Midday is p=0.5, sunset p=1.0
+(sun just south of west, ~7.7 deg elevation); the dusk blend
+factor is `1 - 4*(clamp(sunZ, 0.25, 0.5) - 0.25)`. Diffuse
+passes through at unit scale (capped at 1.0).
 
 **Environment/shadows.** Cars sample a world-aligned cube
 env map (capture near 0.5/far 100, face-clamped sampling);

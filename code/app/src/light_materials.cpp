@@ -338,17 +338,18 @@ std::uint64_t loadGainMapTexture(fs::IFileSystem& fs, render::IRenderer& rendere
 render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const core::Vec3& sunDir) {
     render::Atmosphere atmo;
     if (!preset.found) {
-        // Clear-day fallback (measured preset family values).
+        // Clear-day fallback (measured preset family values, with
+        // the fog colour scales transformed like the found path).
         atmo.ambient = {0.56f, 0.56f, 0.40f};
-        atmo.diffuse = {0.42f, 0.399f, 0.315f};
+        atmo.diffuse = {1.0f, 0.95f, 0.75f};
         atmo.specular = {0.81f, 0.69f, 0.46f};
         atmo.sunDir = sunDir;
         atmo.fogColor = {0.37f, 0.60f, 1.0f};
-        atmo.fogExtinction = {0.40f, 0.63f, 1.04f};
-        atmo.fogRayleigh = {0.37f, 0.60f, 1.0f};
-        atmo.fogMie = {0.023f, 0.028f, 0.037f};
+        atmo.fogExtinction = {9.9e-5f, 1.5e-4f, 2.4e-4f};
+        atmo.fogRayleigh = {7.4e-5f, 1.19e-4f, 1.99e-4f};
+        atmo.fogMie = {2.5e-5f, 3.1e-5f, 4.1e-5f};
         atmo.fogInScatter = 10.0f;
-        atmo.fogDistanceScale = 0.000496f;
+        atmo.fogDistanceScale = 4.0f;
         atmo.fogSunFalloff = 0.0f;
         atmo.carSpecScale = 1.0f;
         return atmo;
@@ -363,25 +364,29 @@ render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const 
     float ambScale = envScale("NFSMW_AMB", 4.0f);
     atmo.ambient = {cap1(preset.ambient[0]) * ambScale, cap1(preset.ambient[1]) * ambScale,
                     cap1(preset.ambient[2]) * ambScale};
-    // Diffuse intensity constant: authored preset diffuse is halved by
-    // the lighting update before the Lambert term (calibrated so
-    // sun-facing ground keeps authored texture luminance at the
-    // midday point; NFSMW_DIFF overrides for tuning captures).
-    float diffScale = envScale("NFSMW_DIFF", 0.42f);
+    // Diffuse passes through at unit scale (capped at 1.0); the
+    // earlier 0.42 calibration was compensating for the misapplied
+    // fog transform. NFSMW_DIFF overrides for tuning captures.
+    float diffScale = envScale("NFSMW_DIFF", 1.0f);
     atmo.diffuse = {cap1(preset.diffuse[0]) * diffScale, cap1(preset.diffuse[1]) * diffScale,
                     cap1(preset.diffuse[2]) * diffScale};
     atmo.specular = {preset.specular[0], preset.specular[1], preset.specular[2]};
     atmo.sunDir = sunDir;
     atmo.fogColor = {preset.fogSky[0], preset.fogSky[1], preset.fogSky[2]};
-    atmo.fogExtinction = {preset.fogSky[0] * preset.fogSkyScale + preset.fogHaze[0] * preset.fogHazeScale,
-                          preset.fogSky[1] * preset.fogSkyScale + preset.fogHaze[1] * preset.fogHazeScale,
-                          preset.fogSky[2] * preset.fogSkyScale + preset.fogHaze[2] * preset.fogHazeScale};
-    atmo.fogRayleigh = {preset.fogSky[0] * preset.fogSkyScale, preset.fogSky[1] * preset.fogSkyScale,
-                        preset.fogSky[2] * preset.fogSkyScale};
-    atmo.fogMie = {preset.fogHaze[0] * preset.fogHazeScale, preset.fogHaze[1] * preset.fogHazeScale,
-                   preset.fogHaze[2] * preset.fogHazeScale};
+    // The 0.01/0.0099 transform applies to the fog COLOUR scales,
+    // not to FogDistanceScale (which reaches the shader raw):
+    // f(s) = s*0.01*0.0099 + 0.0001 when s*0.01 > 0, else 0. The
+    // +1e-4 floor keeps a whisper of Rayleigh at dusk (SkyScale
+    // 0.001), which is what restores blue extinction there.
+    auto fogScale = [](float s) { return s * 0.01f > 0.0f ? s * 0.01f * 0.0099f + 0.0001f : 0.0f; };
+    float skyK = fogScale(preset.fogSkyScale);
+    float hazeK = fogScale(preset.fogHazeScale);
+    atmo.fogRayleigh = {preset.fogSky[0] * skyK, preset.fogSky[1] * skyK, preset.fogSky[2] * skyK};
+    atmo.fogMie = {preset.fogHaze[0] * hazeK, preset.fogHaze[1] * hazeK, preset.fogHaze[2] * hazeK};
+    atmo.fogExtinction = {atmo.fogRayleigh.x + atmo.fogMie.x, atmo.fogRayleigh.y + atmo.fogMie.y,
+                          atmo.fogRayleigh.z + atmo.fogMie.z};
     atmo.fogInScatter = preset.fogInScatter;
-    atmo.fogDistanceScale = preset.fogDistanceScale * 0.01f * 0.0099f + 0.0001f;
+    atmo.fogDistanceScale = preset.fogDistanceScale;
     atmo.fogSunFalloff = preset.fogSunFalloff;
     atmo.carSpecScale = preset.carSpecScale > 0.0f ? preset.carSpecScale : 1.0f;
     return atmo;
