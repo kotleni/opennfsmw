@@ -226,10 +226,17 @@ render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDi
     if (!cached) {
         assets::TimeOfDayPreset preset;
         if (auto attr = fs.read("GLOBAL/attributes.bin")) {
-            if (auto pair = assets::loadTimeOfDayPair(*attr); pair.found) {
+            if (auto quad = assets::loadTimeOfDayQuad(*attr); quad.found) {
                 float dusk = duskFactorFor(sunDir);
-                preset = blendTodPresets(pair.high, pair.low, dusk);
-                core::logInfo(std::format("atmosphere: sunny->dusk_sunny blend {:.2f}", dusk));
+                // Cloud factor: no weather system yet, env-tunable
+                // (NFSMW_CLOUD 0..1) for reference matching.
+                float cloud = 0.0f;
+                if (const char* e = std::getenv("NFSMW_CLOUD"))
+                    cloud = std::clamp(static_cast<float>(std::atof(e)), 0.0f, 1.0f);
+                auto dry = blendTodPresets(quad.sunny, quad.duskSunny, dusk);
+                auto wet = blendTodPresets(quad.overcast, quad.duskOvercast, dusk);
+                preset = blendTodPresets(dry, wet, cloud);
+                core::logInfo(std::format("atmosphere: dusk {:.2f} cloud {:.2f}", dusk, cloud));
             } else {
                 preset = assets::loadTimeOfDayPreset(*attr);
             }

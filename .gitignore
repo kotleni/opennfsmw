@@ -25,3 +25,6 @@ save/
 .vscode/
 .idea/
 compile_commands.json
+
+# Local reference captures (not distributed)
+/references/

@@ -124,6 +124,17 @@ struct TimeOfDayPair {
 };
 TimeOfDayPair loadTimeOfDayPair(std::span<const std::byte> vpakData);
 
+// All four named gameplay presets (dry/cloudy x high/low sun): the
+// runtime blends bilinearly by cloud and dusk factors.
+struct TimeOfDayQuad {
+    TimeOfDayPreset sunny{};
+    TimeOfDayPreset duskSunny{};
+    TimeOfDayPreset overcast{};
+    TimeOfDayPreset duskOvercast{};
+    bool found = false;
+};
+TimeOfDayQuad loadTimeOfDayQuad(std::span<const std::byte> vpakData);
+
 struct VisualTreatment {
     std::array<float, 3> tint{1, 1, 1};
     float colourIntensity = 0.0f;

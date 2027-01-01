@@ -700,6 +700,31 @@ std::vector<MinimapPoiPos> loadMinimapPois(std::span<const std::byte> gameplayDa
     return out;
 }
 
+TimeOfDayQuad loadTimeOfDayQuad(std::span<const std::byte> vpakData) {
+    TimeOfDayQuad out;
+    auto db = loadVpak(vpakData);
+    if (!db) return out;
+    std::uint32_t cls = vltHash("timeofdaylighting");
+    auto classIt = db->classes.find(cls);
+    if (classIt == db->classes.end()) return out;
+    constexpr std::uint32_t kSunnyKey = 0x3DCFA673u;
+    constexpr std::uint32_t kDuskSunnyKey = 0xB902CFADu;
+    constexpr std::uint32_t kOvercastKey = 0x59C373C3u;
+    constexpr std::uint32_t kDuskOvercastKey = 0xD835D0C8u;
+    auto sunny = readTodPreset(*db, cls, classIt->second, kSunnyKey);
+    auto duskSunny = readTodPreset(*db, cls, classIt->second, kDuskSunnyKey);
+    auto overcast = readTodPreset(*db, cls, classIt->second, kOvercastKey);
+    auto duskOvercast = readTodPreset(*db, cls, classIt->second, kDuskOvercastKey);
+    if (sunny && duskSunny && overcast && duskOvercast) {
+        out.sunny = *sunny;
+        out.duskSunny = *duskSunny;
+        out.overcast = *overcast;
+        out.duskOvercast = *duskOvercast;
+        out.found = true;
+    }
+    return out;
+}
+
 TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData) {
     TimeOfDayPreset out;
     auto db = loadVpak(vpakData);
