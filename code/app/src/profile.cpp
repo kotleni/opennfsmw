@@ -6,6 +6,28 @@
 #include <sstream>
 
 namespace nfsmw::app {
+namespace {
+
+std::vector<std::string> splitCommaList(const std::string& value) {
+    std::vector<std::string> out;
+    std::stringstream ss(value);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        if (!item.empty()) out.push_back(item);
+    }
+    return out;
+}
+
+std::string joinCommaList(const std::vector<std::string>& items) {
+    std::string out;
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (i > 0) out += ",";
+        out += items[i];
+    }
+    return out;
+}
+
+}  // namespace
 
 std::filesystem::path defaultProfilePath() {
     return std::filesystem::current_path() / "save" / "profile.txt";
@@ -35,7 +57,7 @@ std::optional<Profile> loadProfile(const std::filesystem::path& path) {
         std::string key = line.substr(0, eq);
         std::string value = line.substr(eq + 1);
         if (key == "NFSMW_PROFILE") {
-            versionOk = value == "1";
+            versionOk = value == "1" || value == "2";
         } else if (key == "name") {
             profile.name = sanitizeProfileName(value);
         } else if (key == "cash") {
@@ -46,10 +68,23 @@ std::optional<Profile> loadProfile(const std::filesystem::path& path) {
         } else if (key == "selected") {
             profile.selectedCar = value;
         } else if (key == "owned") {
-            std::stringstream ss(value);
-            std::string item;
-            while (std::getline(ss, item, ',')) {
-                if (!item.empty()) profile.ownedCars.push_back(item);
+            profile.ownedCars = splitCommaList(value);
+        } else if (key == "defeated") {
+            profile.blacklistDefeated = splitCommaList(value);
+        } else if (key == "wins") {
+            try {
+                profile.raceWins = std::stoi(value);
+            } catch (...) {
+            }
+        } else if (key == "entries") {
+            try {
+                profile.raceEntries = std::stoi(value);
+            } catch (...) {
+            }
+        } else if (key == "milestones") {
+            try {
+                profile.milestones = std::stoull(value);
+            } catch (...) {
             }
         }
     }
@@ -65,16 +100,15 @@ bool saveProfile(const std::filesystem::path& path, const Profile& profile) {
         core::logError(std::format("profile: cannot write {}", path.string()));
         return false;
     }
-    out << "NFSMW_PROFILE=1\n";
+    out << "NFSMW_PROFILE=2\n";
     out << "name=" << sanitizeProfileName(profile.name) << "\n";
     out << "cash=" << profile.cash << "\n";
     out << "selected=" << profile.selectedCar << "\n";
-    out << "owned=";
-    for (size_t i = 0; i < profile.ownedCars.size(); ++i) {
-        if (i > 0) out << ",";
-        out << profile.ownedCars[i];
-    }
-    out << "\n";
+    out << "owned=" << joinCommaList(profile.ownedCars) << "\n";
+    out << "defeated=" << joinCommaList(profile.blacklistDefeated) << "\n";
+    out << "wins=" << profile.raceWins << "\n";
+    out << "entries=" << profile.raceEntries << "\n";
+    out << "milestones=" << profile.milestones << "\n";
     core::logInfo(
         std::format("profile: saved {} (owned={})", profile.name, profile.ownedCars.size()));
     return static_cast<bool>(out);

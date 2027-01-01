@@ -479,6 +479,29 @@ data. Exact stage spot/azimuth and the M3 livery textures
 (`VINYLS.BIN` raw 0x33310002/03 records, not yet decoded) remain
 approximations.
 
+### 3.11 Race data and save format — structure confirmed
+
+Race checkpoints for L2RA live in `TRACKS/L2RA.BUN` chunk `0x34250`:
+61 named 164-byte records (`BLOOM_CP_01..37`, `_CT_`, `_TC_`), Vec3
+world position at +88 (checkpoint markers float just above the road).
+The 27 `CP` records in numeric order form a 24.1 km circuit loop
+(start rotated to CP06, the only start with clear roadside space).
+Rejected as route sources: `0x3414a` (unordered zone discs),
+STREAML2RA checkpoint scenery (none exist; checkpoint geometry is
+FrontB-only), FE_ATTRIB (no race collections among its 411).
+
+Original PC save: one extensionless file per profile under
+`%USERPROFILE%\the most wanted game\` (slot name generated as
+`MW-%d-%.4sXXX`, max 16 chars). The career memcard block carries
+tag `0x10d`, size `(count+0x825)*0x13 + 0x59f9` (~62.6 KB), with a
+load-time verify step (algorithm not recovered). Career offsets:
+car slots at +0x2c (0x18 stride), flags +0xac, milestone-group byte
++0xb0, cash int32 at +0xb4, current-car hash at +0xa8 (new career
+starts as hash of `M3GTRCAREERSTART`). Full read/write compatibility
+needs the memcard block (de)serializer and checksum, so we keep
+our own profile format (v2: defeated rivals in blacklist order
+15 Ho Seun .. 1 Clarence Callahan, wins/entries, milestone bits).
+
 ## 4. Known unknowns / next format targets
 
 1. Pivot hierarchy transforms (`0x13401a` records + hash links) for
