@@ -503,7 +503,9 @@ void DriveController::draw(render::IRenderer& renderer, float aspect, const core
     }
     if (shadowsEnabled_) {
         core::Vec3 sun = defaultSunDir();
-        ShadowCamera sc = shadowCamera(sun, pose.position, 45.0f, 1.0f, 180.0f);
+        core::Vec3 obbCenter, obbHalf;
+        carViewer_.modelBounds(obbCenter, obbHalf);
+        ShadowCamera sc = shadowCameraFitted(view, proj, sun, carPose, obbCenter, obbHalf);
         renderer.renderShadowMap(sc.view, sc.proj, shadowSize_,
                                  [&](const core::Mat4& lview, const core::Mat4& lproj) {
                                      trackViewer_.drawWith(renderer, lview, lproj,

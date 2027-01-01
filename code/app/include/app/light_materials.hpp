@@ -43,9 +43,14 @@ struct ShadowCamera {
     core::Mat4 proj{};
 };
 
-// Orthographic sun shadow camera centred on `center`.
-ShadowCamera shadowCamera(const core::Vec3& sunDir, const core::Vec3& center, float halfExtent,
-                          float nearP, float farP);
+// Sun shadow camera fitted to the view frustum (near 0.01/far 50
+// fit defaults) plus the caster OBB corners, following the
+// original fit algorithm's basis/bounds computation; executed as
+// a tight orthographic box in the fitted light frame (the
+// original perspective fit is a documented deviation).
+ShadowCamera shadowCameraFitted(const core::Mat4& view, const core::Mat4& proj,
+                                const core::Vec3& sunDir, const core::Mat4& obbModel,
+                                const core::Vec3& obbLocalCenter, const core::Vec3& obbHalf);
 
 // Road dampness from NFSMW_ROAD_WET (0 = dry, the settled default).
 inline float roadWetFromEnv() {

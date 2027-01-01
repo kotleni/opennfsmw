@@ -168,13 +168,78 @@ render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDi
     return *cached;
 }
 
-ShadowCamera shadowCamera(const core::Vec3& sunDir, const core::Vec3& center, float halfExtent,
-                            float nearP, float farP) {
+ShadowCamera shadowCameraFitted(const core::Mat4& view, const core::Mat4& proj,
+                                const core::Vec3& sunDir, const core::Mat4& obbModel,
+                                const core::Vec3& obbLocalCenter, const core::Vec3& obbHalf) {
+    const auto& vm = view.m;
+    auto transformPoint = [&](const core::Vec3& p) {
+        return core::Vec3{vm[0] * p.x + vm[4] * p.y + vm[8] * p.z + vm[12],
+                          vm[1] * p.x + vm[5] * p.y + vm[9] * p.z + vm[13],
+                          vm[2] * p.x + vm[6] * p.y + vm[10] * p.z + vm[14]};
+    };
+    // View-space sun direction and the fit basis (r, d, u).
+    core::Vec3 d{vm[0] * sunDir.x + vm[4] * sunDir.y + vm[8] * sunDir.z,
+                 vm[1] * sunDir.x + vm[5] * sunDir.y + vm[9] * sunDir.z,
+                 vm[2] * sunDir.x + vm[6] * sunDir.y + vm[10] * sunDir.z};
+    d = d.normalized();
+    core::Vec3 r = core::cross(d, core::Vec3{0, 0, 1});
+    if (r.length() < 1e-4f) r = core::cross(d, core::Vec3{0, 1, 0});
+    r = r.normalized();
+    core::Vec3 u = core::cross(d, r).normalized();
+    // Fit points: view frustum corners (0.01..50 defaults) + OBB corners.
+    float tanHalf = proj.m[5] != 0.0f ? 1.0f / proj.m[5] : 1.0f;
+    float aspect = proj.m[5] != 0.0f && proj.m[0] != 0.0f ? proj.m[5] / proj.m[0] : 1.0f;
+    core::Vec3 lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f};
+    auto addPointView = [&](const core::Vec3& pv) {
+        core::Vec3 b{core::dot(r, pv), core::dot(d, pv), core::dot(u, pv)};
+        lo = {std::min(lo.x, b.x), std::min(lo.y, b.y), std::min(lo.z, b.z)};
+        hi = {std::max(hi.x, b.x), std::max(hi.y, b.y), std::max(hi.z, b.z)};
+    };
+    for (float dep : {0.01f, 50.0f})
+        for (float sx : {-1.0f, 1.0f})
+            for (float sy : {-1.0f, 1.0f})
+                addPointView({sx * tanHalf * aspect * dep, sy * tanHalf * dep, -dep});
+    for (float sx : {-1.0f, 1.0f})
+        for (float sy : {-1.0f, 1.0f})
+            for (float sz : {-1.0f, 1.0f}) {
+                core::Vec3 local{obbLocalCenter.x + sx * obbHalf.x, obbLocalCenter.y + sy * obbHalf.y,
+                                 obbLocalCenter.z + sz * obbHalf.z};
+                core::Vec3 world{
+                    obbModel.m[0] * local.x + obbModel.m[4] * local.y + obbModel.m[8] * local.z +
+                        obbModel.m[12],
+                    obbModel.m[1] * local.x + obbModel.m[5] * local.y + obbModel.m[9] * local.z +
+                        obbModel.m[13],
+                    obbModel.m[2] * local.x + obbModel.m[6] * local.y + obbModel.m[10] * local.z +
+                        obbModel.m[14]};
+                addPointView(transformPoint(world));
+            }
+    // World-space basis axes (for ortho extents + light placement).
+    core::Vec3 axisR{r.x * vm[0] + r.y * vm[1] + r.z * vm[2],
+                     r.x * vm[4] + r.y * vm[5] + r.z * vm[6],
+                     r.x * vm[8] + r.y * vm[9] + r.z * vm[10]};
+    core::Vec3 axisU{u.x * vm[0] + u.y * vm[1] + u.z * vm[2],
+                     u.x * vm[4] + u.y * vm[5] + u.z * vm[6],
+                     u.x * vm[8] + u.y * vm[9] + u.z * vm[10]};
+    core::Vec3 camPos{-(vm[0] * vm[12] + vm[1] * vm[13] + vm[2] * vm[14]),
+                      -(vm[4] * vm[12] + vm[5] * vm[13] + vm[6] * vm[14]),
+                      -(vm[8] * vm[12] + vm[9] * vm[13] + vm[10] * vm[14])};
+    core::Vec3 centerB{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+    // B-frame centre back to world: B maps view->B; world = camPos + R*(B^T * centreB)
+    core::Vec3 viewCenter{r.x * centerB.x + d.x * centerB.y + u.x * centerB.z,
+                          r.y * centerB.x + d.y * centerB.y + u.y * centerB.z,
+                          r.z * centerB.x + d.z * centerB.y + u.z * centerB.z};
+    core::Vec3 centerWorld{
+        camPos.x + vm[0] * viewCenter.x + vm[1] * viewCenter.y + vm[2] * viewCenter.z,
+        camPos.y + vm[4] * viewCenter.x + vm[5] * viewCenter.y + vm[6] * viewCenter.z,
+        camPos.z + vm[8] * viewCenter.x + vm[9] * viewCenter.y + vm[10] * viewCenter.z};
+    float depthExtent = std::max(hi.y - lo.y, 1.0f);
+    float pad = 2.0f;
+    core::Vec3 lightPos = centerWorld + sunDir * (depthExtent * 0.5f + 10.0f);
     ShadowCamera sc;
-    core::Vec3 lightPos = center + sunDir * (halfExtent * 1.5f + nearP);
-    core::Vec3 up = std::abs(sunDir.z) > 0.9f ? core::Vec3{0, 1, 0} : core::Vec3{0, 0, 1};
-    sc.view = core::Mat4::lookAt(lightPos, center, up);
-    sc.proj = core::Mat4::orthographic(-halfExtent, halfExtent, -halfExtent, halfExtent, nearP, farP);
+    sc.view = core::Mat4::lookAt(lightPos, centerWorld, axisU);
+    sc.proj = core::Mat4::orthographic(lo.x - centerB.x - pad, hi.x - centerB.x + pad,
+                                       lo.z - centerB.z - pad, hi.z - centerB.z + pad, 1.0f,
+                                       depthExtent + 20.0f);
     return sc;
 }
 

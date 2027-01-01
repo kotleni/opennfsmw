@@ -97,6 +97,15 @@ class CarViewer {
         return collisionWorld_ ? &*collisionWorld_ : nullptr;
     }
     float modelBoundsMinZ() const { return model_ ? model_->boundsMin.z : 0.0f; }
+    void modelBounds(core::Vec3& center, core::Vec3& half) const {
+        if (model_) {
+            center = (model_->boundsMin + model_->boundsMax) * 0.5f;
+            half = (model_->boundsMax - model_->boundsMin) * 0.5f;
+        } else {
+            center = core::Vec3{};
+            half = core::Vec3{1, 1, 1};
+        }
+    }
 
     const std::string& carName() const { return car_; }
     std::uint64_t partCount() const { return renderedParts_; }
