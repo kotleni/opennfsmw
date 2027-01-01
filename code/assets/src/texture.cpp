@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
+#include <algorithm>
 #include <assets/texture.hpp>
 #include <core/log.hpp>
-#include <algorithm>
 #include <cstring>
 #include <format>
-#include <map>
 #include <fs/jdlz.hpp>
+#include <map>
 
 namespace nfsmw::assets {
 namespace {
@@ -28,6 +28,7 @@ std::optional<DecodedTexture> decodeStream(const std::vector<std::byte>& plain) 
     const std::byte* trailer = plain.data() + plain.size() - kTrailerSize;
     DecodedTexture tex;
     bool uncompressed = false;
+    bool paletted = false;
     if (std::memcmp(trailer + 144, "DXT1", 4) == 0)
         tex.format = TextureFormat::Dxt1;
     else if (std::memcmp(trailer + 144, "DXT3", 4) == 0)
@@ -38,20 +39,39 @@ std::optional<DecodedTexture> decodeStream(const std::vector<std::byte>& plain) 
              fmt == 21 || fmt == 20) {  // D3DFMT_A8R8G8B8 / X8R8G8B8 (BGRA bytes)
         tex.format = TextureFormat::Rgba8;
         uncompressed = true;
+    } else if (std::uint32_t fmt = readU32(plain, plain.size() - kTrailerSize + 144);
+               fmt == 41) {  // D3DFMT_P8: 8-bit indices + 1024B palette after pixels
+        tex.format = TextureFormat::Rgba8;
+        paletted = true;
     } else
         return std::nullopt;
     tex.width = readU16(plain, plain.size() - kTrailerSize + 68);
     tex.height = readU16(plain, plain.size() - kTrailerSize + 70);
     if (tex.width <= 0 || tex.height <= 0) return std::nullopt;
-    size_t pixelBytes = tex.format == TextureFormat::Dxt1  ? static_cast<size_t>(tex.width * tex.height / 2)
-                        : uncompressed                     ? static_cast<size_t>(tex.width * tex.height * 4)
-                                                           : static_cast<size_t>(tex.width * tex.height);
+    size_t pixelBytes = tex.format == TextureFormat::Dxt1
+                            ? static_cast<size_t>(tex.width * tex.height / 2)
+                        : uncompressed ? static_cast<size_t>(tex.width * tex.height * 4)
+                                       : static_cast<size_t>(tex.width * tex.height);
+    if (paletted && pixelBytes + 1024 > plain.size() - kTrailerSize) return std::nullopt;
     if (pixelBytes == 0 || pixelBytes > plain.size() - kTrailerSize) return std::nullopt;
     tex.hash = readU32(plain, plain.size() - kTrailerSize + 36);
     size_t nameOffset = plain.size() - kTrailerSize + 12;
     size_t nameLength = 0;
     while (nameLength < 24 && plain[nameOffset + nameLength] != std::byte{0}) ++nameLength;
     tex.name.assign(reinterpret_cast<const char*>(plain.data() + nameOffset), nameLength);
+    if (paletted) {
+        const std::byte* palette = plain.data() + pixelBytes;
+        tex.pixels.resize(pixelBytes * 4);
+        for (size_t i = 0; i < pixelBytes; ++i) {
+            unsigned idx = static_cast<unsigned char>(plain[i]);
+            const std::byte* e = palette + idx * 4;
+            tex.pixels[i * 4 + 0] = e[0];
+            tex.pixels[i * 4 + 1] = e[1];
+            tex.pixels[i * 4 + 2] = e[2];
+            tex.pixels[i * 4 + 3] = e[3];
+        }
+        return tex;
+    }
     tex.pixels.assign(plain.begin(), plain.begin() + static_cast<long>(pixelBytes));
     if (uncompressed) {
         for (size_t i = 0; i + 2 < tex.pixels.size(); i += 4)
@@ -62,22 +82,33 @@ std::optional<DecodedTexture> decodeStream(const std::vector<std::byte>& plain) 
 
 std::optional<TextureFormat> formatFromFourCc(std::uint32_t fourcc) {
     switch (fourcc) {
-        case 0x31545844u: return TextureFormat::Dxt1;  // 'DXT1'
-        case 0x33545844u: return TextureFormat::Dxt3;  // 'DXT3'
-        case 0x35545844u: return TextureFormat::Dxt5;  // 'DXT5'
-        case 21u: return TextureFormat::Rgba8;         // D3DFMT_A8R8G8B8
-        case 20u: return TextureFormat::Rgba8;         // D3DFMT_X8R8G8B8
-        default: return std::nullopt;
+        case 0x31545844u:
+            return TextureFormat::Dxt1;  // 'DXT1'
+        case 0x33545844u:
+            return TextureFormat::Dxt3;  // 'DXT3'
+        case 0x35545844u:
+            return TextureFormat::Dxt5;  // 'DXT5'
+        case 21u:
+            return TextureFormat::Rgba8;  // D3DFMT_A8R8G8B8
+        case 20u:
+            return TextureFormat::Rgba8;  // D3DFMT_X8R8G8B8
+        default:
+            return std::nullopt;
     }
 }
 
 std::optional<TextureFormat> formatFromTexComp(std::uint8_t value) {
     switch (value) {
-        case 0x22: return TextureFormat::Dxt1;
-        case 0x24: return TextureFormat::Dxt3;
-        case 0x26: return TextureFormat::Dxt5;
-        case 0x20: return TextureFormat::Rgba8;
-        default: return std::nullopt;
+        case 0x22:
+            return TextureFormat::Dxt1;
+        case 0x24:
+            return TextureFormat::Dxt3;
+        case 0x26:
+            return TextureFormat::Dxt5;
+        case 0x20:
+            return TextureFormat::Rgba8;
+        default:
+            return std::nullopt;
     }
 }
 
@@ -102,9 +133,12 @@ void parseRawBundles(const fs::IArchive& archive, std::vector<DecodedTexture>& o
         if (bundleKey.rfind("t33300000_", 0) != 0) continue;
         std::uint32_t type = archive.entries()[i].typeId & 0x7fffffffu;
         TextureBundle& b = bundles[bundleKey];
-        if (type == 0x33310004) b.info04 = i;
-        else if (type == 0x33310005) b.comps05 = i;
-        else if (type == 0x33320002) b.pixels02 = i;
+        if (type == 0x33310004)
+            b.info04 = i;
+        else if (type == 0x33310005)
+            b.comps05 = i;
+        else if (type == 0x33320002)
+            b.pixels02 = i;
     }
     for (auto& [key, bundle] : bundles) {
         (void)key;
@@ -127,16 +161,20 @@ void parseRawBundles(const fs::IArchive& archive, std::vector<DecodedTexture>& o
             tex.height = readU16(*infos, base + 70);
             auto fmt = formatFromFourCc(readU32(*comps, r * 32 + 20));
             if (!fmt) fmt = formatFromTexComp(static_cast<std::uint8_t>((*infos)[base + 74]));
-            if (!fmt || tex.width <= 0 || tex.height <= 0 || placement < 0 || baseSize <= 0) continue;
+            if (!fmt || tex.width <= 0 || tex.height <= 0 || placement < 0 || baseSize <= 0)
+                continue;
             tex.format = *fmt;
             size_t nameLength = 0;
-            while (nameLength < 24 && (*infos)[base + 12 + nameLength] != std::byte{0}) ++nameLength;
+            while (nameLength < 24 && (*infos)[base + 12 + nameLength] != std::byte{0})
+                ++nameLength;
             tex.name.assign(reinterpret_cast<const char*>(infos->data() + base + 12), nameLength);
             size_t start = 120 + static_cast<size_t>(placement);
-            if (start > pixels->size() || static_cast<size_t>(baseSize) > pixels->size() - start) continue;
+            if (start > pixels->size() || static_cast<size_t>(baseSize) > pixels->size() - start)
+                continue;
             (void)imageSize;
-            tex.pixels.assign(pixels->begin() + static_cast<long>(start),
-                              pixels->begin() + static_cast<long>(start + static_cast<size_t>(baseSize)));
+            tex.pixels.assign(
+                pixels->begin() + static_cast<long>(start),
+                pixels->begin() + static_cast<long>(start + static_cast<size_t>(baseSize)));
             if (tex.format == TextureFormat::Rgba8) {
                 for (size_t i = 0; i + 2 < tex.pixels.size(); i += 4)
                     std::swap(tex.pixels[i], tex.pixels[i + 2]);  // BGRA -> RGBA
@@ -154,7 +192,8 @@ std::vector<DecodedTexture> parseTextures(const fs::IArchive& archive) {
     parseRawBundles(archive, out, rawPixelEntries);
     for (size_t i = 0; i < archive.entries().size(); ++i) {
         if ((archive.entries()[i].typeId & 0x7fffffffu) != 0x33320002) continue;
-        if (std::find(rawPixelEntries.begin(), rawPixelEntries.end(), i) != rawPixelEntries.end()) continue;
+        if (std::find(rawPixelEntries.begin(), rawPixelEntries.end(), i) != rawPixelEntries.end())
+            continue;
         auto blob = archive.read(i);
         if (!blob) continue;
         size_t pos = 0;
