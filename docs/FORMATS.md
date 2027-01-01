@@ -345,7 +345,21 @@ downforce. Wheel loads come from a spring/damper/anti-roll
 suspension model over per-wheel compression measured against a
 lagged ground plane, with body pitch/roll derived from compression
 differences (lagged); wheel steer/spin visuals use per-corner
-angles and speeds.
+angles and speeds. Further binary-confirmed semantics now
+implemented: damper blow-out zeroes the damper term only (past
+mass*g*tuning); tire load scales by clamp(4*align-3, 0.3, inf)
+with align = dot(bodyUp, groundNormal); longitudinal coupling
+Fx -= sin(alpha)*Fy*k/surfLat with k in [0.85, 1.7] by drift state,
+applied before surface multipliers; no rolling-resistance drag
+term exists in the tire functions (cruise drag is the aero helper;
+per-surface coefficients x4/x10 are brake torques); counter-steer
+assist blends the steer target toward steerIn*60deg by the drift
+factor; yaw damping is conditional (yaw*slip state machine with
+timer ramps +8/s/-2/s), not constant. Still approximated/deferred:
+full 6-DOF rigid-body pitch/roll (ours is kinematic attitude),
+left/right torque-split feedback, clutch approach-rate model,
+front-slip steering limiter, landing angular halving (needs the
+rigid body), and the full drift-assist state machines.
 
 Binary analysis (patched image, semantic findings only): the
 original per-step suspension behavior probes each wheel along its

@@ -131,6 +131,12 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         tableLookup(kRangeCoef, 6, std::abs(steerIn), 0.0f, 1.0f) * params_.steeringFactor;
     maxSteerDeg = std::min(maxSteerDeg, 45.0f);
     float steerRadTarget = steerIn * maxSteerDeg * 0.01745329f;
+    // Counter-steer assist: blend target toward steerIn*60deg by the
+    // drift state (binary dispatcher 0x69e820 step 4).
+    if (driftValue_ > 0.0f) {
+        float counterTarget = steerIn * 60.0f * 0.01745329f;
+        steerRadTarget += (counterTarget - steerRadTarget) * driftValue_;
+    }
     float inside = std::abs(steerRadTarget);
     float outside =
         params_.wheelBase * inside / (params_.trackWidth[0] * inside + params_.wheelBase);
@@ -387,9 +393,18 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     // Without the damping a handbrake turn rotates without bound
     // once the rear tires saturate; the gain stays small so normal
     // cornering yaw is tire-driven.
+    // Conditional counter-yaw damper (binary 0x6a9760 simplified):
+    // active only while yaw and slip disagree, ramped by a timer
+    // (+8/s engaging, -2/s decaying), speed/slip gated.
     static constexpr float kYawDamp = 2.5f;
-    float yawAccel =
-        params_.yawSpeed * yawTorque / yawInertia_ - kYawDamp * yawLimit * state_.yawVelocity;
+    float bodySlipRad = fwdSpeed > 1.0f ? std::atan2(latSpeedBody, fwdSpeed) : 0.0f;
+    bool yawAssistCond =
+        bodySpeed > 13.41f && groundedCount > 1 && state_.yawVelocity * bodySlipRad < 0.0f;
+    yawAssistTimer_ = yawAssistCond ? std::min(yawAssistTimer_ + 8.0f * dt, 1.0f)
+                                    : std::max(yawAssistTimer_ - 2.0f * dt, 0.0f);
+    float yawDamp =
+        kYawDamp * yawLimit * yawAssistTimer_ * ramp01(std::abs(bodySlipRad), 0.209f, 0.5236f);
+    float yawAccel = params_.yawSpeed * yawTorque / yawInertia_ - yawDamp * state_.yawVelocity;
     state_.yawVelocity += yawAccel * dt;
     state_.yaw += state_.yawVelocity * dt;
     core::Vec2 accel{totalForce.x / params_.massKg, totalForce.y / params_.massKg};

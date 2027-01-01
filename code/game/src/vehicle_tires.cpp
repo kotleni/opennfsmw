@@ -216,15 +216,15 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         float tractionDelta = std::clamp(tractionNow - prevTraction, -10.0f * dt, 5.0f * dt);
         tractionNow = std::clamp(prevTraction + tractionDelta, 0.0f, 1.0f);
         traction_[i] = tractionNow;
+        // Longitudinal/lateral coupling before surface multipliers:
+        // Fx -= sin(alpha) * Fy * k / surfLat, k in [0.85, 1.7] by drift.
+        if (fwdVel > 1.0f) {
+            float couplingK = 0.85f + 0.85f * driftIndex;
+            fx -= std::sin(slipAngle) * fy * couplingK / std::max(ctx.probes[i].latGrip, 0.05f);
+        }
         fy *= ctx.probes[i].latGrip;
         fx *= ctx.probes[i].drvGrip;
-        // Rolling resistance: longitudinal drag ~ (RR/100) * load, opposing
-        // travel (asphalt RR=1, grass 6, sand 30 in the simsurface data).
-        fx -= load * (ctx.probes[i].rolling * 0.01f) * std::tanh(fwdVel * 2.0f);
-        if (fwdVel > 1.0f) {
-            float gs = std::max(params_.gripScale[axle], 0.1f);
-            fx -= std::sin(slipAngle) * fy * 0.15f / gs;
-        } else {
+        if (fwdVel <= 1.0f) {
             fy *= std::min(std::abs(latVel), 1.0f);
         }
         if (wasLocked) {

@@ -171,11 +171,26 @@ void ArcadeVehicle::computeSuspensionLoads(float dt, std::array<Probe, 4>& probe
             int i = a * 2 + s;
             if (!probes[i].loaded) continue;
             float swayF = s == 0 ? sway : -sway;
-            // Blow-out: zero the total suspension force (spring +
-            // damper + sway) past the per-wheel weight threshold.
+            // Blow-out: damper term only zeroes past the threshold
+            // (mass * g * tuning), spring/sway keep acting.
+            if (std::abs(dampF[i]) > blowoutForce_) dampF[i] = 0.0f;
             float suspForce = springF[i] + dampF[i] + swayF;
-            if (std::abs(suspForce) > blowoutForce_) suspForce = 0.0f;
-            float load = suspForce + transferF[i] * kTransferLoadScale + downF[i];
+            // Tire load = suspension force * alignment scale
+            // clamp(4*dot(bodyUp, groundNormal)-3, 0.3, inf).
+            core::Vec3 fwd2{std::cos(state_.yaw), std::sin(state_.yaw), 0.0f};
+            core::Vec3 right2{std::sin(state_.yaw), -std::cos(state_.yaw), 0.0f};
+            core::Vec3 upVec = core::Vec3{0, 0, 1} - fwd2 * std::sin(state_.pitchRad) -
+                               right2 * std::sin(state_.rollRad);
+            float upLen = std::sqrt(upVec.x * upVec.x + upVec.y * upVec.y + upVec.z * upVec.z);
+            float align = upLen > 1e-6f ? std::max(4.0f *
+                                                           (upVec.x * probes[i].normal.x +
+                                                            upVec.y * probes[i].normal.y +
+                                                            upVec.z * probes[i].normal.z) /
+                                                           upLen -
+                                                       3.0f,
+                                                   0.3f)
+                                        : 1.0f;
+            float load = suspForce * align + transferF[i] * kTransferLoadScale + downF[i];
             probes[i].load = std::max(load, 0.0f);
             wheelLoad_[i] = probes[i].load;
         }

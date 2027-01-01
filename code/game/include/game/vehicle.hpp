@@ -180,6 +180,7 @@ class ArcadeVehicle {
     float transAccelSmooth_ = 0.0f;
     float steerSmooth_ = 0.0f;
     float driftValue_ = 0.0f;
+    float yawAssistTimer_ = 0.0f;
     // Suspension derived values (per axle) and per-wheel state (FL FR RL RR).
     std::array<float, 2> springK_{};
     std::array<float, 2> springProg_{};
