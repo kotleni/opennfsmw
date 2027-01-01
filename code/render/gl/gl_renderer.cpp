@@ -600,7 +600,7 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
     gl_.genVertexArrays(1, &out.vao);
     gl_.bindVertexArray(out.vao);
     auto makeBuffer = [&](GLuint location, const auto& data, GLint components) {
-        if (data.empty() || location > 3) return;
+        if (data.empty() || location > 5) return;
         GLuint buffer = 0;
         gl_.genBuffers(1, &buffer);
         gl_.bindBuffer(GL_ARRAY_BUFFER, buffer);
@@ -726,7 +726,12 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
         auto alphaIt = textureHasAlpha_.find(boundTexture_);
         texHasAlpha = alphaIt != textureHasAlpha_.end() && alphaIt->second;
     }
-    bool transparent = mesh.transparent || texHasAlpha;
+    // Alpha-tested cutout (bimodal texture alpha on world families)
+    // discards in the fragment shader and stays opaque for blending
+    // and depth; only explicitly transparent meshes blend.
+    const bool cutout = texHasAlpha &&
+                        (depthPass_ || (mesh.effectId >= 0 && mesh.effectId != 4 && mesh.effectId != 5));
+    bool transparent = mesh.transparent && !cutout;
     float alphaScale = mesh.opacity;
     if (mesh.transparent && !(useTexture && texHasAlpha)) alphaScale *= kTransparentAlpha;
     if (GLint loc = gl_.getUniformLocation(program_, "uTex"); loc >= 0) gl_.uniform1i(loc, 0);
@@ -755,10 +760,7 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
                           -(vm[8] * vm[12] + vm[9] * vm[13] + vm[10] * vm[14])};
         U3("uCamPos", camPos);
         UI("uFamily", depthPass_ ? 20 : mesh.effectId);
-        UI("uCutout", (texHasAlpha &&
-                       (depthPass_ || (mesh.effectId >= 0 && mesh.effectId != 4 && mesh.effectId != 5)))
-                          ? 1
-                          : 0);
+        UI("uCutout", cutout ? 1 : 0);
         if (GLint l = U("uLightDir[0]"); l >= 0)
             gl_.uniform3fv(l, 3, reinterpret_cast<const float*>(rig_.dir));
         if (GLint l = U("uLightColor[0]"); l >= 0)

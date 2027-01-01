@@ -23,8 +23,9 @@ bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std:
     }
     float minA = 1.0f, maxA = 0.0f;
     double sum = 0.0;
-    long long count = 0, mid = 0, zero = 0;
-    size_t blocks = pixels.size() / 16;
+    long long count = 0, mid = 0, zero = 0, opaque = 0;
+    const size_t blockBytes = format == assets::TextureFormat::Dxt1 ? 8 : 16;
+    size_t blocks = pixels.size() / blockBytes;
     auto add = [&](float a) {
         minA = std::min(minA, a);
         maxA = std::max(maxA, a);
@@ -32,9 +33,10 @@ bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std:
         ++count;
         if (a > 0.05f && a < 0.95f) ++mid;
         if (a <= 0.05f) ++zero;
+        if (a >= 0.95f) ++opaque;
     };
     for (size_t b = 0; b < blocks; ++b) {
-        const std::byte* blk = pixels.data() + b * 16;
+        const std::byte* blk = pixels.data() + b * blockBytes;
         if (format == assets::TextureFormat::Dxt1) {
             unsigned c0 =
                 static_cast<unsigned char>(blk[0]) | (static_cast<unsigned char>(blk[1]) << 8);
@@ -75,9 +77,15 @@ bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std:
     double mean = sum / static_cast<double>(count);
     double midFrac = static_cast<double>(mid) / static_cast<double>(count);
     double zeroFrac = static_cast<double>(zero) / static_cast<double>(count);
+    (void)mean;
     if (midFrac >= 0.6) return false;  // smooth gradient blend mask: opaque
     if (format == assets::TextureFormat::Dxt1) return zeroFrac >= 0.02;
-    return mean >= 0.5 || midFrac < 0.5;
+    // Bimodal cutout only: a substantial opaque fraction AND a clear
+    // fraction. DXT3/5 building textures often carry a low-valued
+    // mask/spec alpha channel (max < 0.95, no opaque texels) — those
+    // are opaque colour detail, not transparency.
+    double opaqueFrac = static_cast<double>(opaque) / static_cast<double>(count);
+    return opaqueFrac > 0.02 && zeroFrac > 0.02;
 }
 
 CarPartTexturePick pickCarPartTexture(const assets::GeometryPart& part, const std::string& car,

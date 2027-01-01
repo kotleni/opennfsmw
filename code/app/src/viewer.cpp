@@ -349,6 +349,11 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
             camMx.z = std::max(camMx.z, p.z);
         }
         int eff = static_cast<int>(part.effectId);
+        // Track effect-5 groups are matte building facades carrying no
+        // light-material record; the GlossyWindow ramp (no ambient
+        // term) shades them near-black. Render them with the world
+        // family instead (eff4 keeps the car-family shading).
+        if (eff == 5) eff = 0;
         std::uint64_t nId = 0, sId = 0;
         if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
             if (auto it = textureByHash.find(part.textureHashes[1]); it != textureByHash.end())
@@ -358,15 +363,31 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         }
         render::MeshData& out = merged[{textureId, nId, sId, eff}];
         out.effectId = eff;
+        bool matResolved = false;
         if (part.lightMaterialHash != 0) {
-            if (auto it = trackLightMats.find(part.lightMaterialHash); it != trackLightMats.end())
+            if (auto it = trackLightMats.find(part.lightMaterialHash); it != trackLightMats.end()) {
                 out.material = it->second;
+                matResolved = true;
+            }
         }
+        // Track effect-4/5 groups carry no light-material hash in the
+        // data (0xFF/none): fall back to a bright ramp instead of zero
+        // ramps, which shade pure black. (The dark car-glass ramp is
+        // wrong here: these are diffuse building facades.)
+        if (!matResolved && (part.effectId == 5 || part.effectId == 4))
+            out.material = defaultCarMaterialParams();
         std::uint32_t offset = static_cast<std::uint32_t>(out.positions.size());
         out.positions.insert(out.positions.end(), part.positions.begin(), part.positions.end());
         out.normals.insert(out.normals.end(), part.normals.begin(), part.normals.end());
         out.uvs.insert(out.uvs.end(), part.uvs.begin(), part.uvs.end());
-        out.colors.insert(out.colors.end(), part.colors.begin(), part.colors.end());
+        if (!matResolved && (part.effectId == 5 || part.effectId == 4)) {
+            // Family 4/5 vertex stage scales the ramp by clamp(2*vertex.r);
+            // track facade vertex colours are near zero, which would
+            // crush the fallback ramp to black. Force a white base.
+            out.colors.insert(out.colors.end(), part.positions.size(), core::Vec3{1, 1, 1});
+        } else {
+            out.colors.insert(out.colors.end(), part.colors.begin(), part.colors.end());
+        }
         out.colorAlphas.insert(out.colorAlphas.end(), part.colorAlphas.begin(), part.colorAlphas.end());
         out.tangents.insert(out.tangents.end(), part.tangents.begin(), part.tangents.end());
         out.uvs1.insert(out.uvs1.end(), part.uvs1.begin(), part.uvs1.end());
