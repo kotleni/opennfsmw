@@ -14,8 +14,9 @@ enum class SoundEvent { UiClick, EngineStart, EngineStop, Collision, Count };
 
 // Continuous loop voices driven per frame by gameplay state. Samples are
 // supplied as encoded in-memory blobs (wav/mp3/flac/vorbis for the
-// miniaudio backend); the game's own MUS/ABK codec is not decoded yet,
-// so loading EA banks fails gracefully and the voice stays silent.
+// miniaudio backend); game ABK banks are decoded to WAV by the assets
+// layer (EA-XA) before loading, and loading fails gracefully silent
+// when a bank cannot be decoded.
 enum class LoopVoice { Engine, Skid, SkidLoose, Music, Count };
 
 struct AudioDesc {

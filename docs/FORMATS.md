@@ -191,7 +191,34 @@ sand 45, golf_green 102 (straight-line; lateral grip differs).
 - `.mus` (`fa ce a5 8c` + zeros; `SOUND/PFDATA/MW_Music.mus`, 534 MB) —
   music stream, layout TBD.
 - `.vp6` (`MVhd` …) EA VP6 video — decode only if frontend needs it.
-- `.abk` (`ABKC`), `.gin` (`Gnsu`) — audio banks/grains, layout TBD.
+- `.abk` (`ABKC`) — sample banks (confirmed): header u32 at +0x20 is the
+  `BNKl` offset; BNKl v5 has u16 sound count at +6 (incl. dummy entry 0)
+  and per-sound u32 relative offsets from +0x14 (each relative to its own
+  slot; 0 = dummy). Each sound header is a bare PT tag stream (below);
+  per-channel data offsets (tags 0x88..) are relative to the BNKl start.
+- `.gin` (`Gnsu`) — granular engine loops (layout confirmed, synth not
+  implemented): f32 min/max frequency at +8/+12, segment/cycle/sample
+  counts and rate at +0x10..0x1C, then freq/cycle position tables;
+  sample data is EA-XAS (below).
+- PT tag stream (inside SCHl payloads and bare in ABK sounds):
+  `PT` + u16le platform (0 = PC), then tags until 0xFF: 0xFC..0xFE are
+  bare bytes; others are u8 length + big-endian unsigned value (len
+  0xFF = u32be length, then skip). Key tags: 0x82 channels (default 1),
+  0x84 sample rate (PC default 22050), 0x85 samples/channel, 0x86/0x87
+  loop start/end (stored end + 1 = exclusive), 0x88.. channel data
+  offsets, 0xA0 codec (0x0A EA-XA, 0x04/0x16 MicroTalk).
+- EA-XA samples (confirmed, decoded in `code/assets/src/audio_decode.cpp`):
+  28 samples/frame per channel. Info byte 0xEE = PCM frame (61 bytes:
+  two BE history words, then 28 BE s16). Otherwise a 15-byte ADPCM
+  frame: coefficients by info high nibble from
+  T = [0,240,460,392,0,0,-208,-220,0,1,3,4,7,8,10,11,0,-1,-3,-4]
+  (c1=T[i], c2=T[i+4]), shift = (info&0xF)+8, high nibble first,
+  s = clamp((sign4(nibble)<<(28-shift) + c1*h1 + c2*h2) >> 8).
+  History persists across frames/blocks. SCHl segments carry the same
+  frames inside SCDl blocks (u32 samples + per-channel offsets after
+  the 8-byte chunk header). Engine banks hold 8 full-loop sounds
+  (off/on-throttle layers + redline), skid banks 5; runtime crossfade
+  graphs live in the banks' AEMS modules (not reproduced yet).
 - `.dyn`, `.mxb`, `.evt`, `.mpf`, `.hoo`, `.fx`, `.loc`, `.csi`, locales — TBD.
 
 ### 3.6 Car geometry (`CARS/*/GEOMETRY.BIN`) — confirmed
