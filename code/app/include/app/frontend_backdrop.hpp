@@ -15,8 +15,8 @@ namespace nfsmw::app {
 
 // 3D menu backdrop: one FRONTEND/PLATFORMS stage plus the hero car,
 // rendered behind the 2D frontend plane. The screen name selects the
-// platform and the FE_ATTRIB camera angle; FE_BD_PLATFORM
-// forces a platform and FE_CAM_* env vars override camera fields.
+// platform and the FE_ATTRIB camera angle; FE_BD_PLATFORM forces a
+// platform and FE_CAM_* env vars override camera fields.
 // Stages and cars are loaded lazily and cached by path/name.
 class FrontendBackdrop {
    public:

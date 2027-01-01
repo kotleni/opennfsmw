@@ -32,14 +32,14 @@ int trailingNumber(const std::string& name) {
     }
 }
 
-} // namespace
+}  // namespace
 
 std::optional<RaceRoute> loadRaceRoute(fs::IFileSystem& fs) {
- // TRACKS/L2RA.BUN chunk 0x34250: 24-byte header, then 164-byte
- // named-object records ([11,11] tag, 16-byte name at +8, Vec3
- // position at +88, object id at +132). Checkpoint records carry
- // "_CP_" in the name (BLOOM_CP_01..37 on L2RA); CT/TC records are
- // other gameplay markers and are ignored here.
+    // TRACKS/L2RA.BUN chunk 0x34250: 24-byte header, then 164-byte
+    // named-object records ([11,11] tag, 16-byte name at +8, Vec3
+    // position at +88, object id at +132). Checkpoint records carry
+    // "_CP_" in the name (BLOOM_CP_01..37 on L2RA); CT/TC records are
+    // other gameplay markers and are ignored here.
     constexpr size_t kHeader = 24;
     constexpr size_t kRecord = 164;
     constexpr size_t kNameOff = 8;
@@ -87,11 +87,11 @@ std::optional<RaceRoute> loadRaceRoute(fs::IFileSystem& fs) {
     }
     std::sort(route.checkpoints.begin(), route.checkpoints.end(),
               [](const RaceCheckpoint& a, const RaceCheckpoint& b) { return a.number < b.number; });
- // Start line: wall-segment probes from each CP (20 m, 8 directions)
- // show CP01/CP02 enclosed on all sides (covered cutting) and CP03
- // facing a parking-garage gate, while CP06 has only the two roadside
- // barriers. The loop is therefore rotated to start at CP06; the
- // cyclic order itself is unchanged.
+    // Start line: wall-segment probes from each CP (20 m, 8 directions)
+    // show CP01/CP02 enclosed on all sides (covered cutting) and CP03
+    // facing a parking-garage gate, while CP06 has only the two roadside
+    // barriers. The loop is therefore rotated to start at CP06; the
+    // cyclic order itself is unchanged.
     auto startIt = std::find_if(route.checkpoints.begin(), route.checkpoints.end(),
                                 [](const RaceCheckpoint& c) { return c.number == 6; });
     if (startIt != route.checkpoints.end() && startIt != route.checkpoints.begin())
@@ -137,4 +137,4 @@ core::Vec3 routePoint(const RaceRoute& route, float s, float lateral, float& yaw
     return {a.x + dx * t - uy * lateral, a.y + dy * t + ux * lateral, a.z + (b.z - a.z) * t};
 }
 
-} // namespace nfsmw::app
+}  // namespace nfsmw::app

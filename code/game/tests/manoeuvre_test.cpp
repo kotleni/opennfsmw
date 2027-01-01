@@ -10,19 +10,19 @@
 // regressions in behaviour do.
 //
 // Baselines (Punto, real surfaces; update on intentional physics changes):
-// straight-line 5s: asphalt 142.4km/h/100.1m, grass 101.8/83.3,
-// sand 44.9/33.4, golf_green 101.6/68.4
-// brake dive: 110.1->20.1km/h in 1.5s, minPitch -0.0076rad
-// steady turn: 102.7km/h entry, maxAbsRoll 0.0098rad,
-// finalYawRate 0.726rad/s, finalSpeed 125.5km/h
-// landing: finalZ 0.000m (minZ -0.213m), pitch -0.0008rad,
-// roll 0.0000rad, grounded, x drift +11.4m
-// handbrake drift: 90.6km/h entry, peakAbsYawRate 1.168rad/s,
-// peakDrift 1.00, finalDrift 0.00, finalSpeed 34.5km/h
-// coast-down 5s: asphalt 100.1->18.3km/h (drop 81.8),
-// grass 100.1->42.5km/h (drop 57.6; ellipse-capped
-// engine braking + DRIVE_GRIP scaling, per binary
-// tire model with no rolling-resistance drag term)
+//   straight-line 5s:   asphalt 142.4km/h/100.1m, grass 101.8/83.3,
+//                       sand 44.9/33.4, golf_green 101.6/68.4
+//   brake dive:         110.1->20.1km/h in 1.5s, minPitch -0.0076rad
+//   steady turn:        102.7km/h entry, maxAbsRoll 0.0098rad,
+//                       finalYawRate 0.726rad/s, finalSpeed 125.5km/h
+//   landing:            finalZ 0.000m (minZ -0.213m), pitch -0.0008rad,
+//                       roll 0.0000rad, grounded, x drift +11.4m
+//   handbrake drift:    90.6km/h entry, peakAbsYawRate 1.168rad/s,
+//                       peakDrift 1.00, finalDrift 0.00, finalSpeed 34.5km/h
+//   coast-down 5s:      asphalt 100.1->18.3km/h (drop 81.8),
+//                       grass 100.1->42.5km/h (drop 57.6; ellipse-capped
+//                       engine braking + DRIVE_GRIP scaling, per binary
+//                       tire model with no rolling-resistance drag term)
 
 #include <algorithm>
 #include <assets/vpak.hpp>
@@ -60,7 +60,7 @@ struct Suite {
     }
 };
 
-// Required surfaces; knownHash is the fallback collection key .
+// Required surfaces; knownHash is the fallback collection key.
 struct NamedSurface {
     const char* name;
     std::uint32_t knownHash;
@@ -251,9 +251,9 @@ void handbrakeDrift(Suite& suite, const game::VehicleParams& params,
         peakAbsYaw = std::max(peakAbsYaw, std::abs(veh.state().yawVelocity));
         peakDrift = std::max(peakDrift, veh.driftFactor());
     });
- // Drift factor is a during-the-manoeuvre state: it decays once
- // bodySpeed falls below the 13.4 m/s drift threshold, so peak (not
- // final) drift is what must exceed 0.5. Final drift is reported.
+    // Drift factor is a during-the-manoeuvre state: it decays once
+    // bodySpeed falls below the 13.4 m/s drift threshold, so peak (not
+    // final) drift is what must exceed 0.5. Final drift is reported.
     const bool ok =
         finite(peakAbsYaw) && peakAbsYaw > 0.3f && finite(peakDrift) && peakDrift > 0.5f;
     suite.expect(ok, "handbrake_drift",
@@ -293,9 +293,9 @@ void coastDownCheck(Suite& suite, const game::VehicleParams& params,
                              "grass {:.1f}->{:.1f}km/h (drop {:.1f}, reached100={})",
                              a.startSpeed, a.finalSpeed, dropA, a.reached ? "yes" : "no",
                              g.startSpeed, g.finalSpeed, dropG, g.reached ? "yes" : "no"));
- // Binary model: engine braking is ellipse-capped and post-cap
- // drive-scaled, so grass (DRIVE_GRIP 0.7) decelerates LESS than
- // asphalt when coasting (no rolling-resistance drag term).
+    // Binary model: engine braking is ellipse-capped and post-cap
+    // drive-scaled, so grass (DRIVE_GRIP 0.7) decelerates LESS than
+    // asphalt when coasting (no rolling-resistance drag term).
     suite.expect(
         finite(g.finalSpeed) && finite(a.finalSpeed) && g.finalSpeed > a.finalSpeed,
         "coast_down/grass_slower",
@@ -303,7 +303,7 @@ void coastDownCheck(Suite& suite, const game::VehicleParams& params,
                     g.finalSpeed, a.finalSpeed));
 }
 
-} // namespace
+}  // namespace
 
 int main(int argc, char** argv) {
     std::string gameDir = "game";
@@ -336,7 +336,7 @@ int main(int argc, char** argv) {
         suite.expect(false, "load/punto_tuning", "loadCarTuning(attributes, \"punto\") not found");
         return suite.summary();
     }
- // Field mapping mirrors code/app/src/drive.cpp (makeVehicle params).
+    // Field mapping mirrors code/app/src/drive.cpp (makeVehicle params).
     game::VehicleParams params;
     params.massKg = tuning->massKg;
     params.torqueCurve = tuning->torqueCurve;

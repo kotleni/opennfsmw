@@ -6,9 +6,8 @@
 
 namespace nfsmw::net {
 
-// Placeholder interface only. The original game's LAN lobby
-// (server.dll/server.cfg) is out of scope until multiplayer is
-// scoped separately.
+// Interface only; no transport implementation yet. The original
+// game's LAN lobby (server.dll/server.cfg) is out of scope.
 class INetworkSession {
    public:
     virtual ~INetworkSession() = default;
@@ -17,4 +16,4 @@ class INetworkSession {
     virtual bool connected() const = 0;
 };
 
-} // namespace nfsmw::net
+}  // namespace nfsmw::net

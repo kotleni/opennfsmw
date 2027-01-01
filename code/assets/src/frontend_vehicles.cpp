@@ -160,7 +160,7 @@ std::vector<FrontendVehicle> loadFrontendVehicles(const fs::IFileSystem& fileSys
         c.layoutBin = feVault.pointerValue(0, e.recordOff + 28, rd32(e.record + 28));
         colls[c.key] = c;
     }
-    auto fieldAt = [&](const CollLite& c, std::uint32_t fieldHash) -> const FieldDefLite* {
+    auto fieldAt = [&](const CollLite&, std::uint32_t fieldHash) -> const FieldDefLite* {
         auto it = frontendFields.find(fieldHash);
         return it == frontendFields.end() ? nullptr : &it->second;
     };

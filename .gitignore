@@ -18,3 +18,10 @@ save/
 # Ghidra project databases (large, machine-local)
 *.gpr
 *.rep/
+
+# Editor/OS noise
+.DS_Store
+*.swp
+.vscode/
+.idea/
+compile_commands.json

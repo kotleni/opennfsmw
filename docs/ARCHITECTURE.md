@@ -37,7 +37,7 @@ drop-in addition rather than a rewrite.
 | `code/app` | entry point, config (game dir autodetect: `./game`, `-game-dir`), fixed-timestep loop, backend factories | — |
 | `code/core` | logging, own math (Vec3/Mat4/Quat), time, event queue | none (header-light, portable) |
 | `code/platform` | window creation, input events, GL context | `platform_sdl3` (SDL3) |
-| `code/render` | scene submission, meshes/textures, draw | `render_gl` (OpenGL via SDL proc-address loader, lambert shader), `render_null` (headless), Vulkan later behind same `IRenderer` |
+| `code/render` | scene submission, meshes/textures, draw | `render_gl` (OpenGL via SDL proc-address loader, original-family GLSL materials, env/shadow/reflection/post passes), `render_null` (headless), Vulkan would join behind the same `IRenderer` |
 | `code/audio` | music/SFX playback, streaming | `audio_miniaudio` |
 | `code/fs` | virtual FS: mount loose dirs and archive files, list/read entries | loose; archives (chunk-stream `.bun/.bin`, `.big` SCHl segments, JDLZ/VPAK raw) behind `openArchive` + `ArchiveFileSystem` |
 | `code/assets` | format parsers producing engine-side data (car geometry submeshes, decoded DXT textures) | pure parsers, no GL/SDL headers |
@@ -47,10 +47,9 @@ drop-in addition rather than a rewrite.
 
 ## Key design decisions
 
-- **Filesystem first.** The milestone3 milestone is loaders + ImGui
-  asset browser, so `IFileSystem` and archive readers land before any
-  real rendering. Tools (`bigtool` etc.) reuse the same `code/fs` and
-  `code/assets` code as the engine.
+- **Filesystem first.** Loaders and the ImGui asset browser came
+  before real rendering, so `IFileSystem` and archive readers are
+  shared by the engine and tools (`bigtool` etc.).
 - **Parsers are backend-free.** Assets parse into plain structs;
   uploading to GPU/audio happens in the drivers. Parser unit
   verification uses synthetic buffers, never EA data.
@@ -62,6 +61,8 @@ drop-in addition rather than a rewrite.
   `docs/FORMATS.md` from observation (hexdump + Ghidra on
   `speed.exe`); no EA code or assets enter the repo.
 
-Status: done — extraction, scaffold, archive readers +
-browser, car geometry/texture parsers + textured viewer (pivot
-transforms and per-material binding pending). See `docs/ROADMAP.md`.
+Status: extraction, archive readers + browser, geometry/texture
+parsers, textured car/track viewers, frontend runner with 3D menu
+backdrops, drive/race modes over the tuning-database physics, and
+the original-family renderer (env cubemaps, shadow maps, post
+grade). See `docs/ROADMAP.md` for the development history.

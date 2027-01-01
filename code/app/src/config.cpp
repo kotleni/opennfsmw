@@ -14,7 +14,7 @@ const char* kUsage =
     "  --smoke-test     headless check of renderer/audio/game-dir/archives/car, then exit\n"
     "  --game-dir PATH  original game data dir (default: autodetect, see docs/BUILD.md)\n"
     "  --frames N       quit after N frames (default: run until Esc/close)\n"
-    "  --renderer API   null | gl (default) | vulkan (not implemented yet)\n"
+    "  --renderer API   null | gl (default) | vulkan (unsupported, falls back to null)\n"
     "  --viewer         orbit-viewer for car geometry (drag/wheel/R) [default on]\n"
     "  --no-viewer      empty debug shell instead of the car viewer\n"
     "  --car NAME       car directory under CARS/ (default: PUNTO)\n"

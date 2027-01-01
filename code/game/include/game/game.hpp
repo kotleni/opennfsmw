@@ -10,12 +10,12 @@ namespace nfsmw::game {
 
 struct GameStats {
     std::string gameDir;
- std::uint64_t payloadFiles = 0; // files under game/, excluding _iso/
- std::uint64_t ticks = 0; // fixed-step updates run
+    std::uint64_t payloadFiles = 0;  // files under game/, excluding _iso/
+    std::uint64_t ticks = 0;         // fixed-step updates run
     double simTime = 0.0;
 };
 
-// Minimal game shell: mounts the game directory and validates
+// Game shell: mounts the game directory and validates
 // the payload. World/physics/frontend arrive in Milestones.
 class Game {
    public:
@@ -33,4 +33,4 @@ class Game {
     bool ready_ = false;
 };
 
-} // namespace nfsmw::game
+}  // namespace nfsmw::game

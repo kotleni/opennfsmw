@@ -69,7 +69,7 @@ class MiniaudioEngine final : public IAudioEngine {
 
     float masterVolume() const override { return volume_; }
 
-    void play(SoundEvent) override { ++playCount_; }  // sample mapping lands in milestone
+    void play(SoundEvent) override { ++playCount_; }  // events are counted, not yet played
 
     std::uint64_t playCount() const override { return playCount_; }
 

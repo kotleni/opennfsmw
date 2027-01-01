@@ -58,13 +58,12 @@ code/        engine (app, core, platform, render, audio, fs, assets,
              game, debugui, net)
 tools/       extract_iso.py, inventory.py (+ later C++ asset tools)
 docs/        BUILD, ARCHITECTURE, FORMATS, ROADMAP, ASSET_INVENTORY
-thirdparty/  vendored libs (pinned, with LICENSEs) — added from milestone
+thirdparty/  vendored libs (pinned, with LICENSEs)
 game/        extracted original data — gitignored, never commit
 build/       CMake build dir — gitignored
 ```
 
-`code/` CMake scaffold landed in milestone (`code/assets` follows in
-milestone); driver implementations live next to their subsystem, e.g.
+Driver implementations live next to their subsystem, e.g.
 `code/render/gl/`, `code/audio/miniaudio/`, `code/platform/src/` (SDL).
 
 ## Workflow

@@ -86,8 +86,7 @@ class RaceController {
     bool wrongWay() const { return wrongWay_; }
     int positionEstimate() const { return positionEstimate_; }
     int trafficCount() const { return static_cast<int>(traffic_.size()); }
- // Pursuit stub: no cop AI in this slice; heat stays 0 until a
- // pursuit controller drives it .
+    // Pursuit heat: no cop AI in this slice, so heat stays 0.
     int heatLevel() const { return heatLevel_; }
 
    private:
@@ -143,4 +142,4 @@ class RaceController {
     std::unordered_map<std::string, std::uint64_t> textCache_;
 };
 
-} // namespace nfsmw::app
+}  // namespace nfsmw::app

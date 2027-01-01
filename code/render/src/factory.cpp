@@ -14,7 +14,7 @@ std::unique_ptr<IRenderer> createRenderer(RenderAPI api) {
         case RenderAPI::OpenGL:
             return std::make_unique<GlRenderer>();
         case RenderAPI::Vulkan:
-            core::logWarn("vulkan renderer not implemented yet, falling back to null");
+            core::logWarn("vulkan renderer unsupported, falling back to null");
             return std::make_unique<NullRenderer>();
     }
     return std::make_unique<NullRenderer>();

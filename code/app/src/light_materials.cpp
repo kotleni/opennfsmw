@@ -216,10 +216,7 @@ ShadowCamera shadowCameraFitted(const core::Mat4& view, const core::Mat4& proj,
                         obbModel.m[14]};
                 addPointView(transformPoint(world));
             }
-    // World-space basis axes (for ortho extents + light placement).
-    core::Vec3 axisR{r.x * vm[0] + r.y * vm[1] + r.z * vm[2],
-                     r.x * vm[4] + r.y * vm[5] + r.z * vm[6],
-                     r.x * vm[8] + r.y * vm[9] + r.z * vm[10]};
+    // World-space up axis (for ortho extents + light placement).
     core::Vec3 axisU{u.x * vm[0] + u.y * vm[1] + u.z * vm[2],
                      u.x * vm[4] + u.y * vm[5] + u.z * vm[6],
                      u.x * vm[8] + u.y * vm[9] + u.z * vm[10]};

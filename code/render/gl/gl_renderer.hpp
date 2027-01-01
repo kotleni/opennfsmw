@@ -8,7 +8,7 @@
 
 namespace nfsmw::render {
 
-// OpenGL driver: lambert-shaded textured triangle meshes.
+// OpenGL driver: textured triangle meshes, original-family materials.
 // A Vulkan driver can replace this behind the same IRenderer interface.
 class GlRenderer final : public IRenderer {
    public:

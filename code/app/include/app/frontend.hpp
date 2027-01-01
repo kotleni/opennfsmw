@@ -67,7 +67,8 @@ class FrontendRunner {
         bool hasOptionTitle = false;
         core::Vec3 optionTitlePos;
         float optionTitleScale = 1;
-        // Scrp VM settled at build.
+        // Scrp VM settled at build (static settled rendering;
+        // per-frame playback needs dynamic meshes, deferred).
         std::unique_ptr<FrontendVM> vm;
         std::vector<FEPropStore> vmInitProps;
     };

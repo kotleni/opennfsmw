@@ -178,8 +178,8 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
     }
     active_ = true;
     if (audioEngine_) {
-        // Per-car CAR_NN bank mapping is not in attributes.bin; CAR_00 is
-        // the placeholder candidate until the MUS/ABK codec lands.
+        // Per-car CAR_NN bank mapping is not in attributes.bin; CAR_00
+        // is used until the MUS/ABK codec lands.
         loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Engine,
                       "SOUND/ENGINE/CAR_00_ENG_MB_EE.abk");
         loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Skid, "SOUND/SKIDS/SKID_BIG_MB.abk");

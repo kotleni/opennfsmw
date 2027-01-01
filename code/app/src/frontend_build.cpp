@@ -96,7 +96,7 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
     std::unordered_map<std::uint32_t, int> indexByOp;
     for (int i = 0; i < static_cast<int>(objs.size()); ++i) indexByOp[objs[i].hashOP] = i;
     // Scrp VM: INIT applied at build, then settled through chained
-    // follow-on states.
+    // follow-on states (static settled rendering).
     FrontendVM vm;
     vm.build(*screen);
     built.vmInitProps.reserve(objs.size());

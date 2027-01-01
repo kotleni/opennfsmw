@@ -25,7 +25,7 @@ class IFileSystem {
 };
 
 // Plain directory on disk. Paths escaping the root (../) are rejected.
-// Archive-backed mounts (BIG etc.) implement the same interface in milestone
+// Archive-backed mounts (BIG etc.) implement the same interface.
 std::unique_ptr<IFileSystem> createLooseFileSystem(std::filesystem::path root);
 
 }  // namespace nfsmw::fs

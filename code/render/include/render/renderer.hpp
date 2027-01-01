@@ -10,7 +10,7 @@
 
 namespace nfsmw::render {
 
-// Vulkan joins later behind this same interface.
+// Vulkan is not implemented yet; it would join behind this interface.
 enum class RenderAPI { Null, OpenGL, Vulkan };
 
 struct RendererDesc {

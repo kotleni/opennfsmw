@@ -9,7 +9,8 @@ namespace {
 
 // SCHl segment stream (.big audio banks): sequence of sample segments,
 // each made of 4-char chunks [id4][u32 totalSize] SCHl..SCEl, separated
-// by zero padding. Only the segment framing is decoded; any unrecognized remainder becomes one raw entry.
+// by zero padding. Only the segment framing is decoded here; any
+// unrecognized remainder becomes one raw entry.
 class BigArchive final : public IArchive {
    public:
     explicit BigArchive(std::vector<std::byte>&& data) : data_(std::move(data)) { parse(); }

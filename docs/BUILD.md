@@ -2,12 +2,12 @@
 
 ## Prerequisites
 
-milestone extraction needs only Python 3 (standard library alone —
-no pip packages, no `sudo`).
+Extraction needs only Python 3 (standard library alone — no pip
+packages, no `sudo`).
 
-The C++ build needs, on Arch Linux: `cmake`, `gcc` or
-`clang`, system **SDL3** and Mesa OpenGL — that's all. Small libraries
-are vendored (see table below), not installed. Ghidra (optional, for
+The C++ build needs, on Arch Linux: `cmake`, `gcc` or `clang`,
+system **SDL3** and Mesa OpenGL — that's all. Small libraries are
+vendored (see table below), not installed. Ghidra (optional, for
 format research on `speed.exe`) is used standalone; its project
 database stays outside the repo.
 
@@ -66,7 +66,7 @@ no audio device is *not* a failure).
 Headless GL check without a display:
 `SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 60`.
 
-Archive tool:
+Archive tool (paths relative to cwd):
 
 ```bash
 ./build/release/bigtool list game/CARS/911GT2/GEOMETRY.BIN
@@ -82,8 +82,8 @@ reads; exit code 4 = archive check failed, 5 = car parse failed.
 
 Car viewer:
 
-The interactive default since milestone is the car viewer (drag to
-orbit, wheel zoom, R reset); `--no-viewer` gives the empty debug shell:
+The interactive default is the car viewer (drag to orbit, wheel
+zoom, R reset); `--no-viewer` gives the empty debug shell:
 
 ```bash
 ./build/release/opennfsmw                                  # viewer + debug panel (Esc closes)
@@ -95,23 +95,22 @@ SDL_VIDEODRIVER=offscreen ./build/release/opennfsmw --frames 30 --screenshot bui
 ```
 
 Track mode renders `TRACKS/STREAML2RA.BUN` placed by scenery
-instances (77,783 instances; textures not yet decoded — raw DXT
-TOC pending, see FORMATS 3.8). `--dist`/`--cam-target`/`--pitch`
-override the orbit camera (target height snapped to the grid).
+instances (77,783 instances) with decoded textures bound per
+part. `--dist`/`--cam-target`/`--pitch` override the orbit camera
+(target height snapped to the grid).
 
-Textures are decoded (JDLZ + DXT1/DXT3) and bound per part by
-material hash (geometry `0x134012` → trailer hash). `--texture NAME`
-forces one texture for all parts, `--texture NONE` gives clay
-shading. Only the best LOD (`_A`) per part group is rendered and
-`DAMAGE*` variants are hidden unless `--damage` is given.
-Tire/brake parts render at the origin (pivot transforms pending,
-FORMATS 3.6); template textures look dark without paint tinting.
+Textures are decoded (JDLZ + DXT1/DXT3/DXT5, raw bundles) and
+bound per part by material hash. `--texture NAME` forces one
+texture for all parts, `--texture NONE` gives clay shading. Only
+the best LOD (`_A`) per part group is rendered and `DAMAGE*`
+variants are hidden unless `--damage` is given. Tire/brake parts
+are placed by measured wheel-arch geometry (FORMATS 3.6).
 
 ## Vendored dependencies
 
 Policy: system SDL3/Mesa only; everything small vendored into
 `thirdparty/` at a pinned version with its upstream license, never
-modified in place (see `AGENTS.md`). Entries appear here as they land:
+modified in place (see `AGENTS.md`):
 
 | Library | Version | Source | License | Used by |
 |---|---|---|---|---|

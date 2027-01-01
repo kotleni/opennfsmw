@@ -66,7 +66,7 @@ By extension (payload): `.bin` ×690, `.abk` ×301, `.gin` ×160,
 
 ## 3. Container/codec observations
 
-### 3.1 `.bun` / most `.bin`: recursive chunk stream (confirmed, milestone)
+### 3.1 `.bun` / most `.bin`: recursive chunk stream (confirmed)
 
 A `.bun`/`.bin` file is a sequence of chunks tiling the file exactly:
 
@@ -89,7 +89,7 @@ u32 type (LE) | u32 payloadSize (LE) | payload[payloadSize]
 - Inside leaf payloads live the real sub-formats: geometry, textures,
   names (`GEOMETRY.BIN`/`DEFAULT` name chunks), paths
   (`Global\GlobalMessageTextures.tpk` inside a `0x33310001` leaf).
-  Decoding those is milestone 86 `.bin` files are empty (0 bytes —
+  Decoding those is separate work. 86 `.bin` files are empty (0 bytes —
   placeholder entries, e.g. `CARS/*/VINYLS.BIN` for some cars).
 
 ### 3.2 `.big` (×2): SCHl sample-segment stream (framing confirmed)
@@ -104,14 +104,14 @@ SCHl(32|36) SCCl(12) SCDl(...) xN SCEl(8)  [zero padding]  SCHl ...
 
 - Each `SCHl…SCEl` run is one sample segment (first segment of
   copspeech = 108,404 bytes, 296 `SCDl` blocks). Our reader lists
-  segments `sample_00000…`; sample/codec semantics are milestone
+  segments `sample_00000…`; sample/codec semantics are not yet decoded.
 - After 80 segments in copspeech (34 in NISAudio) the stream changes
   character (index-like tables: `HrIn…` patterns, `0xff` runs) — that
   region and beyond is exposed as one raw `trailing_00080` entry.
   Segment framing is proven only up to that point (hypothesis: an
   index section follows the samples; TBD when audio is tackled).
 
-### 3.3 `.lzc`: JDLZ (algorithm confirmed, milestone)
+### 3.3 `.lzc`: JDLZ (algorithm confirmed)
 
 16-byte header: `JDLZ`, version byte `0x02`, `u16 0x10`, `u16 0`,
 `u32 decompressedSize`, `u32 totalCompressedSize` (incl. header).
@@ -165,7 +165,8 @@ keyed by collection hash) load the same way. Verified values:
 asphalt 1.0/1.0/1.0, grass 0.6/0.7/6.0, golf_rough 0.5/0.6/6.0,
 golf_green 0.25/0.5/0.1, sand 1.0/0.25/30.0 (LAT/DRV/RR; GF=1.0 on
 every drivable surface). The Vector4 field is particle colour.
-Binary tire structure (confirmed by decompilation): the per-axle coefficient tables are car-side tuning —
+Binary tire structure (confirmed by decompilation): the per-axle
+coefficient tables are car-side tuning —
 ellipse cap = STATIC_GRIP[axle] x GRIP_SCALE, slide force =
 DYNAMIC_GRIP[axle] (both x traction boost x pilot), lateral curve
 = table x GRIP_SCALE x boost x 2500 with no surface factor, brake

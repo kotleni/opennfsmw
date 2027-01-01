@@ -8,9 +8,8 @@
 
 namespace nfsmw::audio {
 
-// Semantic sound triggers. Drivers map these to real banks/samples once
-// the game audio assets are parsed; until then triggers are
-// counted by the driver.
+// Semantic sound triggers. Drivers map these to real banks/samples;
+// until then triggers are counted by the driver.
 enum class SoundEvent { UiClick, EngineStart, EngineStop, Collision, Count };
 
 // Continuous loop voices driven per frame by gameplay state. Samples are
