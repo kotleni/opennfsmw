@@ -166,7 +166,7 @@ CarPartTexturePick pickCarPartTexture(const assets::GeometryPart& part, const st
     for (std::uint32_t h : kPaintGenerated)
         if (part.diffuseHash == h) pick.paint = true;
     if (!pick.paint)
-        for (const char* kw : {"BODY", "HOOD", "BUMPER", "FENDER", "ROOF", "TRUNK", "MIRROR"})
+        for (const char* kw : {"BODY", "HOOD", "BUMPER", "FENDER", "ROOF", "TRUNK", "MIRROR", "SPOILER"})
             if (part.name.find(kw) != std::string::npos) pick.paint = true;
     return pick;
 }

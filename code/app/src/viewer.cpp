@@ -30,6 +30,74 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
         core::logError(std::format("viewer: no recognizable geometry in {}", geoPath));
         return false;
     }
+    // Hatch spoiler for the Punto: wings live in a separate archive
+    // (CARS/SPOILER_HATCH) and their pivot placement records are not
+    // parsed, so mount STYLE01 empirically on the rear hatch edge
+    // (highest bodywork verts near the rear). NFSMW_SPOILER_X/Z/PITCH
+    // tune the mount without rebuilds.
+    {
+        std::string lowerCar = car;
+        std::transform(lowerCar.begin(), lowerCar.end(), lowerCar.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lowerCar == "punto") {
+            if (auto spArc = fs::openArchive(fs, "CARS/SPOILER_HATCH/GEOMETRY.BIN")) {
+                if (auto spModel = assets::parseCarGeometry(*spArc, car)) {
+                    float mountX = -1.85f, mountZ = 1.28f;
+                    float bestZ = -1e30f;
+                    double sumX = 0.0;
+                    int nTop = 0;
+                    for (const assets::GeometryPart& part : model_->parts) {
+                        if (part.name.find("_BODY_") == std::string::npos &&
+                            part.name.find("_BASE_") == std::string::npos)
+                            continue;
+                        for (const core::Vec3& v : part.positions) {
+                            if (v.x < -1.5f && v.x > -2.15f && std::abs(v.y) < 0.55f && v.z > bestZ) {
+                                if (v.z > bestZ + 0.02f) {
+                                    bestZ = v.z;
+                                    sumX = v.x;
+                                    nTop = 1;
+                                } else {
+                                    sumX += v.x;
+                                    ++nTop;
+                                }
+                            }
+                        }
+                    }
+                    if (nTop > 0) {
+                        mountX = static_cast<float>(sumX / nTop);
+                        mountZ = bestZ;
+                    }
+                    auto envF = [](const char* name, float fallback) {
+                        const char* e = std::getenv(name);
+                        return e ? static_cast<float>(std::atof(e)) : fallback;
+                    };
+                    mountX += envF("NFSMW_SPOILER_X", 0.05f);
+                    mountZ += envF("NFSMW_SPOILER_Z", 0.07f);
+                    float pitch = envF("NFSMW_SPOILER_PITCH", -0.28f);
+                    float cp = std::cos(pitch), sp = std::sin(pitch);
+                    int added = 0;
+                    for (assets::GeometryPart& part : spModel->parts) {
+                        if (part.name.find("STYLE01") == std::string::npos) continue;
+                        if (part.name.size() < 2 || part.name.back() != 'A') continue;
+                        for (core::Vec3& v : part.positions) {
+                            float x = v.x * cp + v.z * sp;
+                            float z = -v.x * sp + v.z * cp;
+                            v = {x + mountX, v.y, z + mountZ};
+                        }
+                        for (core::Vec3& n : part.normals) {
+                            float x = n.x * cp + n.z * sp;
+                            float z = -n.x * sp + n.z * cp;
+                            n = core::Vec3{x, n.y, z}.normalized();
+                        }
+                        model_->parts.push_back(std::move(part));
+                        ++added;
+                    }
+                    core::logInfo(std::format("viewer: spoiler mounted at ({:.2f}, {:.2f}) pitch {:.2f} ({} parts)",
+                                              mountX, mountZ, pitch, added));
+                }
+            }
+        }
+    }
     // Upload every decoded car texture once, keyed by trailer hash.
     // --texture NAME forces a single texture; "NONE" disables; empty
     // selects per part by its 0x134012 hashes (auto material binding).
@@ -176,7 +244,9 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             if (kitPos != std::string::npos && kitPos + 5 < part.name.size() &&
                 part.name[kitPos + 5] != '0')
                 continue;
-            if (hasBaseSolid && part.name.find("_STYLE") != std::string::npos) continue;
+            if (hasBaseSolid && part.name.find("_STYLE") != std::string::npos &&
+                part.name.find("SPOILER") == std::string::npos)
+                continue;
         }
         if (part.name.size() > 2 && part.name[part.name.size() - 2] == '_' &&
             part.name.back() >= 'A' && part.name.back() <= 'Z') {

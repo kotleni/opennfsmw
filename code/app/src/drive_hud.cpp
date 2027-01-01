@@ -340,7 +340,7 @@ void DriveHud::updateMinimap(
     if (!world || roadDisc_ == 0) return;
     constexpr float kCanvasSpan = 384.0f;  // metres across the 256px canvas
     constexpr float kDisplaySpan = 256.0f; // metres across the disc
-    constexpr int kCanvas = 256;
+    constexpr int kCanvas = 512;
     const bool needCanvas = !canvasReady_ ||
                             std::abs(playerPos.x - canvasCentre_.x) > 64.0f ||
                             std::abs(playerPos.y - canvasCentre_.y) > 64.0f;
