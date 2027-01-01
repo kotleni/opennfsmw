@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <app/drive_hud.hpp>
 #include <assets/texture.hpp>
+#include <cmath>
 #include <core/log.hpp>
 #include <format>
 #include <fs/archive.hpp>
@@ -18,6 +19,13 @@ std::string upperOf(std::string s) {
     return s;
 }
 
+std::string stemOf(const std::string& path) {
+    size_t slash = path.find_last_of("/\\");
+    std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
+    size_t dot = file.find_last_of('.');
+    return dot == std::string::npos ? file : file.substr(0, dot);
+}
+
 core::Mat4 scaleMat(float sx, float sy, float sz) {
     core::Mat4 m = core::Mat4::identity();
     m.m[0] = sx;
@@ -26,16 +34,10 @@ core::Mat4 scaleMat(float sx, float sy, float sz) {
     return m;
 }
 
-std::string stemOf(const std::string& path) {
-    size_t slash = path.find_last_of("/\\");
-    std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
-    size_t dot = file.find_last_of('.');
-    return dot == std::string::npos ? file : file.substr(0, dot);
-}
-
-render::MeshData unitQuadMesh() {
+render::MeshData unitQuadMesh(float opacity) {
     render::MeshData mesh;
     mesh.transparent = true;
+    mesh.opacity = opacity;
     mesh.positions = {{-0.5f, -0.5f, 0}, {0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}, {-0.5f, 0.5f, 0}};
     mesh.normals.assign(4, core::Vec3{0, 0, 1});
     mesh.uvs = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
@@ -44,10 +46,82 @@ render::MeshData unitQuadMesh() {
     return mesh;
 }
 
+// Textured disc (fan), radius 0.5, UVs inscribed in the unit square.
+render::MeshData discMesh() {
+    render::MeshData mesh;
+    mesh.transparent = true;
+    constexpr int kSeg = 40;
+    mesh.positions.push_back({0, 0, 0});
+    mesh.normals.push_back({0, 0, 1});
+    mesh.uvs.push_back({0.5f, 0.5f});
+    mesh.colors.push_back({1, 1, 1});
+    for (int i = 0; i <= kSeg; ++i) {
+        float a = static_cast<float>(i) / kSeg * 2.0f * std::numbers::pi_v<float>;
+        float c = std::cos(a) * 0.5f, s = std::sin(a) * 0.5f;
+        mesh.positions.push_back({c, s, 0});
+        mesh.normals.push_back({0, 0, 1});
+        mesh.uvs.push_back({c + 0.5f, s + 0.5f});
+        mesh.colors.push_back({1, 1, 1});
+    }
+    for (int i = 1; i <= kSeg; ++i) {
+        std::uint32_t a = static_cast<std::uint32_t>(i);
+        mesh.indices.insert(mesh.indices.end(), {0, a, a + 1});
+    }
+    return mesh;
+}
+
+// Solid dial fill disc, radius 1 (scaled per draw), dark warm tint.
+render::MeshData fillDiscMesh() {
+    render::MeshData mesh;
+    mesh.transparent = true;
+    constexpr int kSeg = 40;
+    auto push = [&](core::Vec3 p) {
+        mesh.positions.push_back(p);
+        mesh.normals.push_back({0, 0, 1});
+        mesh.uvs.push_back({0, 0});
+        mesh.colors.push_back({0.13f, 0.105f, 0.065f});
+        mesh.colorAlphas.push_back(0.9f);
+    };
+    push({0, 0, 0});
+    for (int i = 0; i <= kSeg; ++i) {
+        float a = static_cast<float>(i) / kSeg * 2.0f * std::numbers::pi_v<float>;
+        push({std::cos(a), std::sin(a), 0});
+    }
+    for (int i = 1; i <= kSeg; ++i) {
+        std::uint32_t a = static_cast<std::uint32_t>(i);
+        mesh.indices.insert(mesh.indices.end(), {0, a, a + 1});
+    }
+    return mesh;
+}
+
+// Redline arc sector in design units around the origin: ring band
+// r 54..63 spanning phi -14..24 deg (cw from +x in y-down space,
+// ending at the max tick). Untextured red.
+render::MeshData redlineArcMesh() {
+    render::MeshData mesh;
+    mesh.transparent = true;
+    constexpr int kSeg = 10;
+    for (int i = 0; i <= kSeg; ++i) {
+        float phi = (-14.0f + 38.0f * static_cast<float>(i) / kSeg) * std::numbers::pi_v<float> / 180.0f;
+        for (float r : {54.0f, 63.0f}) {
+            mesh.positions.push_back({std::cos(phi) * r, std::sin(phi) * r, 0});
+            mesh.normals.push_back({0, 0, 1});
+            mesh.uvs.push_back({0, 0});
+            mesh.colors.push_back({0.85f, 0.08f, 0.08f});
+            mesh.colorAlphas.push_back(0.95f);
+        }
+    }
+    for (int i = 0; i < kSeg; ++i) {
+        std::uint32_t b = static_cast<std::uint32_t>(i * 2);
+        mesh.indices.insert(mesh.indices.end(), {b, b + 1, b + 2, b + 1, b + 3, b + 2});
+    }
+    return mesh;
+}
+
 // Needle geometry: the texture's pivot is its centre (counterweight
 // cap towards the top edge, needle tip at the bottom edge). Geometry
-// spans y -64..64 around the origin; drawNeedle rotates by pi + sweep
-// so the tip (+y end) follows the gauge sweep.
+// spans y -64..64 around the origin; drawNeedle rotates by the sweep
+// angle so the tip (+y end) follows the gauge sweep.
 render::MeshData needleMesh() {
     render::MeshData mesh;
     mesh.transparent = true;
@@ -86,24 +160,34 @@ std::uint64_t DriveHud::loadTexture(fs::IFileSystem& fs, render::IRenderer& rend
 }
 
 bool DriveHud::init(fs::IFileSystem& fs, render::IRenderer& renderer, float redlineRpm) {
-    backingTex_ = loadTexture(fs, renderer, "GLOBAL/HUDTEXRACE.BIN", "METER_BACKING", false);
+    backing2Tex_ = loadTexture(fs, renderer, "GLOBAL/HUDTEXRACE.BIN", "METER_BACKING2", false);
     const char* linesPrefix = redlineRpm <= 7500.0f   ? "7000_LINES"
                               : redlineRpm <= 8500.0f ? "8000_LINES"
                               : redlineRpm <= 9500.0f ? "9000_LINES"
                                                       : "10000_LINES";
+    linesMaxRpm_ = redlineRpm <= 7500.0f ? 7000.0f : redlineRpm <= 8500.0f ? 8000.0f
+                   : redlineRpm <= 9500.0f
+                       ? 9000.0f
+                       : 10000.0f;
     linesTex_ = loadTexture(fs, renderer, "GLOBAL/HUDS_Custom_00.bin", linesPrefix, true);
     needleTex_ = loadTexture(fs, renderer, "GLOBAL/HUDS_Custom_00.bin", "TACH_NEEDLE", true);
     shiftTex_ = loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "SHIFT_UP_ICON", false);
-    if (backingTex_ != 0 && needleTex_ != 0) {
-        unitQuad_ = renderer.uploadMesh(unitQuadMesh());
+    n20Tex_ = loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "N20_ICON", false);
+    minimapTex_ = loadTexture(fs, renderer, "GLOBAL/GlobalB.lzc", "MINIMAP_BACKING_COLOR", false);
+    playerIconTex_ = loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "MINIMAP_ICON_CAR", false);
+    if (backing2Tex_ != 0 && linesTex_ != 0 && needleTex_ != 0) {
+        unitQuad_ = renderer.uploadMesh(unitQuadMesh(1.0f));
+        rimDimQuad_ = renderer.uploadMesh(unitQuadMesh(0.24f));
         needleQuad_ = renderer.uploadMesh(needleMesh());
-        gaugeReady_ = unitQuad_ != 0 && needleQuad_ != 0;
+        discQuad_ = renderer.uploadMesh(discMesh());
+        fillDisc_ = renderer.uploadMesh(fillDiscMesh());
+        redlineArc_ = renderer.uploadMesh(redlineArcMesh());
+        gaugeReady_ = unitQuad_ != 0 && needleQuad_ != 0 && discQuad_ != 0 && fillDisc_ != 0;
     }
     if (!gaugeReady_) core::logWarn("drive hud: gauge textures unavailable, text-only HUD");
     else
-        core::logInfo(std::format("drive hud: gauges ready (lines {}, shift {})",
-                                  linesTex_ != 0 ? linesPrefix : "none",
-                                  shiftTex_ != 0 ? "yes" : "no"));
+        core::logInfo(std::format("drive hud: gauges ready (lines {}, minimap {})", linesPrefix,
+                                  minimapTex_ != 0 ? "yes" : "no"));
     initFont(fs, renderer);
     return gaugeReady_ || fontReady_;
 }
@@ -233,48 +317,83 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
     core::Mat4 proj =
         core::Mat4::orthographic(-halfW, halfW, kHalfHeight, -kHalfHeight, -1000.0f, 1000.0f);
     renderer.setDepthTestEnabled(false);
-    renderer.setTint({1, 1, 1});
-    renderer.setWireframe(false);
     float order = 0.0f;
-
-    auto drawQuad = [&](std::uint64_t tex, float cx, float cy, float w, float h) {
-        if (tex == 0 || unitQuad_ == 0) return;
-        core::Mat4 model = core::Mat4::translation({cx, cy, -1.0f + order * 0.05f}) *
-                           scaleMat(w, h, 1.0f);
+    auto zOf = [&]() { return -1.0f + order * 0.05f; };
+    auto drawMeshAt = [&](std::uint64_t meshId, std::uint64_t tex, const core::Mat4& model,
+                          const core::Vec3& tint) {
+        if (meshId == 0) return;
+        renderer.setTint(tint);
         renderer.setMatrices(core::Mat4::identity(), proj, model);
         renderer.bindTexture(tex);
-        renderer.drawMesh(unitQuad_);
+        renderer.drawMesh(meshId);
         ++order;
     };
-    auto drawNeedle = [&](float cx, float cy, float frac) {
-        if (needleTex_ == 0 || needleQuad_ == 0) return;
-        constexpr float kSweep = 2.094f;  // 120 degrees each way from vertical
-        float f = std::clamp(frac, 0.0f, 1.0f);
-        float angle = std::numbers::pi_v<float> - kSweep + 2.0f * kSweep * f;
-        core::Mat4 model = core::Mat4::translation({cx, cy, -1.0f + order * 0.05f}) *
-                           core::Mat4::rotationZ(angle) * scaleMat(0.95f, 0.95f, 1.0f);
-        renderer.setMatrices(core::Mat4::identity(), proj, model);
-        renderer.bindTexture(needleTex_);
-        renderer.drawMesh(needleQuad_);
-        ++order;
+    auto quadAt = [&](std::uint64_t meshId, std::uint64_t tex, float cx, float cy, float w, float h,
+                      float rotDeg, const core::Vec3& tint) {
+        float rot = rotDeg * std::numbers::pi_v<float> / 180.0f;
+        core::Mat4 model = core::Mat4::translation({cx, cy, zOf()}) * core::Mat4::rotationZ(rot) *
+                           scaleMat(w, h, 1.0f);
+        drawMeshAt(meshId, tex, model, tint);
     };
 
+    const core::Vec3 kOrange{1.0f, 0.765f, 0.45f};
+    const core::Vec3 kChartreuse{0.761f, 0.949f, 0.259f};
+    const float kCx = 221.0f, kCy = 141.0f;  // tach dial centre (design coords)
+
     if (gaugeReady_) {
-        // Right dial: tachometer. Left dial: speedometer.
-        drawQuad(backingTex_, 221, 141, 162, 160);
-        drawQuad(linesTex_, 221, 141, 146, 146);
-        drawNeedle(221, 141, state.rpmNorm);
-        drawQuad(backingTex_, -221, 139, 162, 160);
-        drawNeedle(-221, 139, state.speedKmh / 320.0f);
-        if (shiftTex_ != 0 && state.rpmNorm > 0.9f) drawQuad(shiftTex_, 215, 120, 26, 26);
+        // --- Tachometer dial (single circular cluster) ---
+        // Fill disc (the P8 fill texture is HUFF-coded in this install).
+        core::Mat4 fillModel = core::Mat4::translation({kCx, kCy, zOf()}) * scaleMat(74, 74, 1);
+        drawMeshAt(fillDisc_, 0, fillModel, {1, 1, 1});
+        // Rim arcs: two dim copies + two mirrored full copies tile the rim.
+        quadAt(rimDimQuad_, backing2Tex_, 220, 140, 152, 150, -40, {1, 1, 1});
+        quadAt(rimDimQuad_, backing2Tex_, 221.5f, 141.5f, 152, 150, 140, {1, 1, 1});
+        quadAt(unitQuad_, backing2Tex_, 220, 140, 152, -150, 0, kOrange);
+        quadAt(unitQuad_, backing2Tex_, 221.7f, 141.8f, -152, 150, 0, kChartreuse);
+        // Redline sector + tick lines.
+        core::Mat4 arcModel = core::Mat4::translation({kCx, kCy, zOf()});
+        drawMeshAt(redlineArc_, 0, arcModel, {1, 1, 1});
+        quadAt(unitQuad_, linesTex_, kCx, kCy - 1, 133, 128, 0, {0.92f, 0.92f, 0.92f});
+        // Needle: sweep 230 deg starting at 64 deg (cw-positive).
+        {
+            float frac = std::clamp(state.rpm / std::max(linesMaxRpm_, 1.0f), 0.0f, 1.0f);
+            float angle = (64.0f + 230.0f * frac) * std::numbers::pi_v<float> / 180.0f;
+            core::Mat4 model = core::Mat4::translation({kCx, kCy - 1, zOf()}) *
+                               core::Mat4::rotationZ(angle) * scaleMat(0.95f, 0.95f, 1.0f);
+            drawMeshAt(needleQuad_, needleTex_, model, kOrange);
+        }
+        // Shift light inside the dial + N2O pod icon (dimmed).
+        if (shiftTex_ != 0) {
+            core::Vec3 tint = state.rpmNorm > 0.9f ? core::Vec3{1, 1, 1} : core::Vec3{0.3f, 0.3f, 0.3f};
+            quadAt(unitQuad_, shiftTex_, 215, 120, 20, 20, 0, tint);
+        }
+        if (n20Tex_ != 0) quadAt(unitQuad_, n20Tex_, 155, 205, 30, 30, 0, {0.55f, 0.6f, 0.35f});
+
+        // --- Minimap (backing disc + rim + player arrow; dynamic
+        // road map texture is generated at runtime by the original
+        // game and is not reproduced yet). ---
+        const float mx = -221.0f, my = 139.0f;
+        core::Mat4 mapModel = core::Mat4::translation({mx, my, zOf()}) * scaleMat(136, 136, 1);
+        drawMeshAt(discQuad_, minimapTex_, mapModel, {0.02f, 0.02f, 0.02f});
+        quadAt(unitQuad_, backing2Tex_, mx, my, 154, 152, 0, {0.72f, 0.58f, 0.38f});
+        quadAt(unitQuad_, backing2Tex_, mx, my, 154, 152, 180, {0.72f, 0.58f, 0.38f});
+        if (playerIconTex_ != 0) {
+            float rotDeg = 90.0f - state.yawRad * 180.0f / std::numbers::pi_v<float>;
+            quadAt(unitQuad_, playerIconTex_, mx - 1, my, 20, 22, rotDeg, kOrange);
+        }
     }
 
     const core::Vec3 white{1, 1, 1};
-    drawText(renderer, proj, order, std::to_string(static_cast<int>(std::lround(state.speedKmh))),
-             221, 141 + 54, 34, white);
-    drawText(renderer, proj, order, "KM/H", 221, 141 + 82, 15, {0.75f, 0.78f, 0.85f});
+    // Digital speed inside the dial, right-aligned ending at x=248.
+    {
+        std::string speedText = std::to_string(static_cast<int>(std::lround(state.speedKmh)));
+        float scale = 22.0f / cellH_;
+        float w = fontReady_ ? textWidth(speedText, scale) : 0.0f;
+        drawText(renderer, proj, order, speedText, 248.0f - w * 0.5f, 151, 22, white);
+    }
+    drawText(renderer, proj, order, "KM/H", kCx, 180, 13, {0.85f, 0.85f, 0.85f});
     std::string gearText = state.gear == -2 ? "R" : (state.gear == -1 ? "N" : std::to_string(state.gear));
-    drawText(renderer, proj, order, gearText, 221, 141 - 34, 30, {1.0f, 0.8f, 0.25f});
+    drawText(renderer, proj, order, gearText, 232, 109, 16, {0.95f, 0.9f, 0.75f});
     renderer.setDepthTestEnabled(true);
 }
 

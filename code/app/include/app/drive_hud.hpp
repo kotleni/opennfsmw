@@ -13,16 +13,19 @@ namespace nfsmw::app {
 
 struct DriveHudState {
     float speedKmh = 0.0f;
-    float rpmNorm = 0.0f;  // 0 idle .. 1 redline
+    float rpm = 0.0f;
+    float rpmNorm = 0.0f;  // 0 idle .. 1 redline (shift light)
     int gear = -1;         // -2 reverse, -1 neutral, >=1 forward gear number
+    float yawRad = 0.0f;   // vehicle heading (minimap player arrow)
 };
 
-// In-race gauge cluster drawn from the game's HUD textures
-// (GLOBAL/HUDTEXRACE.BIN dial faces, GLOBAL/HUDS_Custom_00.bin
-// needle/tick lines, GLOBAL/InGameA.bun shift icon) with the GLOBALA
-// font for digital speed/gear readouts. Layout follows the
-// HUD_SingleRace screen: 854x480 design space, centred coordinates,
-// +y down; right dial = tachometer, left dial = speedometer.
+// In-race HUD drawn from the game's HUD textures, following the
+// HUD_SingleRace screen layout (854x480 design space, centred
+// coordinates, +y down): circular tachometer dial bottom-right
+// (fill disc, rim arcs, redline sector, tick lines, needle, digital
+// speed and gear inside the dial, shift/N2O icons) and circular
+// minimap bottom-left. The dynamic road map inside the minimap is
+// not drawn yet (backing disc, rim and player arrow only).
 class DriveHud {
    public:
     bool init(fs::IFileSystem& fs, render::IRenderer& renderer, float redlineRpm);
@@ -40,12 +43,20 @@ class DriveHud {
                   const std::string& text, float cx, float cy, float heightUnits,
                   const core::Vec3& color);
 
-    std::uint64_t backingTex_ = 0;
+    std::uint64_t backing2Tex_ = 0;
     std::uint64_t linesTex_ = 0;
     std::uint64_t needleTex_ = 0;
     std::uint64_t shiftTex_ = 0;
+    std::uint64_t n20Tex_ = 0;
+    std::uint64_t minimapTex_ = 0;
+    std::uint64_t playerIconTex_ = 0;
     std::uint64_t unitQuad_ = 0;
+    std::uint64_t rimDimQuad_ = 0;
     std::uint64_t needleQuad_ = 0;
+    std::uint64_t discQuad_ = 0;
+    std::uint64_t fillDisc_ = 0;
+    std::uint64_t redlineArc_ = 0;
+    float linesMaxRpm_ = 8000.0f;
     bool gaugeReady_ = false;
 
     bool fontReady_ = false;

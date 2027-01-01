@@ -706,7 +706,9 @@ void DriveController::draw(render::IRenderer& renderer, float aspect, const core
     {
         DriveHudState hudState;
         hudState.speedKmh = vehicle_.speedKmh();
+        hudState.rpm = st.rpm;
         hudState.rpmNorm = rpmNormFxLast_;
+        hudState.yawRad = st.yaw;
         hudState.gear = st.gear == 0 ? -2 : (st.gear == 1 ? -1 : st.gear - 1);
         hud_.draw(renderer, aspect, hudState);
     }
