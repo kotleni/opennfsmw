@@ -60,13 +60,13 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         driftValue_ = std::max(driftValue_ - 2.0f * dt, 0.0f);
     static constexpr float kDriftRear[10] = {1.1f, 0.95f, 0.87f, 0.77f, 0.67f,
                                              0.6f, 0.51f, 0.43f, 0.37f, 0.34f};
-    // Rear grip falls with the handbrake-drift state, deepened (but
-    // bounded) by body slip angle. Yaw rate and countersteer are kept
-    // out of the index: feeding them back made rear grip collapse as
-    // yaw built, which spun the car instead of holding a drift.
-    float slipFactor = ramp01(std::abs(bodySlipRad), 0.0f, 0.5f);
-    float driftIndex = driftValue_ * (0.7f + 0.3f * slipFactor);
-    float rearDriftFriction = tableLookup(kDriftRear, 10, driftIndex, 0.0f, 1.0f);
+    // Rear grip factor (binary 0x6a9760): table over
+    // (|steer|*4 + (|yawRate|+|slipRad|)*0.5) * assistTimer, with the
+    // steer term gated by slip/steer sign agreement.
+    float steerTerm = (bodySlipRad * ctx.steerIn > 0.0f) ? std::abs(ctx.steerIn) : 0.0f;
+    float rearIndex =
+        (steerTerm * 4.0f + (std::abs(ctx.yawRate) + std::abs(bodySlipRad)) * 0.5f) * ctx.yawTimer;
+    float rearDriftFriction = tableLookup(kDriftRear, 10, std::min(rearIndex, 1.0f), 0.0f, 1.0f);
 
     // Per-wheel tire forces (world-frame forces returned to caller,
     // which accumulates torques about the CG).
@@ -189,7 +189,21 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         }
         float driftFriction = rear ? rearDriftFriction : 1.0f;
         float muTotal = std::clamp(ctx.probes[i].muTotal, 0.05f, 2.0f);
-        float maxF = load * muTotal * params_.staticGrip[axle] * driftFriction * pilot;
+        float maxF =
+            load * muTotal * params_.staticGrip[axle] * driftFriction * pilot * ctx.wheelGrip[i];
+        if (rear) {
+            // Handbrake rear-grip factor (binary 0x68ef10, approximated
+            // constants): boosts the rear cap while sliding.
+            float hb;
+            if (ctx.ebrake > 0.2f && std::abs(bodySlipRad) < 0.55f) {
+                hb = 1.0f + std::abs(ctx.yawRate) * 0.5f;
+            } else {
+                float t = ramp01(ctx.bodySpeed, 13.41f, 22.35f);
+                float f = std::min(t * std::abs(bodySlipRad) * rearDriftFriction, 0.35f);
+                hb = 1.0f + std::abs(ctx.yawRate) * 0.5f + f;
+            }
+            maxF *= hb;
+        }
         if (rear && !ctx.handbrake) {
             float boost =
                 std::min(std::abs(bodySlipRad) * ctx.yawLimit * ctx.bodySpeed / 30.0f, 0.35f);
@@ -215,7 +229,7 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         // Longitudinal/lateral coupling before surface multipliers:
         // Fx -= sin(alpha) * Fy * k / surfLat, k in [0.85, 1.7] by drift.
         if (fwdVel > 1.0f) {
-            float couplingK = 0.85f + 0.85f * driftIndex;
+            float couplingK = 0.85f + 0.85f * std::min(rearIndex, 1.0f);
             fx -= std::sin(slipAngle) * fy * couplingK / std::max(ctx.probes[i].latGrip, 0.05f);
         }
         fy *= ctx.probes[i].latGrip;

@@ -355,9 +355,14 @@ term exists in the tire functions (cruise drag is the aero helper;
 per-surface coefficients x4/x10 are brake torques); counter-steer
 assist blends the steer target toward steerIn*60deg by the drift
 factor; yaw damping is conditional (yaw*slip state machine with
-timer ramps +8/s/-2/s), not constant. Still approximated/deferred:
-left/right torque-split feedback, clutch approach-rate model,
-and the full drift-assist state machines. The vehicle core is now
+timer ramps +8/s/-2/s), not constant. Also implemented since: left/right torque-split slip feedback
+(smoothed target split + grip-scale factors), clutch as
+approach-rate limiter toward the wheel-implied engine speed,
+the yaw-assist state machine (0x6a9760 gates/timer, rear-grip
+factor table index, counter-yaw impulse), handbrake rear-grip
+factor (0x68ef10 approximated), airborne attitude stabiliser
+(pitch/roll damping scaled by 1-upAlignment), and aero pitch
+moment from the drag application offset. The vehicle core is now
 a 6-DOF rigid body (quaternion orientation, box-formula inertia,
 pose-derived suspension compression, patch-force torques, landing
 pitch/roll halving, bottoming lift); the ellipse cap uses a

@@ -148,6 +148,9 @@ class ArcadeVehicle {
         float bodySpeed = 0, fwdSpeed = 0, latSpeedBody = 0;
         float brake = 0, ebrake = 0;
         float yawLimit = 1.0f;
+        float yawRate = 0.0f;
+        float yawTimer = 0.0f;
+        std::array<float, 4> wheelGrip{1, 1, 1, 1};  // per-wheel grip scales (torque-split feedback)
         bool handbrake = false;
         float steerIn = 0;
     };
@@ -198,6 +201,8 @@ class ArcadeVehicle {
     float steerSmooth_ = 0.0f;
     float driftValue_ = 0.0f;
     float yawAssistTimer_ = 0.0f;
+    int yawAssistState_ = 0;
+    std::array<float, 2> splitSmooth_{0.5f, 0.5f};
     // Suspension derived values (per axle) and per-wheel state (FL FR RL RR).
     std::array<float, 2> springK_{};
     std::array<float, 2> springProg_{};

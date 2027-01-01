@@ -323,9 +323,12 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     // wheels, so pull omega strongly to the wheel-implied speed
     // instead of letting the torque-balance integration drift away.
     if (clutchState_ == 0 && gear != 1 && ratio != 0.0f && groundedCount > 0) {
+        // Clutch as approach-rate limiter: omega moves toward the
+        // wheel-implied target by at most |netTorque|/inertia*dt*4
+        // per step, snapping when within one step (binary 0x6a3480).
         float target = std::clamp(omegaTrans_, minW, maxW);
-        float lockBlend = 1.0f - std::exp(-dt * 30.0f);
-        omega_ += (target - omega_) * lockBlend;
+        float step = std::abs(totalT) / std::max(inertia, 1e-6f) * 4.0f * dt;
+        omega_ += std::clamp(target - omega_, -step, step);
     }
     float efficiency = (gear >= 0 && gear < static_cast<int>(params_.gearEfficiency.size()))
                            ? params_.gearEfficiency[gear]
@@ -361,6 +364,7 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
 
     // Drive torque split across axles and wheels.
     std::array<float, 4> wheelDriveTorque{};
+    std::array<float, 4> ctxWheelGrip{1, 1, 1, 1};
     {
         float frontShare = params_.torqueSplit, rearShare = 1.0f - params_.torqueSplit;
         if (params_.differential[2] > 0.0f) {
@@ -378,9 +382,33 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
             auto split =
                 calcSplit(0.5f, params_.differential[a], wheelAv_[a * 2], wheelAv_[a * 2 + 1],
                           probes[a * 2].loaded, probes[a * 2 + 1].loaded);
-            for (int s = 0; s < 2; ++s) {
-                int i = a * 2 + s;
-                if (probes[i].loaded) wheelDriveTorque[i] = axleTorque * split[s];
+            // Left/right slip feedback (binary 0x68f0d0): shift torque
+            // away from the more-slipping wheel when steering/yawing,
+            // smoothed toward the target split (0x68efa0 analogue).
+            float slipL = slip_[a * 2], slipR = slip_[a * 2 + 1];
+            float diff = slipL - slipR;
+            bool active = (std::abs(steerIn) > 0.03f || std::abs(state_.yawVelocity) > 0.05f) &&
+                          probes[a * 2].loaded && probes[a * 2 + 1].loaded;
+            float shift = active ? std::clamp(diff * 0.03f, -0.35f, 0.35f) : 0.0f;
+            float targetL = std::clamp(0.5f - shift, 0.05f, 0.95f);
+            float smoothT = 1.0f - std::exp(-dt * 10.0f);
+            splitSmooth_[a] += (targetL - splitSmooth_[a]) * smoothT;
+            float lShare = splitSmooth_[a];
+            float gripL = diff > 0.0f ? 1.0f - std::abs(shift) : 1.0f + std::abs(shift) * 0.5f;
+            float gripR = diff < 0.0f ? 1.0f - std::abs(shift) : 1.0f + std::abs(shift) * 0.5f;
+            ctxWheelGrip[a * 2] = std::clamp(gripL, 0.3f, 1.5f);
+            ctxWheelGrip[a * 2 + 1] = std::clamp(gripR, 0.3f, 1.5f);
+            // Blend base differential split with slip-feedback split.
+            float shares[2] = {std::clamp(split[0] * 0.5f + lShare * 0.5f, 0.0f, 1.0f), 0.0f};
+            shares[1] = std::clamp(split[1] * 0.5f + (1.0f - lShare) * 0.5f, 0.0f, 1.0f);
+            float shareSum = shares[0] + shares[1];
+            if (shareSum > 1e-6f) {
+                shares[0] /= shareSum;
+                shares[1] /= shareSum;
+            }
+            for (int sIdx = 0; sIdx < 2; ++sIdx) {
+                int i = a * 2 + sIdx;
+                if (probes[i].loaded) wheelDriveTorque[i] = axleTorque * shares[sIdx];
             }
         }
     }
@@ -406,6 +434,8 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     ctx.brake = brake;
     ctx.ebrake = ebrake;
     ctx.yawLimit = yawLimit;
+    ctx.yawRate = state_.yawVelocity;
+    ctx.wheelGrip = ctxWheelGrip;
     ctx.handbrake = input.handbrake;
     ctx.steerIn = steerIn;
     TireResult tireResult = computeTireForces(dt, ctx);
