@@ -95,21 +95,56 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
     const auto& objs = screen->objects;
     std::unordered_map<std::uint32_t, int> indexByOp;
     for (int i = 0; i < static_cast<int>(objs.size()); ++i) indexByOp[objs[i].hashOP] = i;
+    // Scrp VM: INIT applied at build, then settled through chained
+    // follow-on states.
+    FrontendVM vm;
+    vm.build(*screen);
+    built.vmInitProps.reserve(objs.size());
+    for (size_t i = 0; i < objs.size() && i < vm.size(); ++i)
+        built.vmInitProps.push_back(vm.props(i));
+    vm.settle();
+    std::vector<char> inForceShow(objs.size(), 0), inForceHidden(objs.size(), 0);
+    for (int i = 0; i < static_cast<int>(objs.size()); ++i) {
+        int cur = i;
+        for (int depth = 0; depth < 16 && cur >= 0; ++depth) {
+            std::uint32_t op = objs[static_cast<size_t>(cur)].hashOP;
+            if (forceHiddenOps_.count(op)) inForceHidden[static_cast<size_t>(i)] = 1;
+            if (screen->name == "MainMenu.fng" && op == 0xea545)
+                inForceHidden[static_cast<size_t>(i)] = 1;
+            if (forceShowOp_ != 0 && op == forceShowOp_) inForceShow[static_cast<size_t>(i)] = 1;
+            auto pit = objs[static_cast<size_t>(cur)].paramPA
+                           ? indexByOp.find(*objs[static_cast<size_t>(cur)].paramPA)
+                           : indexByOp.end();
+            cur = pit == indexByOp.end() ? -1 : pit->second;
+        }
+    }
+    auto chosenProps = [&](int idx) -> const FEPropStore& {
+        static const FEPropStore kEmpty;
+        if (idx < 0 || idx >= static_cast<int>(objs.size())) return kEmpty;
+        if (inForceShow[static_cast<size_t>(idx)] &&
+            idx < static_cast<int>(built.vmInitProps.size()))
+            return built.vmInitProps[static_cast<size_t>(idx)];
+        static thread_local FEPropStore fallback;
+        if (idx < static_cast<int>(vm.size())) return vm.props(static_cast<size_t>(idx));
+        return fallback;
+    };
+
     std::vector<AbsTransform> abs(objs.size());
     std::vector<char> absDone(objs.size(), 0);
     std::function<AbsTransform(int, int)> computeAbs = [&](int idx, int depth) -> AbsTransform {
         if (absDone[idx] || depth > 16) return abs[idx];
         const auto& o = objs[idx];
         AbsTransform local;
-        local.pos = {saFloat(o, 7), saFloat(o, 8), saFloat(o, 9)};
-        for (int k = 0; k < 4; ++k) local.quat[k] = saFloat(o, 10 + k);
+        const FEPropStore& pr = chosenProps(idx);
+        local.pos = {pr.pos[0], pr.pos[1], pr.pos[2]};
+        for (int k = 0; k < 4; ++k) local.quat[k] = pr.quat[k];
         if (o.typeOt != 1) {
-            local.scale[0] = saFloat(o, 14);
-            local.scale[1] = saFloat(o, 15);
-            float sz = saFloat(o, 16);
-            local.scale[2] = objs[idx].stateSA.size() >= 68 ? sz : 1.0f;
+            local.scale[0] = pr.sizeScale[0];
+            local.scale[1] = pr.sizeScale[1];
+            local.scale[2] = pr.sizeScale[2];
             if (local.scale[0] == 0.0f) local.scale[0] = 1.0f;
             if (local.scale[1] == 0.0f) local.scale[1] = 1.0f;
+            if (local.scale[2] == 0.0f) local.scale[2] = 1.0f;
         }
         absDone[idx] = 1;
         auto pit = o.paramPA ? indexByOp.find(*o.paramPA) : indexByOp.end();
@@ -134,62 +169,23 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
     for (int i = 0; i < static_cast<int>(objs.size()); ++i) {
         const auto& o = objs[i];
         const AbsTransform& tr = abs[i];
-        // Effective alpha: INIT-state colour track (Kd tag packs 'K','d'
-        // little-endian as 0x644b), else SA alpha; ancestors multiply.
-        auto stateColourAlpha = [&](const assets::FrontendPrimitive& prim, int& alpha) -> bool {
-            for (size_t r = 0; r + 1 < prim.records.size(); ++r) {
-                if (prim.records[r].tag == 0x6f54 && prim.records[r].word(0) == 0 &&
-                    prim.records[r + 1].tag == 0x644b) {
-                    alpha = static_cast<int>(prim.records[r + 1].word(4) & 0xFF);
-                    return true;
-                }
-            }
-            return false;
-        };
-        auto ownInitAlpha = [&](const assets::FrontendObject& obj, bool ignoreSc) -> int {
-            int saAlpha =
-                obj.stateSA.size() > 12 ? static_cast<unsigned char>(obj.stateSA[12]) : 255;
-            for (const auto& prim : obj.primitives) {
-                if (prim.shapeHash != scriptHash("INIT")) continue;
-                if (!ignoreSc && screen->name.find("Loading") == std::string::npos) {
-                    // INIT Sc follow-on to an alpha-0 state starts hidden.
-                    for (const auto& rec : prim.records) {
-                        if (rec.tag != 0x6353) continue;  // 'Sc'
-                        for (const auto& target : obj.primitives) {
-                            int ta = 0;
-                            if (target.shapeHash == rec.word(0) && stateColourAlpha(target, ta) &&
-                                ta == 0)
-                                return 0;
-                        }
-                    }
-                }
-                int a = 0;
-                if (stateColourAlpha(prim, a)) return a;
-            }
-            return saAlpha;
-        };
+        // Effective alpha from settled VM colour (ancestors multiply);
+        // force-hidden subtrees (name-entry siblings, MainMenu prompt-bar
+        // variant) are suppressed regardless of VM state.
         float effAlpha = 1.0f;
-        bool forceHidden = false;
-        bool forceShow = false;
         {
             int cur = i;
             for (int depth = 0; depth < 16 && cur >= 0; ++depth) {
-                if (forceHiddenOps_.count(objs[static_cast<size_t>(cur)].hashOP))
-                    forceHidden = true;
-                // MainMenu: prompt-bar variant (OP ea545) duplicates the always-on
-                // Game Stats/Quit button containers at the same spot; keep buttons.
-                if (screen->name == "MainMenu.fng" &&
-                    objs[static_cast<size_t>(cur)].hashOP == 0xea545)
-                    forceHidden = true;
-                if (forceShowOp_ != 0 && objs[static_cast<size_t>(cur)].hashOP == forceShowOp_)
-                    forceShow = true;
-                effAlpha *= ownInitAlpha(objs[static_cast<size_t>(cur)], forceShow) / 255.0f;
+                const FEPropStore& cp = chosenProps(cur);
+                float a255 = static_cast<float>(std::clamp(cp.colour[3], 0, 255));
+                effAlpha *= a255 / 255.0f;
                 auto pit = objs[static_cast<size_t>(cur)].paramPA
                                ? indexByOp.find(*objs[static_cast<size_t>(cur)].paramPA)
                                : indexByOp.end();
                 cur = pit == indexByOp.end() ? -1 : pit->second;
             }
         }
+        bool forceHidden = inForceHidden[static_cast<size_t>(i)] != 0;
         if (o.typeOt == 1 && std::abs(saFloat(o, 14) * tr.scale[0]) >= 800.0f &&
             std::abs(saFloat(o, 15) * tr.scale[1]) >= 400.0f)
             built.hasBackdrop = true;  // fullscreen viewport slot (3D backdrop)
@@ -198,13 +194,10 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
             ++hiddenItems;
             continue;
         }
-        core::Vec3 tint{static_cast<float>(static_cast<unsigned char>(o.stateSA[0])) / 255.0f,
-                        o.stateSA.size() > 4
-                            ? static_cast<float>(static_cast<unsigned char>(o.stateSA[4])) / 255.0f
-                            : 1.0f,
-                        o.stateSA.size() > 8
-                            ? static_cast<float>(static_cast<unsigned char>(o.stateSA[8])) / 255.0f
-                            : 1.0f};
+        const FEPropStore& pr = chosenProps(i);
+        core::Vec3 tint{std::clamp(pr.colour[0] / 255.0f, 0.0f, 1.0f),
+                        std::clamp(pr.colour[1] / 255.0f, 0.0f, 1.0f),
+                        std::clamp(pr.colour[2] / 255.0f, 0.0f, 1.0f)};
         auto placeQuad = [&](const core::Vec3 corners[4], const core::Vec2 uvs[4],
                              std::uint64_t tex, bool transparent) {
             DrawItem item;
@@ -218,9 +211,9 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
             items.push_back(item);
         };
         if (o.typeOt == 1) {
-            float w = saFloat(o, 14), h = saFloat(o, 15);
+            float w = pr.sizeScale[0], h = pr.sizeScale[1];
             if (w == 0.0f || h == 0.0f) continue;
-            float ru = saFloat(o, 19), rv = saFloat(o, 20);
+            float ru = pr.uvRep[0], rv = pr.uvRep[1];
             if (ru == 0.0f) ru = 1.0f;
             if (rv == 0.0f) rv = 1.0f;
             core::Vec3 local[4] = {
@@ -239,7 +232,10 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                 built.centreX1 = tr.pos.x + w * tr.scale[0] * 0.5f;
                 built.centreY1 = tr.pos.y + h * tr.scale[1] * 0.5f;
             }
-            core::Vec2 uvs[4] = {{0, 0}, {ru, 0}, {ru, rv}, {0, rv}};
+            core::Vec2 uvs[4] = {{pr.uvOff[0], pr.uvOff[1]},
+                                 {pr.uvOff[0] + ru, pr.uvOff[1]},
+                                 {pr.uvOff[0] + ru, pr.uvOff[1] + rv},
+                                 {pr.uvOff[0], pr.uvOff[1] + rv}};
             std::uint64_t tex = textureForResource(*screen, o.hashOh);
             if (tex == 0) {
                 ++unresolvedTex;
@@ -283,9 +279,9 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
                 continue;
             std::string text = textForObject(o);
             if (text.empty()) continue;
-            float ts = saFloat(o, 14);
+            float ts = pr.sizeScale[0];
             if (ts == 0.0f) ts = 1.0f;
-            float tsy = saFloat(o, 15);
+            float tsy = pr.sizeScale[1];
             if (tsy == 0.0f) tsy = ts;
             float parentScaleX = tr.scale[0] / ts;
             float parentScaleY = tr.scale[1] / tsy;
@@ -488,9 +484,10 @@ const FrontendRunner::BuiltScreen* FrontendRunner::showScreen(const std::string&
     }
     core::logInfo(
         std::format("frontend: screen {} objects={} items={} textItems={} unresolvedTex={} "
-                    "focusables={} hidden={}",
+                    "focusables={} hidden={} backdrop={}",
                     screen->name, objs.size(), built.items.size(), textItems, unresolvedTex,
-                    built.focusables.size(), hiddenItems));
+                    built.focusables.size(), hiddenItems, built.hasBackdrop));
+    built.vm = std::make_unique<FrontendVM>(std::move(vm));
     std::string key = screen->name;
     builtByName_[key] = std::move(built);
     return &builtByName_[key];

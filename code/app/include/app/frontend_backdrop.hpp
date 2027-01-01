@@ -4,30 +4,60 @@
 #include <core/math.hpp>
 #include <cstdint>
 #include <fs/file_system.hpp>
+#include <map>
 #include <render/renderer.hpp>
+#include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace nfsmw::app {
 
-// 3D menu backdrop: track scenery around the Old Factory district plus the
-// hero BMWM3GTR, rendered with the FE angle3-style camera (fov 55) behind
-// the 2D frontend plane. Pose is tunable via FE_CAM_* / FE_BD_* env vars.
+// 3D menu backdrop: one FRONTEND/PLATFORMS stage plus the hero car,
+// rendered behind the 2D frontend plane. The screen name selects the
+// platform and the FE_ATTRIB camera angle; FE_BD_PLATFORM
+// forces a platform and FE_CAM_* env vars override camera fields.
+// Stages and cars are loaded lazily and cached by path/name.
 class FrontendBackdrop {
    public:
+    // Camera pose from one FE_ATTRIB "angles" collection: fov (deg),
+    // lookat point in car space, orbit azimuth (deg), elevation (raw
+    // @84 value, tenths of a degree), roll (deg) and orbit radius.
+    struct Cam {
+        float fov = 55.0f;
+        float lookX = 1.2f, lookY = -0.3f, lookZ = 0.3f;
+        float azimuth = 97.7f;
+        float roll = 7.3f;
+        float radius = 5.5f;
+        float elevation = -3.0f;
+    };
+
     void attach(fs::IFileSystem& fs, render::IRenderer& renderer);
-    bool ready();
-    void render(render::IRenderer& renderer, int windowW, int windowH);
+    void renderForScreen(render::IRenderer& renderer, const std::string& screenName,
+                         const std::string& carName, int windowW, int windowH);
 
    private:
-    bool ensureLoaded();
+    struct Stage {
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> parts;  // (mesh, texture)
+    };
+    struct CarAssets {
+        std::vector<std::pair<std::uint64_t, std::uint64_t>> parts;  // (mesh, texture)
+        std::uint64_t shadowMesh = 0;
+        bool ok = false;
+    };
+
+    static Cam camForScreen(const std::string& screenName, std::string& platformPath);
+    const Stage* ensureStage(const std::string& platformPath);
+    const CarAssets* ensureCar(const std::string& carName);
+
     fs::IFileSystem* fs_ = nullptr;
     render::IRenderer* renderer_ = nullptr;
-    bool tried_ = false, loaded_ = false;
-    std::vector<std::pair<std::uint64_t, std::uint64_t>> parts_;  // (mesh, texture)
-    std::uint64_t shadowMesh_ = 0;
     core::Vec3 carPos_{};
     float carYaw_ = 0.0f;
+    bool carPoseInit_ = false;
+    std::map<std::string, Stage> stages_;
+    std::set<std::string> stageFailed_;
+    std::map<std::string, CarAssets> cars_;
 };
 
 }  // namespace nfsmw::app

@@ -473,6 +473,77 @@ void FrontendRunner::drawCentreIcon(const BuiltScreen& built, const Focusable* f
     }
 }
 
+// EA TRAX ticker on MainMenu.fng: group OP 0xf994d (only screen carrying it)
+// has no static children; the runtime bar is BASEPOLY object [64] just below
+// it, 285x26 at (-153,209) with SA alpha 160. Text slots are runtime-filled.
+void FrontendRunner::drawTraxBar(const BuiltScreen& built, const core::Mat4& proj, float& order) {
+    if (!built.screen || built.screen->name != "MainMenu.fng" || musicTracks_.empty() ||
+        bodyFontView_ < 0)
+        return;
+    const FontView& view = fontViews_[static_cast<size_t>(bodyFontView_)];
+    if (view.texture == 0) return;
+
+    constexpr float kBarCx = -153.0f, kBarCy = 209.0f;
+    constexpr float kBarW = 285.0f, kBarH = 26.0f;
+    constexpr float kTextX = kBarCx - kBarW * 0.5f + 34.0f;  // EA logo circle space at left
+    constexpr float kMaxTextW = kBarW - 34.0f - 8.0f;
+    constexpr int kFramesPerTrack = 720;  // ~12 s per track at 60 fps
+
+    const int trackIndex =
+        static_cast<int>((traxFrame_ / kFramesPerTrack) % static_cast<int>(musicTracks_.size()));
+    ++traxFrame_;
+
+    if (traxPanelMesh_ == 0) {
+        float x0 = kBarCx - kBarW * 0.5f, x1 = kBarCx + kBarW * 0.5f;
+        float y0 = kBarCy - kBarH * 0.5f, y1 = kBarCy + kBarH * 0.5f;
+        core::Vec3 panel[4] = {{x0, y0, 0}, {x1, y0, 0}, {x1, y1, 0}, {x0, y1, 0}};
+        core::Vec2 zeroUv[4] = {{0, 0}, {0, 0}, {0, 0}, {0, 0}};
+        render::MeshData mesh = makeQuad(panel, zeroUv, {0, 0, 0}, true);
+        mesh.opacity = 160.0f / 255.0f;  // BASEPOLY SA alpha
+        traxPanelMesh_ = renderer_->uploadMesh(mesh);
+    }
+    if (trackIndex != traxCachedTrack_) {
+        traxCachedTrack_ = trackIndex;
+        const assets::MusicTrack& track = musicTracks_[static_cast<size_t>(trackIndex)];
+        auto findGlyph = [&](unsigned char ch) -> const assets::FrontendGlyph* {
+            auto it = view.glyphs.find(ch);
+            if (it != view.glyphs.end()) return it->second;
+            if (ch >= 'a' && ch <= 'z') {
+                auto up = view.glyphs.find(static_cast<unsigned char>(ch - 'a' + 'A'));
+                if (up != view.glyphs.end()) return up->second;
+            }
+            return nullptr;
+        };
+        auto fit = [&](std::string text, float scale) {
+            auto measure = [&](const std::string& s) {
+                float total = 0.0f;
+                for (unsigned char ch : s)
+                    if (const auto* g = findGlyph(ch)) total += g->advance * scale;
+                return total;
+            };
+            if (measure(text) <= kMaxTextW) return text;
+            while (text.size() > 3 && measure(text + "...") > kMaxTextW) text.pop_back();
+            return text + "...";
+        };
+        traxTextMeshes_[0] = buildTextMeshAt(view, fit(track.title, 0.55f), kTextX, kBarCy - 8.0f,
+                                             0.55f, 0.55f, {1, 1, 1});
+        traxTextMeshes_[1] =
+            buildTextMeshAt(view, fit(track.artist, 0.5f), kTextX, kBarCy, 0.5f, 0.5f, {1, 1, 1});
+        traxTextMeshes_[2] = buildTextMeshAt(view, fit(track.album, 0.5f), kTextX, kBarCy + 7.5f,
+                                             0.5f, 0.5f, {1, 1, 1});
+    }
+    auto drawWithOrder = [&](std::uint64_t mesh, std::uint64_t tex) {
+        if (mesh == 0) return;
+        renderer_->setMatrices(core::Mat4::identity(), proj,
+                               core::Mat4::translation({0, 0, order * 0.05f}));
+        renderer_->bindTexture(tex);
+        renderer_->drawMesh(mesh);
+        order += 1.0f;
+    };
+    drawWithOrder(traxPanelMesh_, 0);
+    for (std::uint64_t mesh : traxTextMeshes_) drawWithOrder(mesh, view.texture);
+}
+
 void FrontendRunner::mergeGlobalTextureBundles(fs::IFileSystem& fs) {
     // Frontend backdrop/dynamic textures (CAREER_XNEG etc.) live in DYNTEX.BIN.
     if (auto dt = fs::openArchive(fs, "GLOBAL/DYNTEX.BIN")) {

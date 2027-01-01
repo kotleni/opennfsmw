@@ -2,6 +2,7 @@
 #pragma once
 
 #include <app/frontend_backdrop.hpp>
+#include <app/frontend_vm.hpp>
 #include <app/profile.hpp>
 #include <array>
 #include <assets/frontend.hpp>
@@ -9,6 +10,7 @@
 #include <filesystem>
 #include <fs/file_system.hpp>
 #include <map>
+#include <memory>
 #include <optional>
 #include <platform/window.hpp>
 #include <render/renderer.hpp>
@@ -65,6 +67,9 @@ class FrontendRunner {
         bool hasOptionTitle = false;
         core::Vec3 optionTitlePos;
         float optionTitleScale = 1;
+        // Scrp VM settled at build.
+        std::unique_ptr<FrontendVM> vm;
+        std::vector<FEPropStore> vmInitProps;
     };
     struct FontView {
         const assets::FrontendFont* font = nullptr;
@@ -82,6 +87,7 @@ class FrontendRunner {
     void mergeGlobalTextureBundles(fs::IFileSystem& fs);
     void drawCentreIcon(const BuiltScreen& built, const Focusable* foc, const core::Mat4& proj,
                         float& order);
+    void drawTraxBar(const BuiltScreen& built, const core::Mat4& proj, float& order);
     const std::array<std::uint64_t, 4>& centreCorners(const BuiltScreen& built);
     static int initialFocusIndex(const BuiltScreen& built);
     std::uint64_t buildTextMesh(const std::string& text, float centreX, float centreY, float scale,
@@ -126,6 +132,11 @@ class FrontendRunner {
     std::map<std::string, std::uint64_t> carouselMeshes_;
     std::map<std::pair<std::string, int>, std::uint64_t> optionTitleMeshes_;
     std::map<std::string, std::array<std::uint64_t, 4>> centreCornerMeshes_;
+    std::vector<assets::MusicTrack> musicTracks_;
+    int traxFrame_ = 0;
+    int traxCachedTrack_ = -1;
+    std::uint64_t traxPanelMesh_ = 0;
+    std::array<std::uint64_t, 3> traxTextMeshes_{};
     std::optional<Profile> profile_;
     std::filesystem::path profilePath_;
     bool nameEntryOpen_ = false;

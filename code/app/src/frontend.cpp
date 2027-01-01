@@ -101,6 +101,10 @@ bool FrontendRunner::init(fs::IFileSystem& fs, render::IRenderer& renderer) {
         cornerTexture_ = corner->second;
     // Garage inventory data and font glyph map for list text.
     vehicles_ = assets::loadFrontendVehicles(fs);
+    if (auto attr = fs.read("GLOBAL/attributes.bin"); attr) {
+        musicTracks_ = assets::loadMusicTracks(*attr);
+        core::logInfo(std::format("frontend: {} music tracks", musicTracks_.size()));
+    }
     vehicleDirs_.assign(vehicles_.size(), {});
     {
         std::vector<std::string> dirs;
@@ -235,8 +239,11 @@ void FrontendRunner::drawScreen(const BuiltScreen& built, int focusIndex, int wi
     float order = 0.0f;
     bool backdropDrawn = false;
     auto drawBackdrop = [&]() {
-        if (!backdropDrawn && built.hasBackdrop && backdrop_.ready())
-            backdrop_.render(*renderer_, windowW, windowH);
+        if (!backdropDrawn && built.hasBackdrop) {
+            std::string carName = selectedCar_.empty() ? "BMWM3GTR" : selectedCar_;
+            std::string screenName = built.screen ? built.screen->name : std::string{};
+            backdrop_.renderForScreen(*renderer_, screenName, carName, windowW, windowH);
+        }
         backdropDrawn = true;
     };
     for (const DrawItem& item : built.items) {
@@ -248,6 +255,7 @@ void FrontendRunner::drawScreen(const BuiltScreen& built, int focusIndex, int wi
         order += 1.0f;
     }
     drawBackdrop();
+    drawTraxBar(built, proj, order);
     if (focusIndex >= 0 && focusIndex < static_cast<int>(built.focusables.size()) &&
         cornerTexture_ != 0) {
         const Focusable& f = built.focusables[static_cast<size_t>(focusIndex)];
