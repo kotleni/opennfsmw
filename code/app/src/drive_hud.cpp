@@ -70,6 +70,19 @@ render::MeshData discMesh() {
     return mesh;
 }
 
+// Untextured dark box (LCD backings): the legacy shader ignores tint
+// without a texture, so the colour lives in the vertex colours.
+render::MeshData darkBoxMesh() {
+    render::MeshData mesh;
+    mesh.transparent = true;
+    mesh.positions = {{-0.5f, -0.5f, 0}, {0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}, {-0.5f, 0.5f, 0}};
+    mesh.normals.assign(4, core::Vec3{0, 0, 1});
+    mesh.uvs = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    mesh.colors.assign(4, core::Vec3{0.055f, 0.04f, 0.018f});
+    mesh.indices = {0, 1, 2, 0, 2, 3};
+    return mesh;
+}
+
 // Solid dial fill disc, radius 1 (scaled per draw), dark warm tint.
 render::MeshData fillDiscMesh() {
     render::MeshData mesh;
@@ -79,7 +92,7 @@ render::MeshData fillDiscMesh() {
         mesh.positions.push_back(p);
         mesh.normals.push_back({0, 0, 1});
         mesh.uvs.push_back({0, 0});
-        mesh.colors.push_back({0.13f, 0.105f, 0.065f});
+        mesh.colors.push_back({0.09f, 0.07f, 0.045f});
         mesh.colorAlphas.push_back(0.9f);
     };
     push({0, 0, 0});
@@ -133,6 +146,33 @@ render::MeshData needleMesh() {
     return mesh;
 }
 
+// simsurface Aud_Skid_Type loose hashes (same list as drive.cpp):
+// grass/dirt-like surfaces are not roads for the minimap.
+bool minimapSurfaceLoose(std::uint32_t hash,
+                         const std::unordered_map<std::uint32_t, assets::SimSurface>& surfaces) {
+    static constexpr std::uint32_t kLoose[] = {0x772fb736, 0xd929e923, 0x999acd78, 0xc1c577d6,
+                                               0x3010962f, 0xef405bc5, 0x4511499e, 0x3e25caab,
+                                               0x1a20e734, 0xa3840311, 0x58ec09dd, 0x93399738};
+    for (std::uint32_t loose : kLoose)
+        if (loose == hash) return true;
+    auto it = surfaces.find(hash);
+    return it != surfaces.end() &&
+           (it->second.lateralGrip < 0.8f || it->second.rollingResistance > 2.0f);
+}
+
+struct MinimapPoi {
+    float x, y;
+    bool safehouse;
+};
+// Respawn-marker positions from gameplay.bin (see loadFirstGarageSpawn).
+constexpr MinimapPoi kPois[] = {
+    {1762.762f, 2508.818f, true},   // safehouse 1 (first garage)
+    {4245.938f, 79.008f, true},     // safehouse 2
+    {3623.124f, 3355.153f, true},   // safehouse 4
+    {2329.800f, -82.489f, true},    // safehouse 5
+    {986.669f, 2149.918f, false},   // car lot 1
+};
+
 }  // namespace
 
 std::uint64_t DriveHud::loadTexture(fs::IFileSystem& fs, render::IRenderer& renderer,
@@ -175,13 +215,18 @@ bool DriveHud::init(fs::IFileSystem& fs, render::IRenderer& renderer, float redl
     n20Tex_ = loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "N20_ICON", false);
     minimapTex_ = loadTexture(fs, renderer, "GLOBAL/GlobalB.lzc", "MINIMAP_BACKING_COLOR", false);
     playerIconTex_ = loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "MINIMAP_ICON_CAR", false);
+    safehouseIconTex_ =
+        loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "MINIMAP_ICON_SAFE_HOUSE", false);
+    carlotIconTex_ = loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "MINIMAP_ICON_CAR_LOT", false);
     if (backing2Tex_ != 0 && linesTex_ != 0 && needleTex_ != 0) {
         unitQuad_ = renderer.uploadMesh(unitQuadMesh(1.0f));
         rimDimQuad_ = renderer.uploadMesh(unitQuadMesh(0.24f));
         needleQuad_ = renderer.uploadMesh(needleMesh());
         discQuad_ = renderer.uploadMesh(discMesh());
         fillDisc_ = renderer.uploadMesh(fillDiscMesh());
+        darkBox_ = renderer.uploadMesh(darkBoxMesh());
         redlineArc_ = renderer.uploadMesh(redlineArcMesh());
+        roadDisc_ = renderer.uploadMesh(discMesh());
         gaugeReady_ = unitQuad_ != 0 && needleQuad_ != 0 && discQuad_ != 0 && fillDisc_ != 0;
     }
     if (!gaugeReady_) core::logWarn("drive hud: gauge textures unavailable, text-only HUD");
@@ -288,6 +333,88 @@ std::uint64_t DriveHud::textMesh(render::IRenderer& renderer, const std::string&
     return id;
 }
 
+void DriveHud::updateMinimap(
+    render::IRenderer& renderer, const assets::CollisionWorld* world,
+    const std::unordered_map<std::uint32_t, assets::SimSurface>& surfaces,
+    const core::Vec3& playerPos) {
+    if (!world || roadDisc_ == 0) return;
+    constexpr float kCanvasSpan = 384.0f;  // metres across the 256px canvas
+    constexpr float kDisplaySpan = 256.0f; // metres across the disc
+    constexpr int kCanvas = 256;
+    const bool needCanvas = !canvasReady_ ||
+                            std::abs(playerPos.x - canvasCentre_.x) > 64.0f ||
+                            std::abs(playerPos.y - canvasCentre_.y) > 64.0f;
+    if (needCanvas) {
+        canvasCentre_ = playerPos;
+        std::vector<std::byte> pixels(static_cast<size_t>(kCanvas * kCanvas * 4));
+        for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
+            pixels[i] = std::byte{18};
+            pixels[i + 1] = std::byte{20};
+            pixels[i + 2] = std::byte{24};
+            pixels[i + 3] = std::byte{255};
+        }
+        const float scale = kCanvas / kCanvasSpan;  // px per metre
+        auto projPt = [&](const core::Vec3& w, float& px, float& py) {
+            px = (w.x - canvasCentre_.x) * scale + kCanvas * 0.5f;
+            py = kCanvas * 0.5f - (w.y - canvasCentre_.y) * scale;
+        };
+        for (const assets::CollisionTriangle& tri : world->triangles) {
+            if (std::abs(tri.normal.z) < 0.2f || (tri.flags & 0x08u) != 0) continue;
+            core::Vec3 c{(tri.v[0].x + tri.v[1].x + tri.v[2].x) / 3.0f,
+                         (tri.v[0].y + tri.v[1].y + tri.v[2].y) / 3.0f,
+                         (tri.v[0].z + tri.v[1].z + tri.v[2].z) / 3.0f};
+            if (std::abs(c.x - canvasCentre_.x) > 210.0f || std::abs(c.y - canvasCentre_.y) > 210.0f)
+                continue;
+            if (c.z < playerPos.z - 30.0f || c.z > playerPos.z + 12.0f) continue;
+            if (tri.surfaceHash == 0 || minimapSurfaceLoose(tri.surfaceHash, surfaces)) continue;
+            float xs[3], ys[3];
+            for (int k = 0; k < 3; ++k) projPt(tri.v[k], xs[k], ys[k]);
+            int x0 = std::max(0, static_cast<int>(std::floor(std::min({xs[0], xs[1], xs[2]}))));
+            int x1 = std::min(kCanvas - 1, static_cast<int>(std::ceil(std::max({xs[0], xs[1], xs[2]}))));
+            int y0 = std::max(0, static_cast<int>(std::floor(std::min({ys[0], ys[1], ys[2]}))));
+            int y1 = std::min(kCanvas - 1, static_cast<int>(std::ceil(std::max({ys[0], ys[1], ys[2]}))));
+            float denom = (ys[1] - ys[2]) * (xs[0] - xs[2]) + (xs[2] - xs[1]) * (ys[0] - ys[2]);
+            if (std::abs(denom) < 1e-9f) continue;
+            for (int py = y0; py <= y1; ++py) {
+                for (int px = x0; px <= x1; ++px) {
+                    float fx = px + 0.5f, fy = py + 0.5f;
+                    float w0 = ((ys[1] - ys[2]) * (fx - xs[2]) + (xs[2] - xs[1]) * (fy - ys[2])) / denom;
+                    float w1 = ((ys[2] - ys[0]) * (fx - xs[2]) + (xs[0] - xs[2]) * (fy - ys[2])) / denom;
+                    float w2 = 1.0f - w0 - w1;
+                    if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
+                    size_t at = static_cast<size_t>((py * kCanvas + px) * 4);
+                    pixels[at] = std::byte{148};
+                    pixels[at + 1] = std::byte{148};
+                    pixels[at + 2] = std::byte{142};
+                    pixels[at + 3] = std::byte{255};
+                }
+            }
+        }
+        render::TextureData tex;
+        tex.width = kCanvas;
+        tex.height = kCanvas;
+        tex.format = render::TextureFormat::Rgba8;
+        tex.hasAlpha = false;
+        tex.pixels = std::move(pixels);
+        std::uint64_t fresh = renderer.uploadTexture(tex);
+        if (fresh != 0) {
+            if (minimapCanvasTex_ != 0) renderer.deleteTexture(minimapCanvasTex_);
+            minimapCanvasTex_ = fresh;
+            canvasReady_ = true;
+        }
+    }
+    if (!canvasReady_) return;
+    // Pan UVs: disc centre samples the player position in the canvas.
+    render::MeshData mesh = discMesh();
+    float cu = 0.5f + (playerPos.x - canvasCentre_.x) / kCanvasSpan;
+    float cv = 0.5f - (playerPos.y - canvasCentre_.y) / kCanvasSpan;
+    const float uvScale = kDisplaySpan / kCanvasSpan;
+    for (size_t i = 0; i < mesh.positions.size(); ++i) {
+        mesh.uvs[i] = {cu + mesh.positions[i].x * uvScale, cv + mesh.positions[i].y * uvScale};
+    }
+    renderer.updateMesh(roadDisc_, mesh);
+}
+
 void DriveHud::drawText(render::IRenderer& renderer, const core::Mat4& proj, float& order,
                         const std::string& text, float cx, float cy, float heightUnits,
                         const core::Vec3& color) {
@@ -337,7 +464,6 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
     };
 
     const core::Vec3 kOrange{1.0f, 0.765f, 0.45f};
-    const core::Vec3 kChartreuse{0.761f, 0.949f, 0.259f};
     const float kCx = 221.0f, kCy = 141.0f;  // tach dial centre (design coords)
 
     if (gaugeReady_) {
@@ -348,12 +474,11 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
         // Rim arcs: two dim copies + two mirrored full copies tile the rim.
         quadAt(rimDimQuad_, backing2Tex_, 220, 140, 152, 150, -40, {1, 1, 1});
         quadAt(rimDimQuad_, backing2Tex_, 221.5f, 141.5f, 152, 150, 140, {1, 1, 1});
-        quadAt(unitQuad_, backing2Tex_, 220, 140, 152, -150, 0, kOrange);
-        quadAt(unitQuad_, backing2Tex_, 221.7f, 141.8f, -152, 150, 0, kChartreuse);
-        // Redline sector + tick lines.
+        quadAt(unitQuad_, backing2Tex_, 220, 140, 152, -150, 0, {0.88f, 0.52f, 0.22f});
+        // Tick lines, then the redline sector over them.
+        quadAt(unitQuad_, linesTex_, kCx, kCy - 1, 133, 128, 0, {0.92f, 0.92f, 0.92f});
         core::Mat4 arcModel = core::Mat4::translation({kCx, kCy, zOf()});
         drawMeshAt(redlineArc_, 0, arcModel, {1, 1, 1});
-        quadAt(unitQuad_, linesTex_, kCx, kCy - 1, 133, 128, 0, {0.92f, 0.92f, 0.92f});
         // Needle: sweep 230 deg starting at 64 deg (cw-positive).
         {
             float frac = std::clamp(state.rpm / std::max(linesMaxRpm_, 1.0f), 0.0f, 1.0f);
@@ -375,25 +500,42 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
         const float mx = -221.0f, my = 139.0f;
         core::Mat4 mapModel = core::Mat4::translation({mx, my, zOf()}) * scaleMat(136, 136, 1);
         drawMeshAt(discQuad_, minimapTex_, mapModel, {0.02f, 0.02f, 0.02f});
-        quadAt(unitQuad_, backing2Tex_, mx, my, 154, 152, 0, {0.72f, 0.58f, 0.38f});
-        quadAt(unitQuad_, backing2Tex_, mx, my, 154, 152, 180, {0.72f, 0.58f, 0.38f});
+        if (canvasReady_)
+            drawMeshAt(roadDisc_, minimapCanvasTex_, mapModel, {1, 1, 1});
+        quadAt(unitQuad_, backing2Tex_, mx, my, 146, 144, 0, {0.55f, 0.45f, 0.32f});
+        quadAt(unitQuad_, backing2Tex_, mx, my, 146, 144, 180, {0.55f, 0.45f, 0.32f});
+        for (const MinimapPoi& poi : kPois) {
+            std::uint64_t tex = poi.safehouse ? safehouseIconTex_ : carlotIconTex_;
+            if (tex == 0) continue;
+            float dx = poi.x - state.playerPos.x;
+            float dy = poi.y - state.playerPos.y;
+            if (dx * dx + dy * dy > 128.0f * 128.0f) continue;
+            quadAt(unitQuad_, tex, mx + dx / 256.0f * 136.0f, my - dy / 256.0f * 136.0f, 15, 15, 0,
+                   {1, 1, 1});
+        }
         if (playerIconTex_ != 0) {
             float rotDeg = 90.0f - state.yawRad * 180.0f / std::numbers::pi_v<float>;
-            quadAt(unitQuad_, playerIconTex_, mx - 1, my, 20, 22, rotDeg, kOrange);
+            quadAt(unitQuad_, playerIconTex_, mx - 1, my, 14.5f, 16.5f, rotDeg, kOrange);
         }
     }
 
-    const core::Vec3 white{1, 1, 1};
-    // Digital speed inside the dial, right-aligned ending at x=248.
+    const core::Vec3 amber{1.0f, 0.72f, 0.3f};
+    // Digital speed inside the dial, right-aligned ending at x=248,
+    // on a dark amber LCD box.
     {
         std::string speedText = std::to_string(static_cast<int>(std::lround(state.speedKmh)));
         float scale = 22.0f / cellH_;
-        float w = fontReady_ ? textWidth(speedText, scale) : 0.0f;
-        drawText(renderer, proj, order, speedText, 248.0f - w * 0.5f, 151, 22, white);
+        float w = fontReady_ ? textWidth(speedText, scale) : 34.0f;
+        quadAt(darkBox_, 0, 248.0f - w * 0.5f, 151, w + 12, 30, 0, {1, 1, 1});
+        drawText(renderer, proj, order, speedText, 248.0f - w * 0.5f, 151, 22, amber);
     }
-    drawText(renderer, proj, order, "KM/H", kCx, 180, 13, {0.85f, 0.85f, 0.85f});
-    std::string gearText = state.gear == -2 ? "R" : (state.gear == -1 ? "N" : std::to_string(state.gear));
-    drawText(renderer, proj, order, gearText, 232, 109, 16, {0.95f, 0.9f, 0.75f});
+    drawText(renderer, proj, order, "KM/H", kCx, 182, 13, {0.8f, 0.75f, 0.65f});
+    // Gear digit in a small box, upper-right inside the dial.
+    {
+        std::string gearText = state.gear == -2 ? "R" : (state.gear == -1 ? "N" : std::to_string(state.gear));
+        quadAt(darkBox_, 0, 252, 116, 30, 26, 0, {1, 1, 1});
+        drawText(renderer, proj, order, gearText, 252, 116, 20, amber);
+    }
     renderer.setDepthTestEnabled(true);
 }
 

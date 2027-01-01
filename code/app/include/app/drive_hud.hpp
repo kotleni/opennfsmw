@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <assets/collision.hpp>
+#include <assets/vpak.hpp>
 #include <assets/frontend.hpp>
 #include <cstdint>
 #include <fs/file_system.hpp>
@@ -17,6 +19,7 @@ struct DriveHudState {
     float rpmNorm = 0.0f;  // 0 idle .. 1 redline (shift light)
     int gear = -1;         // -2 reverse, -1 neutral, >=1 forward gear number
     float yawRad = 0.0f;   // vehicle heading (minimap player arrow)
+    core::Vec3 playerPos{};  // world position (minimap pan/POIs)
 };
 
 // In-race HUD drawn from the game's HUD textures, following the
@@ -29,6 +32,12 @@ struct DriveHudState {
 class DriveHud {
    public:
     bool init(fs::IFileSystem& fs, render::IRenderer& renderer, float redlineRpm);
+    // Regenerates the road canvas when the player leaves its span and
+    // refreshes the pan UVs; safe to call every frame, no-op without a
+    // collision world.
+    void updateMinimap(render::IRenderer& renderer, const assets::CollisionWorld* world,
+                       const std::unordered_map<std::uint32_t, assets::SimSurface>& surfaces,
+                       const core::Vec3& playerPos);
     void draw(render::IRenderer& renderer, float aspect, const DriveHudState& state);
 
     bool ready() const { return fontReady_ || gaugeReady_; }
@@ -50,11 +59,18 @@ class DriveHud {
     std::uint64_t n20Tex_ = 0;
     std::uint64_t minimapTex_ = 0;
     std::uint64_t playerIconTex_ = 0;
+    std::uint64_t safehouseIconTex_ = 0;
+    std::uint64_t carlotIconTex_ = 0;
+    std::uint64_t minimapCanvasTex_ = 0;
+    std::uint64_t roadDisc_ = 0;
+    core::Vec3 canvasCentre_{};
+    bool canvasReady_ = false;
     std::uint64_t unitQuad_ = 0;
     std::uint64_t rimDimQuad_ = 0;
     std::uint64_t needleQuad_ = 0;
     std::uint64_t discQuad_ = 0;
     std::uint64_t fillDisc_ = 0;
+    std::uint64_t darkBox_ = 0;
     std::uint64_t redlineArc_ = 0;
     float linesMaxRpm_ = 8000.0f;
     bool gaugeReady_ = false;
