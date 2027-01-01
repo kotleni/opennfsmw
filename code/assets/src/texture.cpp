@@ -192,7 +192,9 @@ void parseRawBundles(const fs::IArchive& archive, std::vector<DecodedTexture>& o
                     tex.pixels[i * 4 + 0] = v;
                     tex.pixels[i * 4 + 1] = v;
                     tex.pixels[i * 4 + 2] = v;
-                    tex.pixels[i * 4 + 3] = std::byte{0xFF};
+                    // Palette entry 0 is the transparency key (disc and
+                    // cutout masks are bilevel in this range).
+                    tex.pixels[i * 4 + 3] = v == std::byte{0} ? std::byte{0} : std::byte{0xFF};
                 }
                 out.push_back(std::move(tex));
                 continue;

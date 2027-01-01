@@ -16,6 +16,11 @@ namespace nfsmw::app {
 // textures rendered as opaque colour detail) do not count. DXT1 uses its
 // 1-bit alpha: texels are transparent only in 3-colour blocks.
 bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std::byte>& pixels) {
+    if (format == assets::TextureFormat::Rgba8) {
+        for (size_t i = 3; i < pixels.size(); i += 4)
+            if (pixels[i] != std::byte{0xFF}) return true;
+        return false;
+    }
     float minA = 1.0f, maxA = 0.0f;
     double sum = 0.0;
     long long count = 0, mid = 0, zero = 0;
