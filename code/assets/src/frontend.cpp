@@ -233,8 +233,9 @@ void decodeDescriptor(FrontendObject& obj) {
     };
     if (auto v = wordOf('O', 't')) obj.typeOt = *v;
     if (auto v = wordOf('O', 'h')) obj.hashOh = *v;
-    if (const FrontendSubRecord* rec = findRecord(obj.descriptorRecords, tag2('O', 'P')))
-        obj.hashOP = rec->word(0);
+    const FrontendSubRecord* opRec = findRecord(obj.descriptorRecords, tag2('O', 'P'));
+    if (opRec) obj.hashOP = opRec->word(0);
+    if (opRec && opRec->data.size() >= 16) obj.resourceIndex = opRec->word(3);
     obj.paramPA = wordOf('P', 'A');
     if (const FrontendSubRecord* rec = findRecord(obj.descriptorRecords, tag2('S', 'A')))
         obj.stateSA = rec->data;
@@ -424,7 +425,6 @@ std::optional<FrontendData> loadFrontend(const fs::IFileSystem& fileSystem) {
     if (!bytes) return std::nullopt;
     auto archive = fs::openArchiveFromMemory(*bytes, "FrontB.lzc");
     if (!archive) return std::nullopt;
-
     FrontendData out;
     out.textures = parseTextures(*archive);
     for (size_t i = 0; i < archive->entries().size(); ++i) {
@@ -492,6 +492,7 @@ std::optional<FrontendData> loadFrontend(const fs::IFileSystem& fileSystem) {
             }
         }
     }
+    synthesizeVariantTextures(out, fileSystem);
     if (out.screens.empty() && out.fonts.empty() && out.textures.empty()) return std::nullopt;
     return out;
 }

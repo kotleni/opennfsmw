@@ -7,6 +7,7 @@
 #include <fs/file_system.hpp>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -59,14 +60,16 @@ struct FrontendObject {
     std::uint32_t hashOh = 0;              // Oh word
     std::uint32_t hashOP = 0;              // OP word0 (other objects reference it via PA)
     std::optional<std::uint32_t> paramPA;  // PA word when present (4 bytes in FrontB)
-    std::vector<std::byte> stateSA;        // SA payload verbatim (68/84 bytes in FrontB)
-    std::optional<std::uint32_t> hashSH;   // SH word (hash candidate, kept raw)
-    std::optional<std::uint32_t> ifWord;   // If word when present
-    std::optional<std::uint32_t> sbWord;   // Sb word when present
-    std::optional<std::uint32_t> sjWord;   // Sj word when present
-    std::optional<std::uint32_t> slWord;   // Sl word when present
-    std::optional<std::uint32_t> swWord;   // Sw word when present
-    std::optional<std::string> text;       // St payload decoded from UTF-16LE when present
+    std::optional<std::uint32_t>
+        resourceIndex;                    // OP word3: index into the screen's resources (RsNm)
+    std::vector<std::byte> stateSA;       // SA payload verbatim (68/84 bytes in FrontB)
+    std::optional<std::uint32_t> hashSH;  // SH word (hash candidate, kept raw)
+    std::optional<std::uint32_t> ifWord;  // If word when present
+    std::optional<std::uint32_t> sbWord;  // Sb word when present
+    std::optional<std::uint32_t> sjWord;  // Sj word when present
+    std::optional<std::uint32_t> slWord;  // Sl word when present
+    std::optional<std::uint32_t> swWord;  // Sw word when present
+    std::optional<std::string> text;      // St payload decoded from UTF-16LE when present
 
     std::vector<FrontendSubRecord> descriptorRecords;  // every ObjD subrecord
     std::vector<FrontendPrimitive> primitives;         // Scrp blocks in order
@@ -146,6 +149,31 @@ std::optional<FrontendFont> parseFont(std::span<const std::byte> payload);
 // definitions from GLOBAL/attributes.bin (multi-pack VPAK): the
 // vehicles root's region -> manufacturer -> car collection tree.
 std::vector<FrontendVehicle> loadFrontendVehicles(const fs::IFileSystem& fileSystem);
+
+// One EA TRAX soundtrack entry (ticker lines are title, artist, album).
+struct MusicTrack {
+    std::string title;
+    std::string artist;
+    std::string album;
+};
+
+// Reads the TRAX track list from a GLOBAL/attributes.bin VPAK image, in
+// load order. Declared here (not vpak.hpp) because the frontend runner,
+// which includes this header, owns the ticker consumer. The track
+// collections are StringKey-layout collections whose root ("default")
+// carries the field-name strings Artist1/SongName1/Song1/Defplay1 at the
+// same layout slots the track collections carry their values; children
+// of that root, in layout order, are the tracks. Falls back to scanning
+// the string blob after the field-name anchor when the VPAK structure
+// is not recognised (best effort: reused/empty strings are then missed).
+std::vector<MusicTrack> loadMusicTracks(std::span<const std::byte> vpakData);
+
+// Synthesizes texture records for Ot1 objects whose Oh hash is not a
+// texture record hash (editor variant instances): the record is cloned
+// from the texture named by the object's OP resource (RsNm entry), with
+// hash set to Oh. Called by loadFrontend; sources are the FrontB
+// textures plus GLOBAL/GlobalB.lzc and GLOBAL/GLOBALA.BUN.
+void synthesizeVariantTextures(FrontendData& data, const fs::IFileSystem& fileSystem);
 
 // Loads FRONTEND/FrontB.lzc from the game filesystem: decompresses the
 // JDLZ wrapper, parses the inner chunk stream, decodes its texture
