@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <core/math.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -123,6 +124,17 @@ struct VisualTreatment {
 
 // Reads the visuallook preset with the strongest colour bloom.
 VisualTreatment loadVisualTreatment(std::span<const std::byte> vpakData);
+
+// Player spawn at the first career garage (safehouse 1 respawn
+// marker in gameplay.bin's multipack vaults, schema from
+// attributes.bin): world position and heading (radians, atan2
+// convention). Nullopt when the record cannot be found/decoded.
+struct GarageSpawn {
+    core::Vec3 position{};
+    float yawRad = 0.0f;
+};
+std::optional<GarageSpawn> loadFirstGarageSpawn(std::span<const std::byte> gameplayData,
+                                                std::span<const std::byte> attributesData);
 
 // Reads every simsurface collection keyed by its collection hash.
 std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const std::byte> vpakData);

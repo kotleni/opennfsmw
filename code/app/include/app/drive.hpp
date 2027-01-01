@@ -112,6 +112,7 @@ class DriveController {
     float trackWidth_ = 1.5f;
     DriveFx fx_;
     DriveHud hud_;
+    std::optional<assets::GarageSpawn> garageSpawn_;
     audio::IAudioEngine* audioEngine_ = nullptr;
     float idleRpm_ = 900.0f;
     float redLineRpm_ = 7000.0f;

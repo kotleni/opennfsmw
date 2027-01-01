@@ -124,6 +124,16 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
     // Real tuning from attributes.bin when available (VPAK).
     if (auto attr = fs.read("GLOBAL/attributes.bin")) {
         surfaces_ = assets::loadSimSurfaces(*attr);
+        if (auto gp = fs.read("GLOBAL/gameplay.bin")) {
+            garageSpawn_ = assets::loadFirstGarageSpawn(*gp, *attr);
+            if (garageSpawn_)
+                core::logInfo(std::format("drive: first garage spawn ({:.1f}, {:.1f}, {:.1f}) yaw {:.1f} deg",
+                                          garageSpawn_->position.x, garageSpawn_->position.y,
+                                          garageSpawn_->position.z,
+                                          garageSpawn_->yawRad * 57.2958f));
+            else
+                core::logWarn("drive: first garage spawn not found, flat-spot fallback");
+        }
         std::string lower = car;
         std::transform(lower.begin(), lower.end(), lower.begin(),
                        [](unsigned char c) { return std::tolower(c); });
@@ -253,7 +263,18 @@ void DriveController::respawn() {
     core::Vec3 spawn{0.0f, -150.0f, 0.0f};
     float yaw = 0.0f;
     float bestScore = 1e30f;
+    bool useGarage = false;
+    if (garageSpawn_) {
+        // First career garage (safehouse respawn marker), ground-snapped
+        // just above the marker height so the building roof is excluded.
+        spawn = garageSpawn_->position;
+        yaw = garageSpawn_->yawRad;
+        if (auto h = groundHeightAt(spawn.x, spawn.y, spawn.z + 3.0f)) spawn.z = *h;
+        bestScore = -1.0f;
+        useGarage = true;
+    }
     for (float radius : {16.0f, 8.0f}) {
+        if (useGarage) break;
         bestScore = 1e30f;
         for (float x = -2000.0f; x <= 2000.0f; x += 50.0f) {
             for (float y = -2000.0f; y <= 2000.0f; y += 50.0f) {
@@ -293,8 +314,12 @@ void DriveController::respawn() {
     shakeAmp_ = 0.0f;
     shakeOffset_ = {};
     fx_.clear();
-    core::logInfo(std::format("drive: spawned at ({:.0f}, {:.0f}, {:.1f}) slope {:.2f}", spawn.x,
-                              spawn.y, spawn.z, bestScore < 1e29f ? bestScore : -1.0f));
+    if (useGarage)
+        core::logInfo(std::format("drive: spawned at first garage ({:.0f}, {:.0f}, {:.1f})",
+                                  spawn.x, spawn.y, spawn.z));
+    else
+        core::logInfo(std::format("drive: spawned at ({:.0f}, {:.0f}, {:.1f}) slope {:.2f}", spawn.x,
+                                  spawn.y, spawn.z, bestScore < 1e29f ? bestScore : -1.0f));
 }
 
 void DriveController::placeAt(const core::Vec3& position, float yaw) {

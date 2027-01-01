@@ -161,7 +161,13 @@ BRAKE_LOCK, rigid-body gravity/friction fields) plus in-layout MASS
 and the `ecar` collection's TireOffsets. Verified: 911gt2 mass
 1440 kg, peak torque 435 ft·lb, wheelbase 2.355 m. `simsurface`
 collections (LATERAL_GRIP/DRIVE_GRIP/ROLLING_RESISTANCE/GROUND_FRICTION
-keyed by collection hash) load the same way. Verified values:
+keyed by collection hash) load the same way. `gameplay.bin` is a
+272-vault multipack; vault entries are 20 bytes at +16 within the
+header, and collections in later vaults use the `gameplay` class
+schema from `attributes.bin`. The first career garage is the
+`menu_gate_safehouse/zone_safehouse_1/respawn` marker collection
+(Position Vec3 (1762.762, 2508.818, 147.284), Rotation -115.416 deg);
+free drive spawns there. Verified values:
 asphalt 1.0/1.0/1.0, grass 0.6/0.7/6.0, golf_rough 0.5/0.6/6.0,
 golf_green 0.25/0.5/0.1, sand 1.0/0.25/30.0 (LAT/DRV/RR; GF=1.0 on
 every drivable surface). The Vector4 field is particle colour.

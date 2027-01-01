@@ -3,6 +3,7 @@
 #include <assets/vpak.hpp>
 #include <cstring>
 #include <map>
+#include <numbers>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -527,6 +528,79 @@ std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const st
         out[coll.key] = surf;
     }
     return out;
+}
+
+std::optional<GarageSpawn> loadFirstGarageSpawn(std::span<const std::byte> gameplayData,
+                                                std::span<const std::byte> attributesData) {
+    auto attrDb = loadVpak(attributesData);
+    if (!attrDb) return std::nullopt;
+    const std::uint32_t gameplayClass = vltHash("gameplay");
+    auto classIt = attrDb->classes.find(gameplayClass);
+    if (classIt == attrDb->classes.end()) return std::nullopt;
+    if (gameplayData.size() < 16 || std::memcmp(gameplayData.data(), "VPAK", 4) != 0)
+        return std::nullopt;
+    const std::uint32_t numEntries = rd32(gameplayData.data() + 4);
+    const std::uint32_t respawnKey = vltHash("menu_gate_safehouse/zone_safehouse_1/respawn");
+    constexpr std::uint32_t kObservedRespawnKey = 0xED80F668u;
+    constexpr std::uint32_t kCollectionType = 0x8E112EB7u;
+    // gameplay.bin is a multipack: 20-byte vault entries from +16
+    // (binSize/vltSize/binOff/vltOff at +4/+8/+12/+16). Scan vaults for
+    // the safehouse_1 respawn collection.
+    for (std::uint32_t vi = 0; vi < numEntries; ++vi) {
+        const std::byte* meta = gameplayData.data() + 16 + static_cast<size_t>(vi) * 20;
+        if (meta + 20 > gameplayData.data() + gameplayData.size()) break;
+        std::uint32_t binSize = rd32(meta + 4), vltSize = rd32(meta + 8);
+        std::uint32_t binOff = rd32(meta + 12), vltOff = rd32(meta + 16);
+        if (binOff + binSize > gameplayData.size() || vltOff + vltSize > gameplayData.size())
+            continue;
+        Vault vault;
+        vault.bin = gameplayData.subspan(binOff, binSize);
+        vault.vlt = gameplayData.subspan(vltOff, vltSize);
+        std::vector<ExportRec> exports;
+        if (!parseVaultChunks(vault, exports)) continue;
+        for (const auto& rec : exports) {
+            if (rec.type != kCollectionType) continue;
+            std::uint32_t key = rd32(rec.record);
+            if (key != respawnKey && key != kObservedRespawnKey) continue;
+            Collection coll;
+            coll.key = key;
+            coll.classKey = rd32(rec.record + 4);
+            coll.parentKey = rd32(rec.record + 8);
+            std::uint32_t numCollEntries = rd32(rec.record + 20);
+            std::uint32_t numTypes = rd32(rec.record + 24);
+            std::uint32_t layoutSlot = rec.recordVltOffset + 28;
+            std::uint32_t layoutDest = vault.pointerValue(0, layoutSlot, rd32(rec.record + 28));
+            if (layoutDest != 0 && layoutDest < vault.bin.size())
+                coll.layout = vault.bin.data() + layoutDest;
+            const std::byte* entriesBase = rec.record + 32 + static_cast<size_t>(numTypes) * 4;
+            for (std::uint32_t i = 0; i < numCollEntries; ++i) {
+                const std::byte* e = entriesBase + static_cast<size_t>(i) * 12;
+                if (e + 12 > vault.vlt.data() + vault.vlt.size()) break;
+                Collection::Entry entry;
+                entry.key = rd32(e);
+                entry.rawData = rd32(e + 4);
+                entry.typeIndex = rd16(e + 8);
+                entry.nodeFlags = static_cast<std::uint8_t>(e[10]);
+                std::uint32_t slot = static_cast<std::uint32_t>(e + 4 - vault.vlt.data());
+                entry.resolvedData = vault.pointerValue(0, slot, entry.rawData);
+                coll.entries.push_back(entry);
+            }
+            VpakDb db;
+            db.vault = vault;
+            db.classes = attrDb->classes;
+            db.typeNames = attrDb->typeNames;
+            if (db.classes.find(coll.classKey) == db.classes.end())
+                db.classes[coll.classKey] = classIt->second;
+            auto pos = readFloatArrayField(db, coll, vltHash("Position"));
+            if (!pos || pos->size() < 3) return std::nullopt;
+            GarageSpawn out;
+            out.position = {(*pos)[0], (*pos)[1], (*pos)[2]};
+            if (auto rot = readFloatField(db, coll, vltHash("Rotation")))
+                out.yawRad = *rot * std::numbers::pi_v<float> / 180.0f;
+            return out;
+        }
+    }
+    return std::nullopt;
 }
 
 TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData) {
