@@ -331,6 +331,12 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 mesh.indices = part.indices;
                 mesh.effectId = static_cast<int>(part.effectId);
                 mesh.material = resolveMaterial(part, pick);
+                // Wheel solids are effect 4 (excluded from the world
+                // cutout rule), but their square sidewall/backing
+                // textures use alpha for the round outline: the
+                // TIRE_BACK quad especially renders as a black slab
+                // past the tire radius without discards.
+                mesh.alphaCutout = true;
                 if (side < 0)
                     for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
                         std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);

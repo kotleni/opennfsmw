@@ -247,6 +247,7 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
                 mesh.indices = part.indices;
                 mesh.effectId = static_cast<int>(part.effectId);
                 mesh.material = resolveMaterial(part, pick);
+                mesh.alphaCutout = true;  // square wheel textures: corners lie outside the tire
                 if (side < 0)
                     for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
                         std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);

@@ -190,6 +190,7 @@ void main() {
         vec3 tinted = uUseTexture > 0 ? tex * uTint : tex;
         col = vec4(tinted * vcol * light, (uUseTexture > 0 ? sampled.a : 1.0) * uAlpha);
     } else if (uFamily == 4 || uFamily == 5) {
+        if (uCutout > 0 && sampled.a * uAlpha <= 0.375) discard;
         vec3 Nn = normalize(N);
         vec3 C = uEnvEnabled > 0 ? texture(uEnvMap, reflect(-Vv, Nn)).rgb : vec3(0.0);
         vec3 rgb;
@@ -504,7 +505,7 @@ void GlRenderer::presentPost() {
     {
         static const float gammaVal = [] {
             const char* e = std::getenv("NFSMW_GAMMA");
-            return e ? static_cast<float>(std::atof(e)) : 0.8f;
+            return e ? static_cast<float>(std::atof(e)) : 0.72f;
         }();
         if (GLint l = U("uGamma"); l >= 0) gl_.uniform1f(l, gammaVal);
     }
@@ -703,6 +704,7 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
     out.effectId = mesh.effectId;
     out.material = mesh.material;
     out.transparent = mesh.transparent;
+    out.alphaCutout = mesh.alphaCutout;
     out.opacity = mesh.opacity;
     out.vertexCount = static_cast<std::uint32_t>(mesh.positions.size());
     out.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
@@ -760,6 +762,7 @@ void GlRenderer::updateMesh(std::uint64_t meshId, const MeshData& mesh) {
     out.effectId = mesh.effectId;
     out.material = mesh.material;
     out.transparent = mesh.transparent;
+    out.alphaCutout = mesh.alphaCutout;
     out.opacity = mesh.opacity;
     out.vertexCount = static_cast<std::uint32_t>(mesh.positions.size());
     out.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
@@ -796,11 +799,14 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
         auto alphaIt = textureHasAlpha_.find(boundTexture_);
         texHasAlpha = alphaIt != textureHasAlpha_.end() && alphaIt->second;
     }
-    // Alpha-tested cutout (bimodal texture alpha on world families)
+    // Alpha-tested cutout (bimodal texture alpha on world families,
+    // or an explicit per-mesh request such as wheel sidewall/backing
+    // quads whose square textures carry transparent corners)
     // discards in the fragment shader and stays opaque for blending
     // and depth; only explicitly transparent meshes blend.
     const bool cutout = texHasAlpha &&
-                        (depthPass_ || (mesh.effectId >= 0 && mesh.effectId != 4 && mesh.effectId != 5));
+                        (depthPass_ || mesh.alphaCutout ||
+                         (mesh.effectId >= 0 && mesh.effectId != 4 && mesh.effectId != 5));
     bool transparent = mesh.transparent && !cutout;
     float alphaScale = mesh.opacity;
     if (mesh.transparent && !(useTexture && texHasAlpha)) alphaScale *= kTransparentAlpha;

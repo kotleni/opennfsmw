@@ -53,6 +53,7 @@ struct MeshData {
     std::vector<float> colorAlphas;  // optional, per-vertex D3DCOLOR alpha
     std::vector<std::uint32_t> indices;  // empty = non-indexed triangle soup
     bool transparent = false;
+    bool alphaCutout = false;  // discard texels at/below cutout alpha, keep opaque depth
     float opacity = 1.0f;  // multiplies sampled alpha (frontend SA alpha)
     int effectId = FamilyLegacy;  // >=0 selects an original material family
     MaterialParams material{};

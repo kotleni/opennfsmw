@@ -60,6 +60,7 @@ class GlRenderer final : public IRenderer {
         std::uint32_t indexCount = 0;
         std::uint32_t vertexCount = 0;
         bool transparent = false;
+        bool alphaCutout = false;
         float opacity = 1.0f;
         int effectId = -1;
         MaterialParams material{};
