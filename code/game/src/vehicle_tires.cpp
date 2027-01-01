@@ -195,7 +195,7 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
             // Handbrake rear-grip factor (binary 0x68ef10, approximated
             // constants): boosts the rear cap while sliding.
             float hb;
-            if (ctx.ebrake > 0.2f && std::abs(bodySlipRad) < 0.55f) {
+            if (ctx.ebrake > 0.5f && std::abs(bodySlipRad) < 0.349f) {
                 hb = 1.0f + std::abs(ctx.yawRate) * 0.5f;
             } else {
                 float t = ramp01(ctx.bodySpeed, 13.41f, 22.35f);

@@ -323,12 +323,14 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     // wheels, so pull omega strongly to the wheel-implied speed
     // instead of letting the torque-balance integration drift away.
     if (clutchState_ == 0 && gear != 1 && ratio != 0.0f && groundedCount > 0) {
-        // Clutch as approach-rate limiter: omega moves toward the
-        // wheel-implied target by at most |netTorque|/inertia*dt*4
-        // per step, snapping when within one step (binary 0x6a3480).
+        // Clutch as approach-rate limiter (binary 0x6a3480): omega moves
+        // toward the wheel-implied target by at most |netT|/inertia*dt
+        // per step rising, x4 falling, snapping within one step.
         float target = std::clamp(omegaTrans_, minW, maxW);
-        float step = std::abs(totalT) / std::max(inertia, 1e-6f) * 4.0f * dt;
-        omega_ += std::clamp(target - omega_, -step, step);
+        float baseStep = std::abs(totalT) / std::max(inertia, 1e-6f) * dt;
+        float delta = target - omega_;
+        float lim = delta > 0.0f ? baseStep : baseStep * 4.0f;
+        omega_ += std::clamp(delta, -lim, lim);
     }
     float efficiency = (gear >= 0 && gear < static_cast<int>(params_.gearEfficiency.size()))
                            ? params_.gearEfficiency[gear]
@@ -382,33 +384,49 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
             auto split =
                 calcSplit(0.5f, params_.differential[a], wheelAv_[a * 2], wheelAv_[a * 2 + 1],
                           probes[a * 2].loaded, probes[a * 2 + 1].loaded);
-            // Left/right slip feedback (binary 0x68f0d0): shift torque
-            // away from the more-slipping wheel when steering/yawing,
-            // smoothed toward the target split (0x68efa0 analogue).
-            float slipL = slip_[a * 2], slipR = slip_[a * 2 + 1];
-            float diff = slipL - slipR;
-            bool active = (std::abs(steerIn) > 0.03f || std::abs(state_.yawVelocity) > 0.05f) &&
-                          probes[a * 2].loaded && probes[a * 2 + 1].loaded;
-            float shift = active ? std::clamp(diff * 0.03f, -0.35f, 0.35f) : 0.0f;
-            float targetL = std::clamp(0.5f - shift, 0.05f, 0.95f);
-            float smoothT = 1.0f - std::exp(-dt * 10.0f);
-            splitSmooth_[a] += (targetL - splitSmooth_[a]) * smoothT;
-            float lShare = splitSmooth_[a];
-            float gripL = diff > 0.0f ? 1.0f - std::abs(shift) : 1.0f + std::abs(shift) * 0.5f;
-            float gripR = diff < 0.0f ? 1.0f - std::abs(shift) : 1.0f + std::abs(shift) * 0.5f;
-            ctxWheelGrip[a * 2] = std::clamp(gripL, 0.3f, 1.5f);
-            ctxWheelGrip[a * 2 + 1] = std::clamp(gripR, 0.3f, 1.5f);
-            // Blend base differential split with slip-feedback split.
-            float shares[2] = {std::clamp(split[0] * 0.5f + lShare * 0.5f, 0.0f, 1.0f), 0.0f};
-            shares[1] = std::clamp(split[1] * 0.5f + (1.0f - lShare) * 0.5f, 0.0f, 1.0f);
-            float shareSum = shares[0] + shares[1];
-            if (shareSum > 1e-6f) {
-                shares[0] /= shareSum;
-                shares[1] /= shareSum;
+            // Left/right slip feedback (binary 0x68f0d0): gain from
+            // weighted slip/lateral terms, applied as torque factors
+            // (1-g / 1-0.5g) and a grip factor (1+g) on the other wheel.
+            {
+                auto wheelLatVel = [&](int wi) {
+                    float steerI = wi < 2 ? (wi == 0 ? steerL : steerR) : 0.0f;
+                    core::Vec3 r = mountWorld[wi] - pos3_;
+                    core::Vec3 pv = vel3_ + core::cross(omegaWorld, r);
+                    core::Vec3 wLat = fwd3 * (-std::sin(steerI)) + left3 * std::cos(steerI);
+                    return core::dot(pv, wLat);
+                };
+                float share = axleShares[a];
+                float slipW = (slip_[a * 2] + slip_[a * 2 + 1]) * share * 0.5f;
+                float latW =
+                    (wheelLatVel(a * 2) + wheelLatVel(a * 2 + 1)) * share * 0.5f - fwdSpeed;
+                float gain = 0.0f;
+                if (latW * steerIn > 0.0f && slipW * axleTorque > 0.0f) {
+                    float adj = slipW - latSpeedBody;
+                    float f11 = std::clamp(adj, 0.0f, 1.0f);
+                    if (f11 > 0.0f) {
+                        float g = std::atan2(std::abs(latW), std::abs(adj)) * 57.29578f;
+                        g = std::clamp(g, 1.0f, 16.0f) * std::abs(steerIn);
+                        gain = std::clamp(g, 0.0f, 1.0f) * f11;
+                    }
+                }
+                float torqueFactorL = 1.0f, torqueFactorR = 1.0f;
+                if (gain > 0.0f) {
+                    if (latW <= 0.0f) {
+                        torqueFactorL = 1.0f - gain;
+                        torqueFactorR = 1.0f - 0.5f * gain;
+                        ctxWheelGrip[a * 2 + 1] = std::clamp(1.0f + gain, 1.0f, 2.0f);
+                    } else {
+                        torqueFactorR = 1.0f - gain;
+                        torqueFactorL = 1.0f - 0.5f * gain;
+                        ctxWheelGrip[a * 2] = std::clamp(1.0f + gain, 1.0f, 2.0f);
+                    }
+                }
+                split[0] *= torqueFactorL;
+                split[1] *= torqueFactorR;
             }
             for (int sIdx = 0; sIdx < 2; ++sIdx) {
                 int i = a * 2 + sIdx;
-                if (probes[i].loaded) wheelDriveTorque[i] = axleTorque * shares[sIdx];
+                if (probes[i].loaded) wheelDriveTorque[i] = axleTorque * split[sIdx];
             }
         }
     }
