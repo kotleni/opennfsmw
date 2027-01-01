@@ -88,6 +88,32 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             }
         }
     }
+    // Exhaust tip: the small rear-low tip cluster merged into the
+    // bodywork (dozens of verts at the rear bumper, low z, offset
+    // to one side). Derived from geometry, not hardcoded offsets.
+    {
+        float bestArea = 1e30f;
+        for (const assets::GeometryPart& part : model_->parts) {
+            if (part.positions.size() > 200) continue;
+            core::Vec3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
+            for (const core::Vec3& v : part.positions) {
+                mn.x = std::min(mn.x, v.x); mx.x = std::max(mx.x, v.x);
+                mn.y = std::min(mn.y, v.y); mx.y = std::max(mx.y, v.y);
+                mn.z = std::min(mn.z, v.z); mx.z = std::max(mx.z, v.z);
+            }
+            core::Vec3 c = (mn + mx) * 0.5f;
+            if (c.x < -1.8f && c.z < 0.12f && std::abs(c.y) > 0.15f && std::abs(c.y) < 0.6f) {
+                float area = (mx.x - mn.x) * (mx.y - mn.y);
+                if (area < bestArea) {
+                    bestArea = area;
+                    exhaustTipLocal_ = c;
+                }
+            }
+        }
+        if (bestArea < 1e29f)
+            core::logInfo(std::format("viewer: exhaust tip derived at ({:.2f}, {:.2f}, {:.2f})",
+                                      exhaustTipLocal_.x, exhaustTipLocal_.y, exhaustTipLocal_.z));
+    }
     // Upload every decoded car texture once, keyed by trailer hash.
     // --texture NAME forces a single texture; "NONE" disables; empty
     // selects per part by its 0x134012 hashes (auto material binding).

@@ -28,6 +28,7 @@ struct DriveFxInput {
     float throttle = 0.0f;
     float brake = 0.0f;
     float rpmNorm = 0.0f;  // 0 idle .. 1 redline
+    core::Vec3 exhaustTipLocal{};  // car-space tip (x fwd, y left, z above ground contact)
     float wheelBase = 2.6f;
     float frontAxle = 1.3f;    // CG -> front axle, metres
     float trackWidth = 1.5f;

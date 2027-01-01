@@ -298,7 +298,7 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
     {
         render::MeshData quad;
         quad.transparent = true;
-        quad.opacity = 0.55f;
+        quad.opacity = 0.82f;
         quad.positions = {{-0.5f, -0.5f, 0}, {0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}, {-0.5f, 0.5f, 0}};
         quad.normals.assign(4, core::Vec3{0, 0, 1});
         quad.uvs = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
@@ -588,6 +588,11 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         fxIn.throttle = input.throttle;
         fxIn.brake = input.brake;
         fxIn.rpmNorm = rpmNormFx;
+        {
+            core::Vec3 tip = carViewer_.exhaustTipLocal();
+            if (std::abs(tip.x) > 0.1f)
+                fxIn.exhaustTipLocal = {tip.x, tip.y, tip.z - carViewer_.modelBoundsMinZ()};
+        }
         fxIn.wheelBase = wheelBase_;
         fxIn.frontAxle = frontAxle_;
         fxIn.trackWidth = trackWidth_;

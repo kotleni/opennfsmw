@@ -97,6 +97,9 @@ class CarViewer {
         return collisionWorld_ ? &*collisionWorld_ : nullptr;
     }
     float modelBoundsMinZ() const { return model_ ? model_->boundsMin.z : 0.0f; }
+    // Exhaust tip centre in model-local space, derived from the
+    // small rear-low tip cluster in the bodywork (zero if absent).
+    const core::Vec3& exhaustTipLocal() const { return exhaustTipLocal_; }
     void modelBounds(core::Vec3& center, core::Vec3& half) const {
         if (model_) {
             center = (model_->boundsMin + model_->boundsMax) * 0.5f;
@@ -138,6 +141,7 @@ class CarViewer {
         bool left = false;
     };
     std::array<WheelAssembly, 4> wheelCorners_;
+    core::Vec3 exhaustTipLocal_{};
     bool trackMode_ = false;
     bool hasCamBounds_ = false;
     core::Vec3 camCenter_{};

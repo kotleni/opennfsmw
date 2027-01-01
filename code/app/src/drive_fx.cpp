@@ -144,11 +144,19 @@ void DriveFx::update(float dt, const DriveFxInput& in, const GroundFn& groundAt)
             exhaustAcc_ += dt * (6.0f + 34.0f * in.rpmNorm) * (0.4f + in.throttle);
             while (exhaustAcc_ >= 1.0f) {
                 exhaustAcc_ -= 1.0f;
-                core::Vec3 tip = in.carPos + fwd * (rearOff - 0.85f) + left * -0.35f;
-                tip.z = in.carPos.z + 0.25f;
+                // Emitter at the geometry-derived exhaust tip when
+                // available; otherwise the rear-bumper fallback.
+                core::Vec3 tip;
+                if (std::abs(in.exhaustTipLocal.x) > 0.1f) {
+                    tip = in.carPos + fwd * in.exhaustTipLocal.x + left * in.exhaustTipLocal.y;
+                    tip.z = in.carPos.z + in.exhaustTipLocal.z;
+                } else {
+                    tip = in.carPos + fwd * (rearOff - 0.85f) + left * -0.35f;
+                    tip.z = in.carPos.z + 0.25f;
+                }
                 core::Vec3 vel = fwd * -3.0f + core::Vec3{0, 0, 0.4f};
-                spawn(tip, vel, 0.7f + rand01() * 0.5f, 0.14f, 0.85f, {0.55f, 0.56f, 0.60f},
-                      0.15f + 0.12f * in.throttle);
+                spawn(tip, vel, 0.5f + rand01() * 0.4f, 0.20f, 1.1f, {0.48f, 0.49f, 0.53f},
+                      0.10f + 0.08f * in.throttle);
             }
         }
     }
