@@ -19,12 +19,14 @@ class GlRenderer final : public IRenderer {
     void resize(int width, int height) override;
     void clear(const core::Color& color) override;
     std::uint64_t uploadMesh(const MeshData& mesh) override;
+    void updateMesh(std::uint64_t meshId, const MeshData& mesh) override;
     void drawMesh(std::uint64_t meshId) override;
     std::uint64_t uploadTexture(const TextureData& texture) override;
     void bindTexture(std::uint64_t textureId) override;
     void setMatrices(const core::Mat4& view, const core::Mat4& projection,
                      const core::Mat4& model) override;
     void setWireframe(bool enabled) override;
+    void setDepthTestEnabled(bool enabled) override;
     void setTint(const core::Vec3& tint) override;
     void setLightRig(const LightRig& rig) override;
     void setAtmosphere(const Atmosphere& atmosphere) override;

@@ -65,12 +65,17 @@ class IRenderer {
     virtual void resize(int width, int height) = 0;
     virtual void clear(const core::Color& color) = 0;
     virtual std::uint64_t uploadMesh(const MeshData& mesh) = 0;
+    // Replaces a mesh's vertex/index data in place (dynamic geometry:
+    // particles, skid marks). No-op by default; drivers override.
+    virtual void updateMesh(std::uint64_t /*meshId*/, const MeshData& /*mesh*/) {}
     virtual void drawMesh(std::uint64_t meshId) = 0;
     virtual std::uint64_t uploadTexture(const TextureData& texture) = 0;
     virtual void bindTexture(std::uint64_t textureId) = 0;  // 0 = unbind
     virtual void setMatrices(const core::Mat4& view, const core::Mat4& projection,
                              const core::Mat4& model) = 0;
     virtual void setWireframe(bool enabled) = 0;
+    // Depth test toggle for screen-space overlays (HUD). No-op default.
+    virtual void setDepthTestEnabled(bool /*enabled*/) {}
     virtual void setTint(const core::Vec3& tint) = 0;  // multiplies sampled texture color
     virtual void setLightRig(const LightRig& rig) = 0;
     virtual void setAtmosphere(const Atmosphere& atmosphere) = 0;

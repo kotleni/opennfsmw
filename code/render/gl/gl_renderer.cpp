@@ -650,6 +650,59 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
     return id;
 }
 
+void GlRenderer::updateMesh(std::uint64_t meshId, const MeshData& mesh) {
+    auto it = meshes_.find(meshId);
+    if (it == meshes_.end()) return;
+    GlMesh& out = it->second;
+    gl_.bindVertexArray(out.vao);
+    auto refill = [&](GLuint& buffer, GLuint location, const auto& data, GLint components) {
+        if (data.empty()) return;
+        if (buffer == 0) {
+            gl_.genBuffers(1, &buffer);
+            gl_.bindBuffer(GL_ARRAY_BUFFER, buffer);
+            gl_.vertexAttribPointer(location, components, GL_FLOAT, GL_FALSE, 0, nullptr);
+            gl_.enableVertexAttribArray(location);
+        } else {
+            gl_.bindBuffer(GL_ARRAY_BUFFER, buffer);
+        }
+        (void)components;
+        gl_.bufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(data.size() * sizeof(data[0])),
+                       data.data(), GL_DYNAMIC_DRAW);
+    };
+    refill(out.position, 0, mesh.positions, 3);
+    refill(out.normal, 1, mesh.normals, 3);
+    refill(out.uv, 2, mesh.uvs, 2);
+    if (!mesh.colorAlphas.empty() && mesh.colorAlphas.size() == mesh.colors.size()) {
+        // Colour attribute was uploaded as vec4 when alphas were present at
+        // upload time; if originally vec3, sizes differ and the driver
+        // falls back to a fresh vec3 fill (alpha then comes from opacity).
+        std::vector<core::Vec4> colors4;
+        colors4.reserve(mesh.colors.size());
+        for (size_t i = 0; i < mesh.colors.size(); ++i)
+            colors4.push_back({mesh.colors[i].x, mesh.colors[i].y, mesh.colors[i].z,
+                               mesh.colorAlphas[i]});
+        refill(out.color, 3, colors4, 4);
+    } else {
+        refill(out.color, 3, mesh.colors, 3);
+    }
+    refill(out.tangent, 4, mesh.tangents, 4);
+    refill(out.uv1, 5, mesh.uvs1, 2);
+    out.effectId = mesh.effectId;
+    out.material = mesh.material;
+    out.transparent = mesh.transparent;
+    out.opacity = mesh.opacity;
+    out.vertexCount = static_cast<std::uint32_t>(mesh.positions.size());
+    out.indexCount = static_cast<std::uint32_t>(mesh.indices.size());
+    if (!mesh.indices.empty()) {
+        if (out.indices == 0) gl_.genBuffers(1, &out.indices);
+        gl_.bindBuffer(GL_ELEMENT_ARRAY_BUFFER, out.indices);
+        gl_.bufferData(GL_ELEMENT_ARRAY_BUFFER,
+                       static_cast<GLsizeiptr>(mesh.indices.size() * sizeof(mesh.indices[0])),
+                       mesh.indices.data(), GL_DYNAMIC_DRAW);
+    }
+    gl_.bindVertexArray(0);
+}
+
 void GlRenderer::drawMesh(std::uint64_t meshId) {
     auto it = meshes_.find(meshId);
     if (it == meshes_.end()) return;
@@ -1072,6 +1125,13 @@ std::uint64_t GlRenderer::captureEnvironmentMap(
     cubeTextures_[id] = cube;
     ++stats_.textures;
     return id;
+}
+
+void GlRenderer::setDepthTestEnabled(bool enabled) {
+    if (enabled)
+        glEnable(GL_DEPTH_TEST);
+    else
+        glDisable(GL_DEPTH_TEST);
 }
 
 void GlRenderer::setWireframe(bool enabled) {
