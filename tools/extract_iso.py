@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Extract the most wanted game (2005) installer ISO into game/.
+"""Extract the game installer ISO into game/.
 
 Pure stdlib. Stage 1 mirrors the disc (ISO9660, Joliet names preferred)
 into game/_iso/. Stage 2 unpacks the numbered ZIP64 payload archives
@@ -16,10 +16,7 @@ from pathlib import Path
 
 SECTOR = 2048
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_ISO = Path(
-    "/mnt/dump/Downloads/<game>"
-    "<installer>.iso"
-)
+DEFAULT_ISO = Path("/path/to/<installer>.iso")
 # Loose disc-root files that belong to an installed tree (see
 # common_filelist.txt on the disc). Support/ etc. stay in _iso/ only.
 ASSEMBLE_FILES = ("speed.exe", "server.dll", "server.cfg")

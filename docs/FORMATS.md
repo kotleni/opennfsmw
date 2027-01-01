@@ -526,7 +526,7 @@ STREAML2RA checkpoint scenery (none exist; checkpoint geometry is
 FrontB-only), FE_ATTRIB (no race collections among its 411).
 
 Original PC save: one extensionless file per profile under
-`%USERPROFILE%\the most wanted game\` (slot name generated as
+`%USERPROFILE%\<save folder>\` (slot name generated as
 `MW-%d-%.4sXXX`, max 16 chars). The career memcard block carries
 tag `0x10d`, size `(count+0x825)*0x13 + 0x59f9` (~62.6 KB), with a
 load-time verify step (algorithm not recovered). Career offsets:

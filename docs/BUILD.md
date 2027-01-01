@@ -13,14 +13,14 @@ database stays outside the repo.
 
 ## Extracting the game data
 
-You need the original the most wanted game (2005) installer ISO.
-Default location searched by the tool:
+You need the original game installer ISO. Pass its location with
+`--iso`, e.g.:
 
 ```
-/mnt/dump/Downloads/<game>
+/path/to/<installer>.iso
 ```
 
-Override with `--iso`. Commands (from repo root):
+Commands (from repo root):
 
 ```bash
 python3 tools/extract_iso.py --dry-run   # list everything, write nothing

@@ -1,5 +1,7 @@
 # OpenNFSMW
 
+Open-source game engine compatible with the most wanted game.
+
 ## Build
 
 ```bash

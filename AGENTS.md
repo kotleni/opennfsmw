@@ -1,8 +1,8 @@
 # AGENTS.md — working rules for OpenNFSMW
 
-Open-source compatible engine for the most wanted game
-engine. Original code only, written from observed file formats and
-behaviour. The original game's data files are required at runtime,
+Open-source game engine compatible with the most wanted game.
+Clean-room compatible engine in C++20. Original code only, written
+from observed file formats and behaviour. The original game's data files are required at runtime,
 exactly like OpenMW requires Morrowind files; they are never part of
 this repository.
 
