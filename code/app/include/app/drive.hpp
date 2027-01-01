@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <app/drive_fx.hpp>
+#include <app/drive_hud.hpp>
 #include <app/viewer.hpp>
 #include <array>
 #include <assets/vpak.hpp>
@@ -12,6 +14,10 @@
 #include <unordered_map>
 
 namespace nfsmw::app {
+
+// Drive cameras, cycled with C: smoothed chase, driver hood view and
+// low front-bumper view.
+enum class DriveCameraMode { Chase, Hood, Bumper };
 
 // Drive mode: instanced track + car under arcade physics with
 // a chase camera. Spawn point is searched on the height grid (flattest
@@ -52,6 +58,9 @@ class DriveController {
     float verticalVelocity() const { return vehicle_.state().verticalVelocity; }
     float yaw() const { return vehicle_.state().yaw; }
     const std::array<float, 4>& wheelSpinAngles() const { return spinAngles_; }
+    DriveCameraMode cameraMode() const { return camMode_; }
+    core::Vec3 cameraEye() const { return camEye_; }
+    core::Vec3 cameraLook() const { return camLook_; }
 
    private:
     void respawn();
@@ -85,11 +94,28 @@ class DriveController {
     float interpolationAlpha_ = 0.0f;
     float airTime_ = 0.0f;
     float lastGroundZ_ = 0.0f;
-    core::Vec3 cameraPos_{};
+    float prevVertVel_ = 0.0f;
+    bool prevCamKey_ = false;
+    DriveCameraMode camMode_ = DriveCameraMode::Chase;
+    core::Vec3 camEye_{};
+    core::Vec3 camLook_{};
     bool cameraInit_ = false;
+    core::Vec3 camTransFromEye_{};
+    core::Vec3 camTransFromLook_{};
+    float camTransT_ = 1.0f;
+    float camFov_ = 1.0f;  // vertical FOV, radians
+    float shakeAmp_ = 0.0f;
+    float shakeTime_ = 0.0f;
+    core::Vec3 shakeOffset_{};
+    float wheelBase_ = 2.6f;
+    float frontAxle_ = 1.3f;
+    float trackWidth_ = 1.5f;
+    DriveFx fx_;
+    DriveHud hud_;
     audio::IAudioEngine* audioEngine_ = nullptr;
     float idleRpm_ = 900.0f;
     float redLineRpm_ = 7000.0f;
+    float rpmNormFxLast_ = 0.0f;
     float enginePitchSmooth_ = 0.5f;
     float engineVolumeSmooth_ = 0.0f;
     float skidVolumeSmooth_ = 0.0f;

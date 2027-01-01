@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <app/drive.hpp>
 #include <app/light_materials.hpp>
+#include <assets/audio_decode.hpp>
 #include <assets/geometry.hpp>
 #include <assets/track_height.hpp>
 #include <assets/vpak.hpp>
@@ -89,15 +90,28 @@ bool skidIsLoose(std::uint32_t hash,
            (it->second.lateralGrip < 0.8f || it->second.rollingResistance > 2.0f);
 }
 
+// Decodes one looped sound out of an ABK bank (EA-XA to PCM, wrapped
+// as WAV for the backend). The bank's AEMS crossfade graph is not
+// reproduced; the selected sound loops at the drive pitch mapping.
 void loadDriveLoop(fs::IFileSystem& fs, audio::IAudioEngine& audio, audio::LoopVoice voice,
-                   const char* path) {
+                   const char* path, size_t soundIndex) {
     auto data = fs.read(path);
     if (!data) {
         core::logWarn(std::format("audio: drive loop asset missing: {}", path));
         return;
     }
-    audio.loadLoop(voice, *data);  // warns itself while the EA codec is unimplemented
-    audio.startLoop(voice);
+    auto sounds = assets::decodeAbkSounds(*data);
+    if (sounds.empty()) {
+        core::logWarn(std::format("audio: no sounds decoded from {}", path));
+        return;
+    }
+    const assets::DecodedAudio& sound = sounds[std::min(soundIndex, sounds.size() - 1)];
+    auto wav = assets::encodeWavPcm16(sound);
+    core::logInfo(std::format("audio: {} -> {} ({} Hz, {} ch, {} samples, loop {}..{})", path,
+                              soundIndex < sounds.size() ? "sound" : "fallback sound",
+                              sound.sampleRate, sound.channels, sound.sampleCount, sound.loopStart,
+                              sound.loopEnd));
+    if (audio.loadLoop(voice, wav)) audio.startLoop(voice);
 }
 
 }  // namespace
@@ -167,6 +181,9 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
             vehicle_.setParams(params);
             idleRpm_ = tuning->idleRpm;
             redLineRpm_ = tuning->redLineRpm;
+            if (tuning->wheelBase > 0.5f) wheelBase_ = tuning->wheelBase;
+            if (tuning->frontAxle > 0.1f) frontAxle_ = tuning->frontAxle;
+            if (tuning->trackWidth[0] > 0.3f) trackWidth_ = tuning->trackWidth[0];
             float peak = 0.0f;
             for (float t : tuning->torqueCurve) peak = std::max(peak, t);
             core::logInfo(
@@ -181,10 +198,16 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
         // Per-car CAR_NN bank mapping is not in attributes.bin; CAR_00
         // is used until the MUS/ABK codec lands.
         loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Engine,
-                      "SOUND/ENGINE/CAR_00_ENG_MB_EE.abk");
-        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Skid, "SOUND/SKIDS/SKID_BIG_MB.abk");
+                      "SOUND/ENGINE/CAR_00_ENG_MB_EE.abk", 0);
+        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Skid, "SOUND/SKIDS/SKID_BIG_MB.abk", 0);
         loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::SkidLoose,
-                      "SOUND/SKIDS/SKID_SML_MB.abk");
+                      "SOUND/SKIDS/SKID_BIG_MB.abk", 2);
+    }
+    if (!fx_.init(renderer)) core::logWarn("drive: FX init failed (particles disabled)");
+    if (!hud_.init(fs, renderer, redLineRpm_)) core::logWarn("drive: HUD init failed");
+    if (const char* e = std::getenv("NFSMW_CAM")) {
+        if (std::string(e) == "hood") camMode_ = DriveCameraMode::Hood;
+        else if (std::string(e) == "bumper") camMode_ = DriveCameraMode::Bumper;
     }
     respawn();
     if (const char* e = std::getenv("NFSMW_SHADOWS")) shadowsEnabled_ = std::atoi(e) != 0;
@@ -266,6 +289,10 @@ void DriveController::respawn() {
     airTime_ = 0.0f;
     lastGroundZ_ = spawn.z;
     cameraInit_ = false;
+    camTransT_ = 1.0f;
+    shakeAmp_ = 0.0f;
+    shakeOffset_ = {};
+    fx_.clear();
     core::logInfo(std::format("drive: spawned at ({:.0f}, {:.0f}, {:.1f}) slope {:.2f}", spawn.x,
                               spawn.y, spawn.z, bestScore < 1e29f ? bestScore : -1.0f));
 }
@@ -280,6 +307,10 @@ void DriveController::placeAt(const core::Vec3& position, float yaw) {
     airTime_ = 0.0f;
     lastGroundZ_ = position.z;
     cameraInit_ = false;
+    camTransT_ = 1.0f;
+    shakeAmp_ = 0.0f;
+    shakeOffset_ = {};
+    fx_.clear();
 }
 
 void DriveController::pushPlayerTo(const core::Vec3& position) {
@@ -309,6 +340,16 @@ void DriveController::step(const platform::IWindow& window, float dt) {
     bool reset = window.isKeyDown(platform::Key::R);
     if (reset && !prevResetKey_) respawn();
     prevResetKey_ = reset;
+    bool camKey = window.isKeyDown(platform::Key::KeyC);
+    if (camKey && !prevCamKey_) {
+        camMode_ = static_cast<DriveCameraMode>((static_cast<int>(camMode_) + 1) % 3);
+        if (cameraInit_) {
+            camTransFromEye_ = camEye_;
+            camTransFromLook_ = camLook_;
+            camTransT_ = 0.0f;
+        }
+    }
+    prevCamKey_ = camKey;
     const assets::CollisionWorld* world = trackViewer_.collisionWorld();
     const assets::HeightGrid* grid = trackViewer_.heightGrid();
     core::Vec3 prevPos = vehicle_.state().position;
@@ -318,6 +359,10 @@ void DriveController::step(const platform::IWindow& window, float dt) {
     prevPitchRad_ = vehicle_.state().pitchRad;
     prevRollRad_ = vehicle_.state().rollRad;
     game::VehicleInput input = readInput(window);
+    const float speedBefore =
+        std::sqrt(vehicle_.state().velocity.x * vehicle_.state().velocity.x +
+                  vehicle_.state().velocity.y * vehicle_.state().velocity.y) +
+        std::abs(vehicle_.state().verticalVelocity);
     vehicle_.update(
         dt, input,
         [this, world, grid](float x, float y, float ceiling) -> std::optional<game::WheelGround> {
@@ -344,10 +389,64 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         });
     if (world) resolveWalls(vehicle_, *world, prevPos, prevYaw);
     const game::VehicleState& st = vehicle_.state();
+    {
+        float speedAfter = std::sqrt(st.velocity.x * st.velocity.x + st.velocity.y * st.velocity.y) +
+                           std::abs(st.verticalVelocity);
+        float drop = speedBefore - speedAfter;
+        if (drop > 4.0f) shakeAmp_ = std::min(0.6f, shakeAmp_ + drop * 0.03f);
+    }
     constexpr float kTwoPi = 2.0f * std::numbers::pi_v<float>;
     for (int i = 0; i < 4; ++i) {
         float spin = std::fmod(spinAngles_[i] + st.wheelSpeed[i] * dt, kTwoPi);
         spinAngles_[i] = spin < 0.0f ? spin + kTwoPi : spin;
+    }
+    const float rpmNormFx =
+        std::clamp((st.rpm - idleRpm_) / std::max(redLineRpm_ - idleRpm_, 1.0f), 0.0f, 1.0f);
+    rpmNormFxLast_ = rpmNormFx;
+    float cy, sy;
+    float fwdSpeed = 0.0f, latSpeed = 0.0f, speed = 0.0f, drift = 0.0f, spinSlip = 0.0f;
+    float slip = 0.0f;
+    bool loose = false;
+    {
+        cy = std::cos(st.yaw);
+        sy = std::sin(st.yaw);
+        fwdSpeed = st.velocity.x * cy + st.velocity.y * sy;
+        latSpeed = -st.velocity.x * sy + st.velocity.y * cy;
+        float latSlip = std::clamp((std::abs(latSpeed) - 1.5f) / 6.0f, 0.0f, 1.0f);
+        speed = std::sqrt(fwdSpeed * fwdSpeed + latSpeed * latSpeed);
+        drift = speed > 3.0f ? vehicle_.driftFactor() : 0.0f;
+        float rearGroundSpeed = std::max(st.wheelSpeed[2], st.wheelSpeed[3]) * 0.34f;
+        spinSlip = input.throttle > 0.3f
+                       ? std::clamp((rearGroundSpeed - std::abs(fwdSpeed) - 3.0f) / 8.0f, 0.0f, 1.0f)
+                       : 0.0f;
+        slip = std::max({latSlip, drift, spinSlip});
+        if (world) {
+            if (auto g = assets::sampleGround(*world, st.position.x, st.position.y,
+                                              st.position.z + 5.0f))
+                loose = skidIsLoose(g->surfaceHash, surfaces_);
+        }
+    }
+    {
+        DriveFxInput fxIn;
+        fxIn.carPos = st.position;
+        fxIn.yaw = st.yaw;
+        fxIn.velocity = st.velocity;
+        fxIn.fwdSpeed = fwdSpeed;
+        fxIn.latSpeed = latSpeed;
+        fxIn.speed = speed;
+        fxIn.drift = drift;
+        fxIn.spinSlip = spinSlip;
+        fxIn.grounded = st.grounded;
+        fxIn.looseSurface = loose;
+        fxIn.throttle = input.throttle;
+        fxIn.brake = input.brake;
+        fxIn.rpmNorm = rpmNormFx;
+        fxIn.wheelBase = wheelBase_;
+        fxIn.frontAxle = frontAxle_;
+        fxIn.trackWidth = trackWidth_;
+        fx_.update(dt, fxIn, [this](float x, float y) {
+            return groundHeightAt(x, y, vehicle_.state().position.z + 4.0f);
+        });
     }
     if (audioEngine_) {
         float rpmNorm =
@@ -362,25 +461,6 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         audioEngine_->setLoopPitch(audio::LoopVoice::Engine, enginePitchSmooth_);
         audioEngine_->setLoopVolume(audio::LoopVoice::Engine, engineVolumeSmooth_);
 
-        float cy = std::cos(st.yaw), sy = std::sin(st.yaw);
-        float fwdSpeed = st.velocity.x * cy + st.velocity.y * sy;
-        float latSpeed = -st.velocity.x * sy + st.velocity.y * cy;
-        float latSlip = std::clamp((std::abs(latSpeed) - 1.5f) / 6.0f, 0.0f, 1.0f);
-        float speed = std::sqrt(fwdSpeed * fwdSpeed + latSpeed * latSpeed);
-        float drift = speed > 3.0f ? vehicle_.driftFactor() : 0.0f;
-        float rearGroundSpeed = std::max(st.wheelSpeed[2], st.wheelSpeed[3]) * 0.34f;
-        float spinSlip =
-            input.throttle > 0.3f
-                ? std::clamp((rearGroundSpeed - std::abs(fwdSpeed) - 3.0f) / 8.0f, 0.0f, 1.0f)
-                : 0.0f;
-        float slip = std::max({latSlip, drift, spinSlip});
-
-        bool loose = false;
-        if (world) {
-            if (auto g = assets::sampleGround(*world, st.position.x, st.position.y,
-                                              st.position.z + 5.0f))
-                loose = skidIsLoose(g->surfaceHash, surfaces_);
-        }
         float skidTarget = (st.grounded ? slip : 0.0f) * (loose ? 0.85f : 0.6f);
         skidVolumeSmooth_ += (skidTarget - skidVolumeSmooth_) * k;
         audioEngine_->setLoopPitch(audio::LoopVoice::Skid, 1.0f);
@@ -389,11 +469,14 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         audioEngine_->setLoopVolume(audio::LoopVoice::SkidLoose, loose ? skidVolumeSmooth_ : 0.0f);
     }
     if (st.grounded) {
+        if (airTime_ > 0.18f)
+            shakeAmp_ = std::min(0.6f, shakeAmp_ + std::clamp(std::abs(prevVertVel_) * 0.03f, 0.04f, 0.5f));
         airTime_ = 0.0f;
         lastGroundZ_ = st.position.z;
     } else {
         airTime_ += dt;
     }
+    prevVertVel_ = st.verticalVelocity;
     bool lost = airTime_ > 2.5f && st.position.z < lastGroundZ_ - 30.0f;
     if (st.fellOut || lost || !std::isfinite(st.position.x) || !std::isfinite(st.position.y) ||
         !std::isfinite(st.position.z) || st.position.z < -40.0f)
@@ -426,41 +509,109 @@ void DriveController::updateCamera(float frameDt) {
     if (!active_) return;
     const game::VehicleState& s = vehicle_.state();
     Pose pose = renderPose();
-    // Look ahead along the velocity so the chase camera tracks motion
-    // instead of trailing it; the offset is capped so it stays a lead,
-    // not a teleport, at high speed.
-    core::Vec2 look{s.velocity.x * 0.12f, s.velocity.y * 0.12f};
-    float lookLen = std::sqrt(look.x * look.x + look.y * look.y);
-    if (lookLen > 2.0f) {
-        look.x *= 2.0f / lookLen;
-        look.y *= 2.0f / lookLen;
+    const float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
+    const float cp = std::cos(pose.pitchRad), sp = std::sin(pose.pitchRad);
+    const core::Vec3 fwd{cy * cp, sy * cp, sp};
+    const float speedMps = std::sqrt(s.velocity.x * s.velocity.x + s.velocity.y * s.velocity.y);
+
+    core::Vec3 desiredEye{};
+    core::Vec3 desiredLook{};
+    switch (camMode_) {
+        case DriveCameraMode::Hood:
+            desiredEye = pose.position + fwd * 0.8f;
+            desiredEye.z = pose.position.z + 1.3f + sp * 0.8f;
+            desiredLook = pose.position + fwd * 18.0f;
+            desiredLook.z = pose.position.z + 0.8f;
+            break;
+        case DriveCameraMode::Bumper:
+            desiredEye = pose.position + fwd * 2.0f;
+            desiredEye.z = pose.position.z + 0.55f + sp * 2.0f;
+            desiredLook = pose.position + fwd * 25.0f;
+            desiredLook.z = pose.position.z + 0.35f;
+            break;
+        case DriveCameraMode::Chase:
+        default: {
+            // Look ahead along the velocity so the chase camera tracks
+            // motion instead of trailing it; capped to a lead, not a
+            // teleport, at high speed.
+            core::Vec2 look{s.velocity.x * 0.12f, s.velocity.y * 0.12f};
+            float lookLen = std::sqrt(look.x * look.x + look.y * look.y);
+            if (lookLen > 2.0f) {
+                look.x *= 2.0f / lookLen;
+                look.y *= 2.0f / lookLen;
+            }
+            float lookZ = std::clamp(s.verticalVelocity * 0.12f, -1.0f, 1.0f);
+            core::Vec3 anchor{pose.position.x + look.x, pose.position.y + look.y,
+                              pose.position.z + lookZ};
+            desiredEye = {anchor.x - cy * 9.0f, anchor.y - sy * 9.0f, anchor.z + 3.2f};
+            desiredLook = {pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
+                           pose.position.z + 1.2f};
+            break;
+        }
     }
-    float lookZ = std::clamp(s.verticalVelocity * 0.12f, -1.0f, 1.0f);
-    core::Vec3 anchor{pose.position.x + look.x, pose.position.y + look.y, pose.position.z + lookZ};
-    float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
-    core::Vec3 desired{anchor.x - cy * 9.0f, anchor.y - sy * 9.0f, anchor.z + 3.2f};
+
+    auto lerp3 = [](const core::Vec3& a, const core::Vec3& b, float t) {
+        return core::Vec3{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t};
+    };
     if (!cameraInit_) {
-        cameraPos_ = desired;
+        camEye_ = desiredEye;
+        camLook_ = desiredLook;
         cameraInit_ = true;
-        return;
+        camTransT_ = 1.0f;
+    } else {
+        core::Vec3 smoothedEye = desiredEye;
+        if (camMode_ == DriveCameraMode::Chase) {
+            // Exponential smoothing is frame-rate independent; stiffer
+            // rates keep the camera close without overshoot.
+            float kx = 1.0f - std::exp(-frameDt * 14.0f);
+            float kz = 1.0f - std::exp(-frameDt * 20.0f);
+            smoothedEye = {camEye_.x + (desiredEye.x - camEye_.x) * kx,
+                           camEye_.y + (desiredEye.y - camEye_.y) * kx,
+                           camEye_.z + (desiredEye.z - camEye_.z) * kz};
+        }
+        if (camTransT_ < 1.0f) {
+            camTransT_ = std::min(1.0f, camTransT_ + frameDt / 0.35f);
+            float t = camTransT_;
+            t = t * t * (3.0f - 2.0f * t);
+            camEye_ = lerp3(camTransFromEye_, smoothedEye, t);
+            camLook_ = lerp3(camTransFromLook_, desiredLook, t);
+        } else {
+            camEye_ = smoothedEye;
+            camLook_ = desiredLook;
+        }
     }
-    // Exponential smoothing is frame-rate independent; the stiffer
-    // rates keep the camera close without overshoot.
-    float kx = 1.0f - std::exp(-frameDt * 14.0f);
-    float kz = 1.0f - std::exp(-frameDt * 20.0f);
-    cameraPos_.x += (desired.x - cameraPos_.x) * kx;
-    cameraPos_.y += (desired.y - cameraPos_.y) * kx;
-    cameraPos_.z += (desired.z - cameraPos_.z) * kz;
+
+    // Speed FOV kick: widen with speed, more in the cockpit views.
+    const float baseFov = camMode_ == DriveCameraMode::Chase ? 1.0f
+                          : (camMode_ == DriveCameraMode::Hood ? 1.05f : 1.08f);
+    const float kickAmt = camMode_ == DriveCameraMode::Chase ? 0.16f : 0.24f;
+    float fovTarget = baseFov + std::clamp(speedMps / 75.0f, 0.0f, 1.0f) * kickAmt;
+    camFov_ += (fovTarget - camFov_) * (1.0f - std::exp(-frameDt * 4.0f));
+
+    shakeTime_ += frameDt * 38.0f;
+    shakeAmp_ *= std::exp(-frameDt * 5.0f);
+    if (shakeAmp_ > 0.002f) {
+        shakeOffset_ = core::Vec3{std::sin(shakeTime_ * 1.31f), std::sin(shakeTime_ * 2.17f + 1.7f),
+                                  std::sin(shakeTime_ * 2.93f + 0.6f)} *
+                       (shakeAmp_ * 0.12f);
+    } else {
+        shakeOffset_ = {};
+    }
 }
 
 void DriveController::viewProjection(float aspect, core::Mat4& view, core::Mat4& proj) const {
-    Pose pose = renderPose();
-    float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
-    core::Vec3 look{pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
-                    pose.position.z + 1.2f};
-    view = core::Mat4::lookAt(cameraPos_, look, core::Vec3{0, 0, 1});
-    proj = core::Mat4::perspective(1.0f, aspect > 0.0f ? aspect : 1.0f, 0.1f, 20000.0f);
+    core::Vec3 eye = camEye_ + shakeOffset_;
+    core::Vec3 look = camLook_ + shakeOffset_ * 1.5f;
+    if (!cameraInit_) {
+        Pose pose = renderPose();
+        float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
+        eye = {pose.position.x - cy * 9.0f, pose.position.y - sy * 9.0f, pose.position.z + 3.2f};
+        look = {pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f, pose.position.z + 1.2f};
+    }
+    view = core::Mat4::lookAt(eye, look, core::Vec3{0, 0, 1});
+    proj = core::Mat4::perspective(camFov_, aspect > 0.0f ? aspect : 1.0f, 0.05f, 20000.0f);
 }
+
 
 void DriveController::draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint) {
     if (envRefresh_ && envTimer_ > 3.0f && active_ && fsForEnv_) {
@@ -482,7 +633,7 @@ void DriveController::draw(render::IRenderer& renderer, float aspect, const core
                          core::Mat4::rotationX(pose.rollRad);
     if (roadWetFromEnv() > 0.0f) {
         float planeZ = pose.position.z;
-        core::Vec3 eyeM{cameraPos_.x, cameraPos_.y, 2.0f * planeZ - cameraPos_.z};
+        core::Vec3 eyeM{camEye_.x, camEye_.y, 2.0f * planeZ - camEye_.z};
         float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
         core::Vec3 look{pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
                         planeZ + 1.2f};
@@ -525,6 +676,15 @@ void DriveController::draw(render::IRenderer& renderer, float aspect, const core
     const game::VehicleState& st = vehicle_.state();
     carViewer_.drawWheels(renderer, view, proj, carPose, st.steerLeftRad, st.steerRightRad,
                           spinAngles_);
+    renderer.setMatrices(view, proj, core::Mat4::identity());
+    fx_.draw(renderer, camEye_, camLook_);
+    {
+        DriveHudState hudState;
+        hudState.speedKmh = vehicle_.speedKmh();
+        hudState.rpmNorm = rpmNormFxLast_;
+        hudState.gear = st.gear == 0 ? -2 : (st.gear == 1 ? -1 : st.gear - 1);
+        hud_.draw(renderer, aspect, hudState);
+    }
 }
 
 }  // namespace nfsmw::app
