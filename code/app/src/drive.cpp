@@ -231,13 +231,14 @@ void DriveController::step(const platform::IWindow& window, float dt) {
                         out.lateralGrip = it->second.lateralGrip;
                         out.driveGrip = it->second.driveGrip;
                         out.rollingResistance = it->second.rollingResistance;
+                        out.groundFriction = it->second.groundFriction;
                     }
                     return out;
                 }
             }
             if (grid) {
                 if (auto h = assets::sampleHeightBelow(*grid, x, y, ceiling))
-                    return game::WheelGround{*h, core::Vec3{0, 0, 1}, 1.0f, 1.0f, 1.0f};
+                    return game::WheelGround{*h, core::Vec3{0, 0, 1}, 1.0f, 1.0f, 1.0f, 1.0f};
             }
             return std::nullopt;
         });

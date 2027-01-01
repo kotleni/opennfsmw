@@ -160,8 +160,14 @@ aero coefficients, tires grip and size fields, brakes BRAKES/EBRAKE/
 BRAKE_LOCK, rigid-body gravity/friction fields) plus in-layout MASS
 and the `ecar` collection's TireOffsets. Verified: 911gt2 mass
 1440 kg, peak torque 435 ft·lb, wheelbase 2.355 m. `simsurface`
-collections (LATERAL_GRIP/DRIVE_GRIP/ROLLING_RESISTANCE keyed by
-collection hash) load the same way.
+collections (LATERAL_GRIP/DRIVE_GRIP/ROLLING_RESISTANCE/GROUND_FRICTION
+keyed by collection hash) load the same way. Verified values:
+asphalt 1.0/1.0/1.0, grass 0.6/0.7/6.0, golf_rough 0.5/0.6/6.0,
+golf_green 0.25/0.5/0.1, sand 1.0/0.25/30.0. Semantics in our model:
+lateral/drive grip are force multipliers; ROLLING_RESISTANCE acts
+as a longitudinal drag coefficient (mu = RR/100) opposing travel;
+GROUND_FRICTION (1.0 everywhere observed) is the wheel-spin drag
+coefficient in the tire torque balance.
 
 ### 3.5 Not containers (browser shows raw)
 

@@ -23,6 +23,7 @@ struct WheelGround {
     float lateralGrip = 1.0f;
     float driveGrip = 1.0f;
     float rollingResistance = 1.0f;
+    float groundFriction = 1.0f;
 };
 
 // Vehicle parameters, filled from the tuning database in drive mode.
@@ -129,7 +130,7 @@ class ArcadeVehicle {
         bool loaded = false;
         float height = 0;
         core::Vec3 normal{0, 0, 1};
-        float latGrip = 1, drvGrip = 1, rolling = 1;
+        float latGrip = 1, drvGrip = 1, rolling = 1, groundFriction = 1;
         float load = 0;
     };
     struct TireContext {

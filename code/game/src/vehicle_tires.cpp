@@ -218,6 +218,9 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         traction_[i] = tractionNow;
         fy *= ctx.probes[i].latGrip;
         fx *= ctx.probes[i].drvGrip;
+        // Rolling resistance: longitudinal drag ~ (RR/100) * load, opposing
+        // travel (asphalt RR=1, grass 6, sand 30 in the simsurface data).
+        fx -= load * (ctx.probes[i].rolling * 0.01f) * std::tanh(fwdVel * 2.0f);
         if (fwdVel > 1.0f) {
             float gs = std::max(params_.gripScale[axle], 0.1f);
             fx -= std::sin(slipAngle) * fy * 0.15f / gs;
@@ -232,7 +235,7 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
             if (tractionNow < 1.0f) {
                 float torque2 = (totalWheelTorque - fx * radius + lastTorque_[i]) * 0.5f;
                 lastTorque_[i] = torque2;
-                float eff = torque2 - wheelAv_[i] * 2.0f * ctx.probes[i].rolling;
+                float eff = torque2 - wheelAv_[i] * 2.0f * ctx.probes[i].groundFriction;
                 acc = eff / 10.0f - tractionNow * slipNow / (radius * dt);
             }
             acc = lerpF(acc, fwdAcc / radius, tractionNow);

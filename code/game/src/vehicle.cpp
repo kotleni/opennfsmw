@@ -72,7 +72,13 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         float travelM = params_.travel[axle] * kInch;
         if (!g || g->normal.z <= 0.2f) continue;
         if (g->height > refZ + 0.75f || g->height < refZ - (travelM + 0.45f)) continue;
-        probes[i] = {true, g->height, g->normal, g->lateralGrip, g->driveGrip, g->rollingResistance,
+        probes[i] = {true,
+                     g->height,
+                     g->normal,
+                     g->lateralGrip,
+                     g->driveGrip,
+                     g->rollingResistance,
+                     g->groundFriction,
                      0};
         ++groundedCount;
     }
