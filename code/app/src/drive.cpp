@@ -483,6 +483,13 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         std::sqrt(vehicle_.state().velocity.x * vehicle_.state().velocity.x +
                   vehicle_.state().velocity.y * vehicle_.state().velocity.y) +
         std::abs(vehicle_.state().verticalVelocity);
+    // Standstill hold: with no throttle/brake input at near-zero
+    // speed the car stays put instead of creeping on idle torque
+    // or rolling on slopes (matches the original's auto-hold).
+    // Handbrake, not service brake: brake at standstill is the
+    // auto-reverse request in this drivetrain model.
+    if (input.throttle <= 0.01f && input.brake <= 0.01f && speedBefore < 0.5f)
+        input.handbrake = true;
     vehicle_.update(
         dt, input,
         [this, world, grid](float x, float y, float ceiling) -> std::optional<game::WheelGround> {

@@ -20,7 +20,7 @@ render::TextureData makeSmokeTexture() {
             float dy = (y + 0.5f) / kSize - 0.5f;
             float d = std::sqrt(dx * dx + dy * dy) * 2.0f;  // 0 centre .. 1 edge
             float a = std::clamp(1.0f - d, 0.0f, 1.0f);
-            a = a * a * (3.0f - 2.0f * a);  // smoothstep falloff
+            a = a * a * (3.0f - 2.0f * a) * 0.8f;  // soft smoothstep, peak < 1
             size_t at = static_cast<size_t>((y * kSize + x) * 4);
             tex.pixels[at] = std::byte{255};
             tex.pixels[at + 1] = std::byte{255};
@@ -120,11 +120,11 @@ void DriveFx::update(float dt, const DriveFxInput& in, const GroundFn& groundAt)
         while (smokeAcc_ >= 1.0f) {
             smokeAcc_ -= 1.0f;
             int wheel = rand01() < 0.7f ? (rand01() < 0.5f ? 2 : 3) : static_cast<int>(rand01() * 4.0f) % 4;
-            core::Vec3 vel = carVel * 0.25f + core::Vec3{0, 0, 0.7f};
+            core::Vec3 vel = carVel * 0.35f + core::Vec3{0, 0, 0.8f};
             vel.x += (rand01() - 0.5f) * 1.2f;
             vel.y += (rand01() - 0.5f) * 1.2f;
-            spawn(wheelPos[wheel] + core::Vec3{0, 0, 0.15f}, vel, 0.7f + rand01() * 0.7f, 0.35f,
-                  1.5f, {0.82f, 0.82f, 0.84f}, 0.32f * (0.5f + smoke * 0.5f));
+            spawn(wheelPos[wheel] + core::Vec3{0, 0, 0.15f}, vel, 1.0f + rand01() * 1.0f, 0.5f,
+                  2.4f, {0.78f, 0.80f, 0.84f}, 0.20f * (0.5f + smoke * 0.5f));
         }
         // Dust kicked up off loose surfaces at speed.
         if (in.grounded && in.looseSurface && in.speed > 4.0f) {
@@ -135,8 +135,8 @@ void DriveFx::update(float dt, const DriveFxInput& in, const GroundFn& groundAt)
                 core::Vec3 vel = carVel * 0.3f + core::Vec3{0, 0, 0.9f};
                 vel.x += (rand01() - 0.5f) * 2.0f;
                 vel.y += (rand01() - 0.5f) * 2.0f;
-                spawn(wheelPos[wheel] + core::Vec3{0, 0, 0.2f}, vel, 0.6f + rand01() * 0.8f, 0.4f,
-                      1.8f, {0.62f, 0.52f, 0.37f}, 0.30f);
+                spawn(wheelPos[wheel] + core::Vec3{0, 0, 0.2f}, vel, 0.9f + rand01() * 0.9f, 0.5f,
+                      2.6f, {0.66f, 0.56f, 0.42f}, 0.22f);
             }
         }
         // Exhaust puffs, rate and size follow throttle/RPM.
@@ -144,11 +144,11 @@ void DriveFx::update(float dt, const DriveFxInput& in, const GroundFn& groundAt)
             exhaustAcc_ += dt * (6.0f + 34.0f * in.rpmNorm) * (0.4f + in.throttle);
             while (exhaustAcc_ >= 1.0f) {
                 exhaustAcc_ -= 1.0f;
-                core::Vec3 tip = in.carPos + fwd * (rearOff - 0.25f) + left * -0.35f;
-                tip.z = in.carPos.z + 0.28f;
-                core::Vec3 vel = fwd * -2.2f + core::Vec3{0, 0, 0.35f};
-                spawn(tip, vel, 0.45f + rand01() * 0.3f, 0.12f, 0.5f, {0.30f, 0.30f, 0.33f},
-                      0.22f + 0.2f * in.throttle);
+                core::Vec3 tip = in.carPos + fwd * (rearOff - 0.85f) + left * -0.35f;
+                tip.z = in.carPos.z + 0.25f;
+                core::Vec3 vel = fwd * -3.0f + core::Vec3{0, 0, 0.4f};
+                spawn(tip, vel, 0.7f + rand01() * 0.5f, 0.14f, 0.85f, {0.55f, 0.56f, 0.60f},
+                      0.15f + 0.12f * in.throttle);
             }
         }
     }

@@ -71,9 +71,9 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                         const char* e = std::getenv(name);
                         return e ? static_cast<float>(std::atof(e)) : fallback;
                     };
-                    mountX += envF("NFSMW_SPOILER_X", 0.05f);
-                    mountZ += envF("NFSMW_SPOILER_Z", 0.07f);
-                    float pitch = envF("NFSMW_SPOILER_PITCH", -0.28f);
+                    mountX += envF("NFSMW_SPOILER_X", -0.22f);
+                    mountZ += envF("NFSMW_SPOILER_Z", 0.02f);
+                    float pitch = envF("NFSMW_SPOILER_PITCH", -0.12f);
                     float cp = std::cos(pitch), sp = std::sin(pitch);
                     int added = 0;
                     for (assets::GeometryPart& part : spModel->parts) {
