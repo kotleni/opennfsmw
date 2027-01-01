@@ -19,6 +19,9 @@ struct AppConfig {
     bool damage = false;          // viewer: include DAMAGE* variant parts (off = clean body)
     bool track = false;           // static track viewer instead of the car viewer
     bool drive = false;           // drive mode: track + car under arcade physics
+    bool race = false;            // race mode: countdown + checkpoints/laps on L2RA.BUN route
+    int raceLaps = 2;             // race mode: laps to complete
+    int raceTraffic = 6;          // race mode: kinematic traffic cars on the route
     bool frontend = false;        // start in the data-driven frontend (menus)
     std::string startScreen;      // frontend dev: initial screen override
     bool forceNameEntry = false;  // frontend dev: open name entry immediately

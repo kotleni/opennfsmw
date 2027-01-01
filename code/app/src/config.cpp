@@ -23,6 +23,9 @@ const char* kUsage =
     "  --damage         viewer: include DAMAGE* variant parts (default: hidden)\n"
     "  --track          static track viewer (STREAML2RA.BUN) instead of the car viewer\n"
     "  --drive          drive the car on the track (WASD/arrows, Space handbrake, R respawn)\n"
+    "  --race           race mode on the L2RA checkpoint route (countdown, laps, traffic)\n"
+    "  --race-laps N    race laps (default: 2)\n"
+    "  --race-traffic N traffic cars on the route (default: 6, 0 = none)\n"
     "  --frontend       start in the frontend menus (arrows + Enter, Esc back)\n"
     "  --start-screen N frontend dev: initial screen (e.g. MainMenu.fng)\n"
     "  --name-entry     frontend dev: open name entry immediately\n"
@@ -67,6 +70,32 @@ bool parseArgs(const std::vector<std::string>& args, AppConfig& config, std::str
             config.track = true;
         } else if (a == "--drive") {
             config.drive = true;
+        } else if (a == "--race") {
+            config.race = true;
+        } else if (a == "--race-laps") {
+            if (!nextValue(args, i, a, value)) return false;
+            try {
+                config.raceLaps = std::stoi(value);
+            } catch (...) {
+                core::logError(std::format("bad --race-laps value: {}", value));
+                return false;
+            }
+            if (config.raceLaps < 1 || config.raceLaps > 20) {
+                core::logError(std::format("bad --race-laps value: {} (want 1..20)", value));
+                return false;
+            }
+        } else if (a == "--race-traffic") {
+            if (!nextValue(args, i, a, value)) return false;
+            try {
+                config.raceTraffic = std::stoi(value);
+            } catch (...) {
+                core::logError(std::format("bad --race-traffic value: {}", value));
+                return false;
+            }
+            if (config.raceTraffic < 0 || config.raceTraffic > 24) {
+                core::logError(std::format("bad --race-traffic value: {} (want 0..24)", value));
+                return false;
+            }
         } else if (a == "--frontend") {
             config.frontend = true;
         } else if (a == "--start-screen") {

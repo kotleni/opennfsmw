@@ -4,6 +4,7 @@
 #include <assets/geometry.hpp>
 #include <assets/track_height.hpp>
 #include <assets/vpak.hpp>
+#include <audio/audio_engine.hpp>
 #include <cmath>
 #include <core/log.hpp>
 #include <format>
@@ -73,6 +74,31 @@ void resolveWalls(game::ArcadeVehicle& vehicle, const assets::CollisionWorld& wo
     vehicle.applyWallImpact(nrm);
 }
 
+// simsurface Aud_Skid_Type: 1 = grass/dirt-like skid loop, 0 = road-like
+// (hashes probed from attributes.bin; grip fallback for unknown hashes).
+bool skidIsLoose(std::uint32_t hash,
+                 const std::unordered_map<std::uint32_t, assets::SimSurface>& surfaces) {
+    static constexpr std::uint32_t kLooseSkidHashes[] = {
+        0x772fb736, 0xd929e923, 0x999acd78, 0xc1c577d6, 0x3010962f, 0xef405bc5,
+        0x4511499e, 0x3e25caab, 0x1a20e734, 0xa3840311, 0x58ec09dd, 0x93399738};
+    for (std::uint32_t loose : kLooseSkidHashes)
+        if (loose == hash) return true;
+    auto it = surfaces.find(hash);
+    return it != surfaces.end() &&
+           (it->second.lateralGrip < 0.8f || it->second.rollingResistance > 2.0f);
+}
+
+void loadDriveLoop(fs::IFileSystem& fs, audio::IAudioEngine& audio, audio::LoopVoice voice,
+                   const char* path) {
+    auto data = fs.read(path);
+    if (!data) {
+        core::logWarn(std::format("audio: drive loop asset missing: {}", path));
+        return;
+    }
+    audio.loadLoop(voice, *data);  // warns itself while the EA codec is unimplemented
+    audio.startLoop(voice);
+}
+
 }  // namespace
 
 bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
@@ -137,6 +163,8 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
             params.wallRestitution = tuning->objElasticityZ;
             params.tireOffsets = tuning->tireOffsets;
             vehicle_.setParams(params);
+            idleRpm_ = tuning->idleRpm;
+            redLineRpm_ = tuning->redLineRpm;
             float peak = 0.0f;
             for (float t : tuning->torqueCurve) peak = std::max(peak, t);
             core::logInfo(
@@ -147,6 +175,15 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
         }
     }
     active_ = true;
+    if (audioEngine_) {
+        // Per-car CAR_NN bank mapping is not in attributes.bin; CAR_00 is
+        // the placeholder candidate until the MUS/ABK codec lands.
+        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Engine,
+                      "SOUND/ENGINE/CAR_00_ENG_MB_EE.abk");
+        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Skid, "SOUND/SKIDS/SKID_BIG_MB.abk");
+        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::SkidLoose,
+                      "SOUND/SKIDS/SKID_SML_MB.abk");
+    }
     respawn();
     return true;
 }
@@ -206,6 +243,39 @@ void DriveController::respawn() {
                               spawn.y, spawn.z, bestScore < 1e29f ? bestScore : -1.0f));
 }
 
+void DriveController::placeAt(const core::Vec3& position, float yaw) {
+    vehicle_.reset(position, yaw);
+    prevPosition_ = vehicle_.state().position;
+    prevYaw_ = vehicle_.state().yaw;
+    prevPitchRad_ = vehicle_.state().pitchRad;
+    prevRollRad_ = vehicle_.state().rollRad;
+    spinAngles_.fill(0.0f);
+    airTime_ = 0.0f;
+    lastGroundZ_ = position.z;
+    cameraInit_ = false;
+}
+
+void DriveController::pushPlayerTo(const core::Vec3& position) {
+    vehicle_.setPosition(position);
+    prevPosition_ = position;
+}
+
+std::optional<float> DriveController::groundHeightAt(float x, float y, float ceilingZ) const {
+    if (const assets::CollisionWorld* world = trackViewer_.collisionWorld()) {
+        if (auto g = assets::sampleGround(*world, x, y, ceilingZ); g && g->normal.z > 0.5f)
+            return g->height;
+    }
+    if (const assets::HeightGrid* grid = trackViewer_.heightGrid())
+        return assets::sampleHeightBelow(*grid, x, y, ceilingZ);
+    return std::nullopt;
+}
+
+std::optional<float> DriveController::terrainHeightAt(float x, float y) const {
+    if (const assets::HeightGrid* grid = trackViewer_.heightGrid())
+        return assets::sampleHeight(*grid, x, y);
+    return std::nullopt;
+}
+
 void DriveController::step(const platform::IWindow& window, float dt) {
     if (!active_) return;
     bool reset = window.isKeyDown(platform::Key::R);
@@ -219,8 +289,9 @@ void DriveController::step(const platform::IWindow& window, float dt) {
     prevYaw_ = prevYaw;
     prevPitchRad_ = vehicle_.state().pitchRad;
     prevRollRad_ = vehicle_.state().rollRad;
+    game::VehicleInput input = readInput(window);
     vehicle_.update(
-        dt, readInput(window),
+        dt, input,
         [this, world, grid](float x, float y, float ceiling) -> std::optional<game::WheelGround> {
             if (world) {
                 if (auto g = assets::sampleGround(*world, x, y, ceiling)) {
@@ -249,6 +320,45 @@ void DriveController::step(const platform::IWindow& window, float dt) {
     for (int i = 0; i < 4; ++i) {
         float spin = std::fmod(spinAngles_[i] + st.wheelSpeed[i] * dt, kTwoPi);
         spinAngles_[i] = spin < 0.0f ? spin + kTwoPi : spin;
+    }
+    if (audioEngine_) {
+        float rpmNorm =
+            std::clamp((st.rpm - idleRpm_) / std::max(redLineRpm_ - idleRpm_, 1.0f), 0.0f, 1.0f);
+        float pitchTarget = 0.5f + 1.5f * rpmNorm;  // idle..redline -> 0.5x..2x playback rate
+        float volumeTarget =
+            std::clamp(0.3f + 0.45f * input.throttle + 0.25f * rpmNorm, 0.0f, 1.0f);
+        if (!st.grounded) volumeTarget *= 0.6f;
+        float k = 1.0f - std::exp(-dt * 10.0f);
+        enginePitchSmooth_ += (pitchTarget - enginePitchSmooth_) * k;
+        engineVolumeSmooth_ += (volumeTarget - engineVolumeSmooth_) * k;
+        audioEngine_->setLoopPitch(audio::LoopVoice::Engine, enginePitchSmooth_);
+        audioEngine_->setLoopVolume(audio::LoopVoice::Engine, engineVolumeSmooth_);
+
+        float cy = std::cos(st.yaw), sy = std::sin(st.yaw);
+        float fwdSpeed = st.velocity.x * cy + st.velocity.y * sy;
+        float latSpeed = -st.velocity.x * sy + st.velocity.y * cy;
+        float latSlip = std::clamp((std::abs(latSpeed) - 1.5f) / 6.0f, 0.0f, 1.0f);
+        float speed = std::sqrt(fwdSpeed * fwdSpeed + latSpeed * latSpeed);
+        float drift = speed > 3.0f ? vehicle_.driftFactor() : 0.0f;
+        float rearGroundSpeed = std::max(st.wheelSpeed[2], st.wheelSpeed[3]) * 0.34f;
+        float spinSlip =
+            input.throttle > 0.3f
+                ? std::clamp((rearGroundSpeed - std::abs(fwdSpeed) - 3.0f) / 8.0f, 0.0f, 1.0f)
+                : 0.0f;
+        float slip = std::max({latSlip, drift, spinSlip});
+
+        bool loose = false;
+        if (world) {
+            if (auto g = assets::sampleGround(*world, st.position.x, st.position.y,
+                                              st.position.z + 5.0f))
+                loose = skidIsLoose(g->surfaceHash, surfaces_);
+        }
+        float skidTarget = (st.grounded ? slip : 0.0f) * (loose ? 0.85f : 0.6f);
+        skidVolumeSmooth_ += (skidTarget - skidVolumeSmooth_) * k;
+        audioEngine_->setLoopPitch(audio::LoopVoice::Skid, 1.0f);
+        audioEngine_->setLoopPitch(audio::LoopVoice::SkidLoose, 0.78f);
+        audioEngine_->setLoopVolume(audio::LoopVoice::Skid, loose ? 0.0f : skidVolumeSmooth_);
+        audioEngine_->setLoopVolume(audio::LoopVoice::SkidLoose, loose ? skidVolumeSmooth_ : 0.0f);
     }
     if (st.grounded) {
         airTime_ = 0.0f;
@@ -315,14 +425,20 @@ void DriveController::updateCamera(float frameDt) {
     cameraPos_.z += (desired.z - cameraPos_.z) * kz;
 }
 
-void DriveController::draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint) {
-    if (!active_) return;
+void DriveController::viewProjection(float aspect, core::Mat4& view, core::Mat4& proj) const {
     Pose pose = renderPose();
     float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
     core::Vec3 look{pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
                     pose.position.z + 1.2f};
-    core::Mat4 view = core::Mat4::lookAt(cameraPos_, look, core::Vec3{0, 0, 1});
-    core::Mat4 proj = core::Mat4::perspective(1.0f, aspect > 0.0f ? aspect : 1.0f, 0.1f, 4000.0f);
+    view = core::Mat4::lookAt(cameraPos_, look, core::Vec3{0, 0, 1});
+    proj = core::Mat4::perspective(1.0f, aspect > 0.0f ? aspect : 1.0f, 0.1f, 4000.0f);
+}
+
+void DriveController::draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint) {
+    if (!active_) return;
+    Pose pose = renderPose();
+    core::Mat4 view, proj;
+    viewProjection(aspect, view, proj);
     renderer.setTint(core::Vec3{1.0f, 1.0f, 1.0f});
     trackViewer_.drawWith(renderer, view, proj, core::Mat4::identity());
     renderer.setTint(carTint);

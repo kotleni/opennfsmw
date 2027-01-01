@@ -4,6 +4,7 @@
 #include <app/viewer.hpp>
 #include <array>
 #include <assets/vpak.hpp>
+#include <audio/audio_engine.hpp>
 #include <cstdint>
 #include <game/vehicle.hpp>
 #include <platform/window.hpp>
@@ -19,12 +20,27 @@ class DriveController {
    public:
     bool init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
               const std::string& textureSubstring, bool showDamage);
+    void setAudioEngine(audio::IAudioEngine* engine) { audioEngine_ = engine; }
     void step(const platform::IWindow& window, float dt);
     // Fraction of a fixed step elapsed since the last step (0..1):
     // 0 renders the latest pose, 1 the pose predicted from the last step.
     void setInterpolation(float alpha);
     void updateCamera(float frameDt);
     void draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint);
+    // Chase-camera matrices used by draw(); lets race mode render
+    // traffic in the identical view without duplicating camera math.
+    void viewProjection(float aspect, core::Mat4& view, core::Mat4& proj) const;
+    // Places the car at an explicit pose (race-mode start); resets motion
+    // state exactly like respawn() but at the caller's position/yaw.
+    void placeAt(const core::Vec3& position, float yaw);
+    // Moves the car body without touching velocity (traffic push-out).
+    void pushPlayerTo(const core::Vec3& position);
+    // Highest drivable surface at (x, y) not above ceilingZ, if any.
+    std::optional<float> groundHeightAt(float x, float y, float ceilingZ) const;
+    // Highest visual terrain surface at (x, y), if any (traffic cars
+    // follow the visible surface where the route polyline leaves the
+    // collision road, which can sit below the terrain mesh).
+    std::optional<float> terrainHeightAt(float x, float y) const;
 
     bool active() const { return active_; }
     float speedKmh() const { return vehicle_.speedKmh(); }
@@ -62,6 +78,12 @@ class DriveController {
     float lastGroundZ_ = 0.0f;
     core::Vec3 cameraPos_{};
     bool cameraInit_ = false;
+    audio::IAudioEngine* audioEngine_ = nullptr;
+    float idleRpm_ = 900.0f;
+    float redLineRpm_ = 7000.0f;
+    float enginePitchSmooth_ = 0.5f;
+    float engineVolumeSmooth_ = 0.0f;
+    float skidVolumeSmooth_ = 0.0f;
 };
 
 }  // namespace nfsmw::app

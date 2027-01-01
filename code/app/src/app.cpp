@@ -3,6 +3,7 @@
 #include <app/app.hpp>
 #include <app/drive.hpp>
 #include <app/frontend.hpp>
+#include <app/race.hpp>
 #include <app/screenshot.hpp>
 #include <app/viewer.hpp>
 #include <assets/geometry.hpp>
@@ -45,6 +46,10 @@ int runSmokeTest(const AppConfig& config, const std::string& gameDir) {
     audio::AudioDesc audioDesc;
     bool audioReady = audio->init(audioDesc);  // silent is acceptable headless
     audio->play(audio::SoundEvent::UiClick);
+    audio->setLoopPitch(audio::LoopVoice::Engine, 1.0f);  // loop API must no-op safely headless
+    audio->setLoopVolume(audio::LoopVoice::Engine, 0.5f);
+    audio->startLoop(audio::LoopVoice::Engine);
+    audio->stopLoop(audio::LoopVoice::Engine);
 
     game::Game game;
     bool gameReady = game.init(gameDir);
@@ -194,6 +199,8 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
     bool viewerActive = false;
     DriveController drive;
     bool driveActive = false;
+    RaceController race;
+    bool raceActive = false;
     bool launchDrive = false;
     std::string frontendCar;
     if (config.frontend) {
@@ -201,6 +208,13 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
         if (!runner.init(game.fileSystem(), *renderer)) return 5;
         runner.setStartScreen(config.startScreen);
         runner.setForceNameEntry(config.forceNameEntry);
+        // Menu music: MW_Music.mus is a 510MB SCHl stream and the MUS codec
+        // is not implemented yet, so the music voice starts silent.
+        if (auto musicSize = game.fileSystem().fileSize("SOUND/PFDATA/MW_Music.mus"))
+            core::logInfo(
+                std::format("audio: menu music {} ({} bytes); MUS streaming pending, silent",
+                            "SOUND/PFDATA/MW_Music.mus", *musicSize));
+        audio->startLoop(audio::LoopVoice::Music);
         if (runner.run(*window, config.maxFrames, config.screenshot) ==
             FrontendRunner::Result::Exit) {
             debugUi->shutdown();
@@ -211,8 +225,15 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
         }
         launchDrive = true;
         frontendCar = runner.selectedCar();
+        audio->stopLoop(audio::LoopVoice::Music);
     }
-    if (config.drive || launchDrive) {
+    if (config.race) {
+        raceActive =
+            race.init(game.fileSystem(), *renderer, frontendCar.empty() ? config.car : frontendCar,
+                      config.texture, config.damage, config.raceLaps, config.raceTraffic);
+        if (!raceActive) return 5;
+    } else if (config.drive || launchDrive) {
+        drive.setAudioEngine(audio.get());
         driveActive =
             drive.init(game.fileSystem(), *renderer, frontendCar.empty() ? config.car : frontendCar,
                        config.texture, config.damage);
@@ -249,13 +270,16 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
 
         accumulator += dt;
         while (accumulator >= kFixedStep) {
-            if (driveActive)
+            if (raceActive)
+                race.step(*window, kFixedStep);
+            else if (driveActive)
                 drive.step(*window, kFixedStep);
             else
                 game.update(kFixedStep);
             accumulator -= kFixedStep;
         }
         if (driveActive) drive.setInterpolation(static_cast<float>(accumulator / kFixedStep));
+        if (raceActive) race.setInterpolation(static_cast<float>(accumulator / kFixedStep));
 
         if (window->width() != lastWidth || window->height() != lastHeight) {
             lastWidth = window->width();
@@ -275,6 +299,19 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
         info.payloadFiles = game.stats().payloadFiles;
         info.simTicks = game.stats().ticks;
         info.archive = &browserModel;
+        if (raceActive) {
+            race.updateCamera(static_cast<float>(dt));
+            info.driveActive = true;
+            info.driveSpeedKmh = race.speedKmh();
+            info.driveGear = race.gear();
+            info.driveRpm = race.rpm();
+            info.drivePosition = race.position();
+            core::Vec2 vel = race.velocity();
+            info.driveVelocity = {vel.x, vel.y, race.verticalVelocity()};
+            float yawDeg = std::fmod(race.yaw() * 57.29577951308232f, 360.0f);
+            if (yawDeg < 0.0f) yawDeg += 360.0f;
+            info.driveYawDeg = yawDeg;
+        }
         if (driveActive) {
             drive.updateCamera(static_cast<float>(dt));
             info.driveActive = true;
@@ -344,7 +381,12 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
             core::logInfo(browserModel.status);
         }
         renderer->clear(settings.clearColor);
-        if (driveActive) {
+        if (raceActive) {
+            renderer->setWireframe(settings.wireframe);
+            float aspect = lastHeight > 0 ? static_cast<float>(lastWidth) / lastHeight : 1.0f;
+            race.draw(*renderer, aspect,
+                      core::Vec3{settings.tint.r, settings.tint.g, settings.tint.b});
+        } else if (driveActive) {
             renderer->setWireframe(settings.wireframe);
             float aspect = lastHeight > 0 ? static_cast<float>(lastWidth) / lastHeight : 1.0f;
             drive.draw(*renderer, aspect,
