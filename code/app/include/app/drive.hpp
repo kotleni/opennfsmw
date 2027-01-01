@@ -113,6 +113,7 @@ class DriveController {
     DriveFx fx_;
     DriveHud hud_;
     std::optional<assets::GarageSpawn> garageSpawn_;
+    std::vector<assets::MinimapPoiPos> minimapPois_;
     audio::IAudioEngine* audioEngine_ = nullptr;
     float idleRpm_ = 900.0f;
     float redLineRpm_ = 7000.0f;

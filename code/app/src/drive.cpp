@@ -126,6 +126,8 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
         surfaces_ = assets::loadSimSurfaces(*attr);
         if (auto gp = fs.read("GLOBAL/gameplay.bin")) {
             garageSpawn_ = assets::loadFirstGarageSpawn(*gp, *attr);
+            minimapPois_ = assets::loadMinimapPois(*gp, *attr);
+            core::logInfo(std::format("drive: minimap POIs loaded ({})", minimapPois_.size()));
             if (garageSpawn_)
                 core::logInfo(std::format("drive: first garage spawn ({:.1f}, {:.1f}, {:.1f}) yaw {:.1f} deg",
                                           garageSpawn_->position.x, garageSpawn_->position.y,
@@ -215,6 +217,7 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
     }
     if (!fx_.init(renderer)) core::logWarn("drive: FX init failed (particles disabled)");
     if (!hud_.init(fs, renderer, redLineRpm_)) core::logWarn("drive: HUD init failed");
+    hud_.setMinimapPois(minimapPois_);
     if (const char* e = std::getenv("NFSMW_CAM")) {
         if (std::string(e) == "hood") camMode_ = DriveCameraMode::Hood;
         else if (std::string(e) == "bumper") camMode_ = DriveCameraMode::Bumper;

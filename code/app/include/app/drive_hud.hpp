@@ -35,6 +35,7 @@ class DriveHud {
     // Regenerates the road canvas when the player leaves its span and
     // refreshes the pan UVs; safe to call every frame, no-op without a
     // collision world.
+    void setMinimapPois(std::vector<assets::MinimapPoiPos> pois) { pois_ = std::move(pois); }
     void updateMinimap(render::IRenderer& renderer, const assets::CollisionWorld* world,
                        const std::unordered_map<std::uint32_t, assets::SimSurface>& surfaces,
                        const core::Vec3& playerPos);
@@ -61,6 +62,8 @@ class DriveHud {
     std::uint64_t playerIconTex_ = 0;
     std::uint64_t safehouseIconTex_ = 0;
     std::uint64_t carlotIconTex_ = 0;
+    std::uint64_t chopshopIconTex_ = 0;
+    std::vector<assets::MinimapPoiPos> pois_;
     std::uint64_t minimapCanvasTex_ = 0;
     std::uint64_t roadDisc_ = 0;
     core::Vec3 canvasCentre_{};

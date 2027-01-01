@@ -218,6 +218,8 @@ bool DriveHud::init(fs::IFileSystem& fs, render::IRenderer& renderer, float redl
     safehouseIconTex_ =
         loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "MINIMAP_ICON_SAFE_HOUSE", false);
     carlotIconTex_ = loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "MINIMAP_ICON_CAR_LOT", false);
+    chopshopIconTex_ =
+        loadTexture(fs, renderer, "GLOBAL/InGameA.bun", "MINIMAP_ICON_CHOP_SHOP", false);
     if (backing2Tex_ != 0 && linesTex_ != 0 && needleTex_ != 0) {
         unitQuad_ = renderer.uploadMesh(unitQuadMesh(1.0f));
         rimDimQuad_ = renderer.uploadMesh(unitQuadMesh(0.24f));
@@ -383,9 +385,9 @@ void DriveHud::updateMinimap(
                     float w2 = 1.0f - w0 - w1;
                     if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
                     size_t at = static_cast<size_t>((py * kCanvas + px) * 4);
-                    pixels[at] = std::byte{148};
-                    pixels[at + 1] = std::byte{148};
-                    pixels[at + 2] = std::byte{142};
+                    pixels[at] = std::byte{165};
+                    pixels[at + 1] = std::byte{158};
+                    pixels[at + 2] = std::byte{145};
                     pixels[at + 3] = std::byte{255};
                 }
             }
@@ -504,14 +506,24 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
             drawMeshAt(roadDisc_, minimapCanvasTex_, mapModel, {1, 1, 1});
         quadAt(unitQuad_, backing2Tex_, mx, my, 146, 144, 0, {0.55f, 0.45f, 0.32f});
         quadAt(unitQuad_, backing2Tex_, mx, my, 146, 144, 180, {0.55f, 0.45f, 0.32f});
-        for (const MinimapPoi& poi : kPois) {
-            std::uint64_t tex = poi.safehouse ? safehouseIconTex_ : carlotIconTex_;
-            if (tex == 0) continue;
-            float dx = poi.x - state.playerPos.x;
-            float dy = poi.y - state.playerPos.y;
-            if (dx * dx + dy * dy > 128.0f * 128.0f) continue;
+        auto drawPoi = [&](float px, float py, std::uint64_t tex) {
+            if (tex == 0) return;
+            float dx = px - state.playerPos.x;
+            float dy = py - state.playerPos.y;
+            if (dx * dx + dy * dy > 128.0f * 128.0f) return;
             quadAt(unitQuad_, tex, mx + dx / 256.0f * 136.0f, my - dy / 256.0f * 136.0f, 15, 15, 0,
                    {1, 1, 1});
+        };
+        if (!pois_.empty()) {
+            for (const assets::MinimapPoiPos& poi : pois_) {
+                std::uint64_t tex = poi.kind == 0   ? safehouseIconTex_
+                                    : poi.kind == 1 ? carlotIconTex_
+                                                    : chopshopIconTex_;
+                drawPoi(poi.position.x, poi.position.y, tex);
+            }
+        } else {
+            for (const MinimapPoi& poi : kPois)
+                drawPoi(poi.x, poi.y, poi.safehouse ? safehouseIconTex_ : carlotIconTex_);
         }
         if (playerIconTex_ != 0) {
             float rotDeg = 90.0f - state.yawRad * 180.0f / std::numbers::pi_v<float>;

@@ -146,6 +146,16 @@ struct GarageSpawn {
 std::optional<GarageSpawn> loadFirstGarageSpawn(std::span<const std::byte> gameplayData,
                                                 std::span<const std::byte> attributesData);
 
+// All respawn-marker positions usable as minimap POIs (safehouses,
+// car lots, chop shops) from the same gameplay.bin scan.
+// kind: 0 safehouse, 1 car lot, 2 chop shop.
+struct MinimapPoiPos {
+    core::Vec3 position{};
+    int kind = 0;
+};
+std::vector<MinimapPoiPos> loadMinimapPois(std::span<const std::byte> gameplayData,
+                                           std::span<const std::byte> attributesData);
+
 // Reads every simsurface collection keyed by its collection hash.
 std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const std::byte> vpakData);
 

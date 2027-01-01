@@ -559,23 +559,22 @@ std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const st
     return out;
 }
 
-std::optional<GarageSpawn> loadFirstGarageSpawn(std::span<const std::byte> gameplayData,
-                                                std::span<const std::byte> attributesData) {
-    auto attrDb = loadVpak(attributesData);
-    if (!attrDb) return std::nullopt;
-    const std::uint32_t gameplayClass = vltHash("gameplay");
-    auto classIt = attrDb->classes.find(gameplayClass);
-    if (classIt == attrDb->classes.end()) return std::nullopt;
+namespace {
+
+// Scans gameplay.bin multipack vaults for the wanted respawn-marker
+// collection keys, decoding Position/Rotation with the gameplay
+// class schema from attributes.bin.
+std::unordered_map<std::uint32_t, GarageSpawn> scanRespawnMarkers(
+    std::span<const std::byte> gameplayData, const VpakDb& attrDb, const ClassDef& gameplayClass,
+    const std::unordered_set<std::uint32_t>& wanted) {
+    std::unordered_map<std::uint32_t, GarageSpawn> out;
     if (gameplayData.size() < 16 || std::memcmp(gameplayData.data(), "VPAK", 4) != 0)
-        return std::nullopt;
+        return out;
     const std::uint32_t numEntries = rd32(gameplayData.data() + 4);
-    const std::uint32_t respawnKey = vltHash("menu_gate_safehouse/zone_safehouse_1/respawn");
-    constexpr std::uint32_t kObservedRespawnKey = 0xED80F668u;
     constexpr std::uint32_t kCollectionType = 0x8E112EB7u;
     // gameplay.bin is a multipack: 20-byte vault entries from +16
-    // (binSize/vltSize/binOff/vltOff at +4/+8/+12/+16). Scan vaults for
-    // the safehouse_1 respawn collection.
-    for (std::uint32_t vi = 0; vi < numEntries; ++vi) {
+    // (binSize/vltSize/binOff/vltOff at +4/+8/+12/+16).
+    for (std::uint32_t vi = 0; vi < numEntries && out.size() < wanted.size(); ++vi) {
         const std::byte* meta = gameplayData.data() + 16 + static_cast<size_t>(vi) * 20;
         if (meta + 20 > gameplayData.data() + gameplayData.size()) break;
         std::uint32_t binSize = rd32(meta + 4), vltSize = rd32(meta + 8);
@@ -590,7 +589,7 @@ std::optional<GarageSpawn> loadFirstGarageSpawn(std::span<const std::byte> gamep
         for (const auto& rec : exports) {
             if (rec.type != kCollectionType) continue;
             std::uint32_t key = rd32(rec.record);
-            if (key != respawnKey && key != kObservedRespawnKey) continue;
+            if (!wanted.count(key) || out.count(key)) continue;
             Collection coll;
             coll.key = key;
             coll.classKey = rd32(rec.record + 4);
@@ -616,20 +615,74 @@ std::optional<GarageSpawn> loadFirstGarageSpawn(std::span<const std::byte> gamep
             }
             VpakDb db;
             db.vault = vault;
-            db.classes = attrDb->classes;
-            db.typeNames = attrDb->typeNames;
+            db.classes = attrDb.classes;
+            db.typeNames = attrDb.typeNames;
             if (db.classes.find(coll.classKey) == db.classes.end())
-                db.classes[coll.classKey] = classIt->second;
+                db.classes[coll.classKey] = gameplayClass;
             auto pos = readFloatArrayField(db, coll, vltHash("Position"));
-            if (!pos || pos->size() < 3) return std::nullopt;
-            GarageSpawn out;
-            out.position = {(*pos)[0], (*pos)[1], (*pos)[2]};
+            if (!pos || pos->size() < 3) continue;
+            GarageSpawn spawn;
+            spawn.position = {(*pos)[0], (*pos)[1], (*pos)[2]};
             if (auto rot = readFloatField(db, coll, vltHash("Rotation")))
-                out.yawRad = *rot * std::numbers::pi_v<float> / 180.0f;
-            return out;
+                spawn.yawRad = *rot * std::numbers::pi_v<float> / 180.0f;
+            out[key] = spawn;
+            if (out.size() >= wanted.size()) break;
         }
     }
+    return out;
+}
+
+}  // namespace
+
+std::optional<GarageSpawn> loadFirstGarageSpawn(std::span<const std::byte> gameplayData,
+                                                std::span<const std::byte> attributesData) {
+    auto attrDb = loadVpak(attributesData);
+    if (!attrDb) return std::nullopt;
+    auto classIt = attrDb->classes.find(vltHash("gameplay"));
+    if (classIt == attrDb->classes.end()) return std::nullopt;
+    constexpr std::uint32_t kObservedKey = 0xED80F668u;
+    std::unordered_set<std::uint32_t> wanted = {vltHash("menu_gate_safehouse/zone_safehouse_1/respawn"),
+                                                kObservedKey};
+    auto found = scanRespawnMarkers(gameplayData, *attrDb, classIt->second, wanted);
+    for (std::uint32_t key : wanted)
+        if (auto it = found.find(key); it != found.end()) return it->second;
     return std::nullopt;
+}
+
+std::vector<MinimapPoiPos> loadMinimapPois(std::span<const std::byte> gameplayData,
+                                           std::span<const std::byte> attributesData) {
+    std::vector<MinimapPoiPos> out;
+    auto attrDb = loadVpak(attributesData);
+    if (!attrDb) return out;
+    auto classIt = attrDb->classes.find(vltHash("gameplay"));
+    if (classIt == attrDb->classes.end()) return out;
+    struct Candidate {
+        std::string path;
+        std::uint32_t observedKey;
+        int kind;  // 0 safehouse, 1 car lot, 2 chop shop
+    };
+    std::vector<Candidate> candidates;
+    for (int n : {1, 2, 4, 5})
+        candidates.push_back({"menu_gate_safehouse/zone_safehouse_" + std::to_string(n) + "/respawn",
+                              n == 1 ? 0xED80F668u : 0u, 0});
+    for (int n = 1; n <= 3; ++n)
+        candidates.push_back(
+            {"menu_gate_carlot/zone_carlot_" + std::to_string(n) + "/respawn", 0u, 1});
+    for (int n = 1; n <= 8; ++n)
+        candidates.push_back({"menu_gate_customshop/zone_customshop_" + std::to_string(n) + "/respawn",
+                              0u, 2});
+    std::unordered_set<std::uint32_t> wanted;
+    for (const Candidate& c : candidates) {
+        wanted.insert(vltHash(c.path));
+        if (c.observedKey != 0) wanted.insert(c.observedKey);
+    }
+    auto found = scanRespawnMarkers(gameplayData, *attrDb, classIt->second, wanted);
+    for (const Candidate& c : candidates) {
+        auto it = found.find(vltHash(c.path));
+        if (it == found.end() && c.observedKey != 0) it = found.find(c.observedKey);
+        if (it != found.end()) out.push_back({it->second.position, c.kind});
+    }
+    return out;
 }
 
 TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData) {
