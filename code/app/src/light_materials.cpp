@@ -188,6 +188,9 @@ render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const 
         atmo.sunDir = sunDir;
         atmo.fogColor = {0.37f, 0.60f, 1.0f};
         atmo.fogExtinction = {0.40f, 0.63f, 1.04f};
+        atmo.fogRayleigh = {0.37f, 0.60f, 1.0f};
+        atmo.fogMie = {0.023f, 0.028f, 0.037f};
+        atmo.fogInScatter = 10.0f;
         atmo.fogDistanceScale = 0.000496f;
         atmo.fogSunFalloff = 0.0f;
         atmo.carSpecScale = 1.0f;
@@ -208,6 +211,11 @@ render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const 
     atmo.fogExtinction = {preset.fogSky[0] * preset.fogSkyScale + preset.fogHaze[0] * preset.fogHazeScale,
                           preset.fogSky[1] * preset.fogSkyScale + preset.fogHaze[1] * preset.fogHazeScale,
                           preset.fogSky[2] * preset.fogSkyScale + preset.fogHaze[2] * preset.fogHazeScale};
+    atmo.fogRayleigh = {preset.fogSky[0] * preset.fogSkyScale, preset.fogSky[1] * preset.fogSkyScale,
+                        preset.fogSky[2] * preset.fogSkyScale};
+    atmo.fogMie = {preset.fogHaze[0] * preset.fogHazeScale, preset.fogHaze[1] * preset.fogHazeScale,
+                   preset.fogHaze[2] * preset.fogHazeScale};
+    atmo.fogInScatter = preset.fogInScatter;
     atmo.fogDistanceScale = preset.fogDistanceScale * 0.01f * 0.0099f + 0.0001f;
     atmo.fogSunFalloff = preset.fogSunFalloff;
     atmo.carSpecScale = preset.carSpecScale > 0.0f ? preset.carSpecScale : 1.0f;

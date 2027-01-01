@@ -50,6 +50,20 @@ void NullRenderer::setAtmosphere(const Atmosphere&) {}
 
 void NullRenderer::bindEnvironmentMap(std::uint64_t) {}
 
+void NullRenderer::bindNormalTexture(std::uint64_t) {}
+
+void NullRenderer::bindSpecularTexture(std::uint64_t) {}
+
+void NullRenderer::bindReflectionTexture(std::uint64_t) {}
+
+void NullRenderer::deleteTexture(std::uint64_t) {}
+
+std::uint64_t NullRenderer::renderReflectionMap(
+    const core::Mat4&, const core::Mat4&, float, int, int,
+    const std::function<void(const core::Mat4&, const core::Mat4&)>&) {
+    return 0;
+}
+
 void NullRenderer::renderShadowMap(const core::Mat4&, const core::Mat4&, int,
                                    const std::function<void(const core::Mat4&, const core::Mat4&)>&) {}
 

@@ -114,8 +114,11 @@ class CarViewer {
     struct ViewPart {
         std::uint64_t mesh = 0;
         std::uint64_t texture = 0;  // 0 = untextured
+        std::uint64_t normalTexture = 0;
+        std::uint64_t specularTexture = 0;
     };
     std::vector<ViewPart> viewParts_;
+    std::vector<ViewPart> skyParts_;  // SKYDOME_XENON, drawn camera-relative
     // Tire solids centred on their axle centre (FL, FR, RL, RR), held
     // apart from viewParts_ so drive mode can steer and spin them.
     struct WheelAssembly {

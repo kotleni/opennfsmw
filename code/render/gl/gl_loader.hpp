@@ -45,6 +45,7 @@ struct GlFunctions {
     using GlUniformMatrix4fvFn = void(APIENTRY*)(GLint, GLsizei, GLboolean, const GLfloat*);
     using GlUniform1iFn = void(APIENTRY*)(GLint, GLint);
     using GlUniform1fFn = void(APIENTRY*)(GLint, GLfloat);
+    using GlUniform2fFn = void(APIENTRY*)(GLint, GLfloat, GLfloat);
     using GlUniform3fFn = void(APIENTRY*)(GLint, GLfloat, GLfloat, GLfloat);
     using GlUniform3fvFn = void(APIENTRY*)(GLint, GLsizei, const GLfloat*);
     using GlGenFramebuffersFn = void(APIENTRY*)(GLsizei, GLuint*);
@@ -94,6 +95,7 @@ struct GlFunctions {
     GlUniformMatrix4fvFn uniformMatrix4fv = nullptr;
     GlUniform1iFn uniform1i = nullptr;
     GlUniform1fFn uniform1f = nullptr;
+    GlUniform2fFn uniform2f = nullptr;
     GlUniform3fFn uniform3f = nullptr;
     GlUniform3fvFn uniform3fv = nullptr;
     GlGenFramebuffersFn genFramebuffers = nullptr;

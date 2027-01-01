@@ -29,6 +29,13 @@ class GlRenderer final : public IRenderer {
     void setLightRig(const LightRig& rig) override;
     void setAtmosphere(const Atmosphere& atmosphere) override;
     void bindEnvironmentMap(std::uint64_t textureId) override;
+    void bindNormalTexture(std::uint64_t textureId) override;
+    void bindSpecularTexture(std::uint64_t textureId) override;
+    void bindReflectionTexture(std::uint64_t textureId) override;
+    void deleteTexture(std::uint64_t textureId) override;
+    std::uint64_t renderReflectionMap(
+        const core::Mat4& view, const core::Mat4& proj, float planeZ, int width, int height,
+        const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) override;
     void renderShadowMap(
         const core::Mat4& view, const core::Mat4& proj, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) override;
@@ -43,7 +50,7 @@ class GlRenderer final : public IRenderer {
    private:
     struct GlMesh {
         GLuint vao = 0;
-        GLuint position = 0, normal = 0, uv = 0, color = 0, indices = 0;
+        GLuint position = 0, normal = 0, uv = 0, color = 0, indices = 0, tangent = 0, uv1 = 0;
         std::uint32_t indexCount = 0;
         std::uint32_t vertexCount = 0;
         bool transparent = false;
@@ -69,6 +76,9 @@ class GlRenderer final : public IRenderer {
     LightRig rig_{};
     Atmosphere atmosphere_{};
     std::uint64_t boundEnvironment_ = 0;
+    std::uint64_t boundNormal_ = 0;
+    std::uint64_t boundSpecular_ = 0;
+    std::uint64_t boundReflection_ = 0;
     core::Color lastClear_{0, 0, 0, 1};
     bool capturing_ = false;
     bool debugShadow_ = false;
@@ -79,6 +89,13 @@ class GlRenderer final : public IRenderer {
     float shadowStrength_ = 0.0f;
     bool depthPass_ = false;
     float shadowTexelWorld_ = 0.0f;
+    bool reflectPass_ = false;
+    std::uint64_t reflectionId_ = 0;
+    std::map<std::uint64_t, GLuint> reflectionTextures_;
+    GLuint reflectionFbo_ = 0;
+    GLuint reflectionDepth_ = 0;
+    int reflectionW_ = 0, reflectionH_ = 0;
+    float reflectClipZ_ = 0.0f;
     std::map<std::uint64_t, GLuint> cubeTextures_;
     std::map<std::string, GLint> uniformLocations_;
     RendererStats stats_{};

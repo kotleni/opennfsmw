@@ -47,6 +47,8 @@ struct MeshData {
     std::vector<core::Vec3> normals;
     std::vector<core::Vec2> uvs;
     std::vector<core::Vec3> colors;
+    std::vector<core::Vec2> uvs1;            // optional second UV set
+    std::vector<core::Vec4> tangents;        // optional (xyz tangent, w handedness)
     std::vector<float> colorAlphas;  // optional, per-vertex D3DCOLOR alpha
     std::vector<std::uint32_t> indices;  // empty = non-indexed triangle soup
     bool transparent = false;

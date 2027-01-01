@@ -181,13 +181,18 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
         CarPartTexturePick pick = pickCarPartTexture(part, carName, carTex, carTexNames);
         if (pick.skip) continue;
         std::uint64_t textureId = pick.id;
+        std::uint64_t normalId = 0, specId = 0;
+        if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
+            if (auto it = carTex.find(part.textureHashes[1]); it != carTex.end()) normalId = it->second;
+            if (auto it = carTex.find(part.textureHashes[3]); it != carTex.end()) specId = it->second;
+        }
         bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
         bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;
         bool frontBrake = part.name.find("FRONT_BRAKE") != std::string::npos;
         bool rearBrake = part.name.find("REAR_BRAKE") != std::string::npos;
         bool isWheelPart = frontTire || rearTire || frontBrake || rearBrake;
         auto emit = [&](const render::MeshData& mesh) {
-            assets.parts.push_back({renderer_->uploadMesh(mesh), textureId});
+            assets.parts.push_back({renderer_->uploadMesh(mesh), textureId, normalId, specId});
         };
         if (!isWheelPart) {
             render::MeshData mesh;
@@ -198,6 +203,8 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
             mesh.uvs = part.uvs;
             mesh.colors = part.colors;
             mesh.colorAlphas = part.colorAlphas;
+            mesh.tangents = part.tangents;
+            mesh.uvs1 = part.uvs1;
             mesh.indices = part.indices;
             mesh.effectId = static_cast<int>(part.effectId);
             mesh.material = resolveMaterial(part, pick);
@@ -228,6 +235,8 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
                 mesh.uvs = part.uvs;
                 mesh.colors = part.colors;
                 mesh.colorAlphas = part.colorAlphas;
+                mesh.tangents = part.tangents;
+                mesh.uvs1 = part.uvs1;
                 mesh.indices = part.indices;
                 mesh.effectId = static_cast<int>(part.effectId);
                 mesh.material = resolveMaterial(part, pick);

@@ -385,7 +385,11 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
         if (raceActive || driveActive) {
             core::Vec3 sun = defaultSunDir();
             renderer->setLightRig(gameplayLightRig(sun));
-            renderer->setAtmosphere(sharedAtmosphere(game.fileSystem(), sun));
+            {
+                auto atmo = sharedAtmosphere(game.fileSystem(), sun);
+                atmo.roadDampness = roadWetFromEnv();
+                renderer->setAtmosphere(atmo);
+            }
         } else if (viewerActive) {
             renderer->setLightRig(frontendLightRig());
             renderer->setAtmosphere(sharedAtmosphere(game.fileSystem(), defaultSunDir()));

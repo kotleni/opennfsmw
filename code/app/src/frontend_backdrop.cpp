@@ -246,7 +246,16 @@ const FrontendBackdrop::Stage* FrontendBackdrop::ensureStage(const std::string& 
             if (auto it = lightMats.find(part.lightMaterialHash); it != lightMats.end())
                 mesh.material = it->second;
         }
-        stage.parts.push_back({renderer_->uploadMesh(mesh), textureId});
+        std::uint64_t nId = 0, sId = 0;
+        if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
+            if (auto it = texByHash.find(part.textureHashes[1]); it != texByHash.end())
+                nId = it->second;
+            if (auto it = texByHash.find(part.textureHashes[3]); it != texByHash.end())
+                sId = it->second;
+        }
+        mesh.tangents = part.tangents;
+        mesh.uvs1 = part.uvs1;
+        stage.parts.push_back({renderer_->uploadMesh(mesh), textureId, nId, sId});
     }
     core::logInfo(std::format("backdrop: platform {} stage parts={} textures={}", platformPath,
                               stage.parts.size(), texByHash.size()));
@@ -309,13 +318,17 @@ void FrontendBackdrop::renderForScreen(render::IRenderer& renderer, const std::s
     core::Mat4 proj = core::Mat4::perspective(fov, aspect, 0.1f, 800.0f);
     renderer.setTint({1, 1, 1});
     renderer.setWireframe(false);
-    auto drawParts = [&](const std::vector<std::pair<std::uint64_t, std::uint64_t>>& parts) {
-        for (const auto& [mesh, tex] : parts) {
+    auto drawParts = [&](const std::vector<BackdropPart>& parts) {
+        for (const auto& part : parts) {
+            const std::uint64_t& mesh = part.mesh;
+            const std::uint64_t& tex = part.texture;
             renderer.setShadowStrength(0.0f);
             renderer.setLightRig(frontendLightRig());
             renderer.setAtmosphere(sharedAtmosphere(*fs_, defaultSunDir()));
             renderer.setMatrices(view, proj, core::Mat4::identity());
             renderer.bindTexture(tex);
+            renderer.bindNormalTexture(part.normalTexture);
+            renderer.bindSpecularTexture(part.specularTexture);
             renderer.drawMesh(mesh);
         }
     };

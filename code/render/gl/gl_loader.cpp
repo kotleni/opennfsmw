@@ -50,6 +50,7 @@ bool GlFunctions::loadAll() {
     get(uniformMatrix4fv, "glUniformMatrix4fv");
     get(uniform1i, "glUniform1i");
     get(uniform1f, "glUniform1f");
+    get(uniform2f, "glUniform2f");
     get(uniform3f, "glUniform3f");
     get(uniform3fv, "glUniform3fv");
     get(genFramebuffers, "glGenFramebuffers");

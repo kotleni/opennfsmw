@@ -47,7 +47,12 @@ struct Atmosphere {
     core::Vec3 fogExtinction{0, 0, 0};  // Br+Bm per channel (per unit distance)
     float fogDistanceScale = 0.0f;      // FogValue: dist = clamp(len*this, 0, 2500)
     float fogSunFalloff = 0.0f;         // Mie angular parameter g
+    core::Vec3 fogRayleigh{0, 0, 0};    // Br per channel
+    core::Vec3 fogMie{0, 0, 0};         // Bm per channel
+    float fogInScatter = 0.0f;
+    core::Vec3 cloudIntensity{0.1f, 0.0f, 0.0f};
     float carSpecScale = 1.0f;
+    float roadDampness = 0.0f;  // planar-reflection strength (0 = dry)
 };
 
 class IRenderer {
@@ -70,6 +75,15 @@ class IRenderer {
     virtual void setLightRig(const LightRig& rig) = 0;
     virtual void setAtmosphere(const Atmosphere& atmosphere) = 0;
     virtual void bindEnvironmentMap(std::uint64_t textureId) = 0;  // cube texture, 0 = none
+    virtual void bindNormalTexture(std::uint64_t textureId) = 0;      // sampled on unit 3
+    virtual void bindSpecularTexture(std::uint64_t textureId) = 0;    // sampled on unit 4
+    virtual void bindReflectionTexture(std::uint64_t textureId) = 0;  // planar RT, 0 = none
+    virtual void deleteTexture(std::uint64_t textureId) = 0;
+    // Renders the scene from a mirrored camera into a planar reflection
+    // target (320x240 class), discarding fragments below `planeZ`.
+    virtual std::uint64_t renderReflectionMap(
+        const core::Mat4& view, const core::Mat4& proj, float planeZ, int width, int height,
+        const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) = 0;
     // Renders drawScene into six faces of a new cube texture centred at
     // `center` (90-degree faces, near 0.5, far 100). Returns its handle
     // for bindEnvironmentMap, or 0 on failure.

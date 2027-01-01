@@ -141,6 +141,13 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
         CarPartTexturePick pick = pickCarPartTexture(part, car, textureByHash, textureNameByHash);
         if (pick.skip) continue;
         std::uint64_t textureId = pick.id;
+        std::uint64_t normalId = 0, specId = 0;
+        if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
+            if (auto it = textureByHash.find(part.textureHashes[1]); it != textureByHash.end())
+                normalId = it->second;
+            if (auto it = textureByHash.find(part.textureHashes[3]); it != textureByHash.end())
+                specId = it->second;
+        }
         if (!texturesEnabled)
             textureId = 0;
         else if (forcedTexture != 0)
@@ -162,11 +169,13 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             mesh.uvs = part.uvs;
             mesh.colors = part.colors;
             mesh.colorAlphas = part.colorAlphas;
+            mesh.tangents = part.tangents;
+            mesh.uvs1 = part.uvs1;
             mesh.indices = part.indices;
             mesh.effectId = static_cast<int>(part.effectId);
             mesh.material = resolveMaterial(part, pick);
             if (part.effectId == 5) mesh.transparent = true;
-            viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
+            viewParts_.push_back({renderer.uploadMesh(mesh), textureId, normalId, specId});
             continue;
         }
         // No rear tire solid: FRONT_TIRE serves both axles. Tires stay
@@ -196,6 +205,8 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 mesh.uvs = part.uvs;
                 mesh.colors = part.colors;
                 mesh.colorAlphas = part.colorAlphas;
+                mesh.tangents = part.tangents;
+                mesh.uvs1 = part.uvs1;
                 mesh.indices = part.indices;
                 mesh.effectId = static_cast<int>(part.effectId);
                 mesh.material = resolveMaterial(part, pick);
@@ -209,10 +220,12 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                     corner.radius = wheelRadius;
                     corner.front = front;
                     corner.left = side > 0;
-                    corner.parts.push_back({renderer.uploadMesh(mesh), textureId});
+                    corner.parts.push_back(
+                        {renderer.uploadMesh(mesh), textureId, normalId, specId});
                 } else {
                     for (core::Vec3& p : mesh.positions) p += arch;
-                    viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
+                    viewParts_.push_back(
+                        {renderer.uploadMesh(mesh), textureId, normalId, specId});
                 }
             }
         }
@@ -294,7 +307,7 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     core::Vec3 camMn{1e30f, 1e30f, 1e30f}, camMx{-1e30f, -1e30f, -1e30f};
     long untexturedParts = 0, shadowOverlayParts = 0;
     auto trackLightMats = loadLightMaterials(fs);
-    std::map<std::pair<std::uint64_t, int>, render::MeshData> merged;
+    std::map<std::tuple<std::uint64_t, std::uint64_t, std::uint64_t, int>, render::MeshData> merged;
     for (const assets::GeometryPart& part : worldParts) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
         // SHD_* are shadow-overlay copies; drawn opaque they cover roads.
@@ -335,7 +348,14 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
             camMx.z = std::max(camMx.z, p.z);
         }
         int eff = static_cast<int>(part.effectId);
-        render::MeshData& out = merged[{textureId, eff}];
+        std::uint64_t nId = 0, sId = 0;
+        if ((part.effectId == 1 || part.effectId == 3) && part.textureHashes.size() > 3) {
+            if (auto it = textureByHash.find(part.textureHashes[1]); it != textureByHash.end())
+                nId = it->second;
+            if (auto it = textureByHash.find(part.textureHashes[3]); it != textureByHash.end())
+                sId = it->second;
+        }
+        render::MeshData& out = merged[{textureId, nId, sId, eff}];
         out.effectId = eff;
         if (part.lightMaterialHash != 0) {
             if (auto it = trackLightMats.find(part.lightMaterialHash); it != trackLightMats.end())
@@ -347,13 +367,34 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         out.uvs.insert(out.uvs.end(), part.uvs.begin(), part.uvs.end());
         out.colors.insert(out.colors.end(), part.colors.begin(), part.colors.end());
         out.colorAlphas.insert(out.colorAlphas.end(), part.colorAlphas.begin(), part.colorAlphas.end());
+        out.tangents.insert(out.tangents.end(), part.tangents.begin(), part.tangents.end());
+        out.uvs1.insert(out.uvs1.end(), part.uvs1.begin(), part.uvs1.end());
         for (std::uint32_t i : part.indices) out.indices.push_back(offset + i);
     }
     core::logInfo(
         std::format("viewer: track textures={} untexturedParts={} shadowOverlaysSkipped={}",
                     textureByHash.size(), untexturedParts, shadowOverlayParts));
     for (auto& [key, mesh] : merged)
-        viewParts_.push_back({renderer.uploadMesh(mesh), key.first});
+        viewParts_.push_back(
+            {renderer.uploadMesh(mesh), std::get<0>(key), std::get<1>(key), std::get<2>(key)});
+    // Sky dome (SKYDOME_XENON): raw model-space parts, drawn
+    // camera-relative; the merged track pass skips them.
+    skyParts_.clear();
+    for (const assets::GeometryPart& part : model_->parts) {
+        if (part.name != "SKYDOME_XENON") continue;
+        render::MeshData mesh;
+        mesh.positions = part.positions;
+        mesh.normals = part.normals;
+        mesh.uvs = part.uvs;
+        mesh.uvs1 = part.uvs1;
+        mesh.colors = part.colors;
+        mesh.colorAlphas = part.colorAlphas;
+        mesh.indices = part.indices;
+        mesh.effectId = static_cast<int>(part.effectId);
+        std::uint64_t texId = 0;
+        if (auto it = textureByHash.find(part.diffuseHash); it != textureByHash.end()) texId = it->second;
+        skyParts_.push_back({renderer.uploadMesh(mesh), texId, texId, texId});
+    }
     heightGrid_ = assets::buildHeightGrid(worldParts);
     collisionWorld_ = assets::loadCollisionWorld(*archive);
     core::logInfo(std::format("viewer: collision packs={} instances={} tris={} barriers={}",
@@ -425,9 +466,30 @@ void CarViewer::drawWith(render::IRenderer& renderer, const core::Mat4& view,
     renderer.setMatrices(view, proj, model);
     for (const ViewPart& part : viewParts_) {
         renderer.bindTexture(part.texture);
+        renderer.bindNormalTexture(part.normalTexture);
+        renderer.bindSpecularTexture(part.specularTexture);
         renderer.drawMesh(part.mesh);
     }
     renderer.bindTexture(0);
+    renderer.bindNormalTexture(0);
+    renderer.bindSpecularTexture(0);
+    if (trackMode_ && !skyParts_.empty()) {
+        const auto& vm = view.m;
+        core::Vec3 camPos{-(vm[0] * vm[12] + vm[1] * vm[13] + vm[2] * vm[14]),
+                          -(vm[4] * vm[12] + vm[5] * vm[13] + vm[6] * vm[14]),
+                          -(vm[8] * vm[12] + vm[9] * vm[13] + vm[10] * vm[14])};
+        renderer.setMatrices(view, proj, core::Mat4::translation(camPos));
+        for (const ViewPart& part : skyParts_) {
+            renderer.bindTexture(part.texture);
+            renderer.bindNormalTexture(part.normalTexture);
+            renderer.bindSpecularTexture(part.specularTexture);
+            renderer.drawMesh(part.mesh);
+        }
+        renderer.bindTexture(0);
+        renderer.bindNormalTexture(0);
+        renderer.bindSpecularTexture(0);
+        renderer.setMatrices(view, proj, model);
+    }
 }
 
 void CarViewer::drawWheels(render::IRenderer& renderer, const core::Mat4& view,
@@ -443,6 +505,8 @@ void CarViewer::drawWheels(render::IRenderer& renderer, const core::Mat4& view,
         renderer.setMatrices(view, proj, model);
         for (const ViewPart& part : corner.parts) {
             renderer.bindTexture(part.texture);
+            renderer.bindNormalTexture(part.normalTexture);
+            renderer.bindSpecularTexture(part.specularTexture);
             renderer.drawMesh(part.mesh);
         }
     }

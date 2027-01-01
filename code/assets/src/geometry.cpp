@@ -183,6 +183,10 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
             part.colors.reserve(g.numVerts);
             part.colorAlphas.reserve(g.numVerts);
             part.uvs.reserve(g.numVerts);
+            bool hasUv1 = stride >= 44 && (g.effectId == 1 || g.effectId == 3 || g.effectId == 19);
+            bool hasTangent = stride >= 60 && (g.effectId == 1 || g.effectId == 3);
+            if (hasUv1) part.uvs1.reserve(g.numVerts);
+            if (hasTangent) part.tangents.reserve(g.numVerts);
             core::Vec3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
             for (std::uint32_t v = 0; v < g.numVerts; ++v) {
                 size_t o = (runVertBase + v) * stride;
@@ -194,6 +198,10 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
                                        (color & 0xffu) / 255.0f});
                 part.colorAlphas.push_back(static_cast<float>((color >> 24) & 0xffu) / 255.0f);
                 part.uvs.push_back({readF32(buf, o + 28), readF32(buf, o + 32)});
+                if (hasUv1) part.uvs1.push_back({readF32(buf, o + 36), readF32(buf, o + 40)});
+                if (hasTangent)
+                    part.tangents.push_back({readF32(buf, o + 44), readF32(buf, o + 48),
+                                             readF32(buf, o + 52), readF32(buf, o + 56)});
                 mn.x = std::min(mn.x, p.x);
                 mn.y = std::min(mn.y, p.y);
                 mn.z = std::min(mn.z, p.z);

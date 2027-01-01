@@ -3,6 +3,7 @@
 
 #include <GL/gl.h>
 
+#include <chrono>
 #include <core/log.hpp>
 #include <cstdlib>
 #include <format>
@@ -17,6 +18,8 @@ layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUv;
 layout(location = 3) in vec4 inColor;
+layout(location = 4) in vec4 inTangent;
+layout(location = 5) in vec2 inUv1;
 uniform mat4 uView;
 uniform mat4 uProj;
 uniform mat4 uModel;
@@ -35,12 +38,20 @@ uniform float uEnvMin;
 uniform float uEnvRange;
 uniform float uEnvPow;
 uniform float uCarSpecScale;
+uniform vec3 uFogRayleigh;
+uniform vec3 uFogMie;
+uniform float uFogInScatter;
+uniform float uFogG;
+uniform vec3 uSunDirSky;
 out vec3 vNormalW;
 out vec3 vWorldPos;
 out vec4 vColor;
 out vec2 vUv;
 out vec4 vDiffColor;
 out vec4 vSpecColor;
+out vec4 vTangentW;
+out vec2 vUv1;
+out vec3 vSkyBg;
 void main() {
     vec4 world = uModel * vec4(inPos, 1.0);
     vWorldPos = world.xyz;
@@ -48,8 +59,23 @@ void main() {
     vNormalW = N;
     vColor = inColor;
     vUv = inUv;
+    vUv1 = inUv1;
+    vTangentW = vec4(mat3(uModel) * inTangent.xyz, inTangent.w);
     vDiffColor = vec4(0.0);
     vSpecColor = vec4(0.0);
+    vSkyBg = vec3(0.0);
+    if (uFamily == 19) {
+        vec3 eyeDir = normalize(uCamPos - world.xyz);
+        float c = clamp(dot(normalize(uSunDirSky), eyeDir), -1.0, 1.0);
+        float hgRay = 0.0596831 * (1.0 + c * c);
+        float denom = pow(max(1.0 + uFogG * uFogG - 2.0 * uFogG * c, 1e-4), 1.5);
+        float hgMie = (1.0 - uFogG * uFogG) / (12.566371 * denom);
+        vec3 sum = uFogRayleigh + uFogMie;
+        vec3 hg = uFogRayleigh * hgRay + uFogMie * hgMie;
+        vec3 ext = exp(-15000.0 * sum);
+        vec3 bg = hg / max(sum, vec3(1e-9)) * (1.0 - ext) * uFogInScatter;
+        vSkyBg = clamp(bg, 0.0, 1.0);
+    }
     if (uFamily == 4 || uFamily == 5) {
         vec3 V = normalize(uCamPos - world.xyz);
         float f = max(dot(N, V), 0.01);
@@ -76,6 +102,9 @@ in vec4 vColor;
 in vec2 vUv;
 in vec4 vDiffColor;
 in vec4 vSpecColor;
+in vec4 vTangentW;
+in vec2 vUv1;
+in vec3 vSkyBg;
 uniform sampler2D uTex;
 uniform samplerCube uEnvMap;
 uniform int uUseTexture;
@@ -93,6 +122,19 @@ uniform vec3 uFogColor;
 uniform vec3 uFogExt;
 uniform float uFogDistScale;
 uniform float uFogG;
+uniform sampler2D uNormalMap;
+uniform sampler2D uSpecMap;
+uniform sampler2D uReflTex;
+uniform int uUseNormal;
+uniform int uUseSpec;
+uniform float uReflScale;
+uniform vec2 uViewportSize;
+uniform float uSpecPowWorld;
+uniform vec3 uSpecCol;
+uniform int uClipEnabled;
+uniform float uClipZ;
+uniform float uCloudScroll;
+uniform vec3 uCloudIntensity;
 uniform sampler2DShadow uShadowMap;
 uniform int uShadowEnabled;
 uniform float uShadowStrength;
@@ -117,6 +159,7 @@ float shadowFactor(vec3 wp, vec3 N) {
     return clamp(1.0 - uShadowStrength * (1.0 - s), 0.0, 1.0);
 }
 void main() {
+    if (uClipEnabled > 0 && vWorldPos.z < uClipZ) discard;
     vec4 sampled = uUseTexture > 0 ? texture(uTex, vUv) : vec4(1.0);
     vec3 tex = sampled.rgb;
     vec3 N = vNormalW;
@@ -165,15 +208,55 @@ void main() {
         vec3 S = clamp(uFogColor * hg * (1.0 - E), 0.0, 1.0);
         vec3 V3 = vColor.rgb;
         float q = shadowFactor(vWorldPos, N);
-        if (uDebugShadow > 0) {
+        if ((uFamily == 3 || uFamily == 1) && uUseNormal > 0) {
+            vec3 Ng = normalize(N);
+            vec3 Traw = vTangentW.xyz;
+            float tlen = length(Traw);
+            bool badTangent = !(tlen > 1e-6);
+            vec3 Tn = badTangent ? vec3(0.0) : Traw / tlen;
+            vec3 Bv = cross(Ng, Tn) * vTangentW.w;
+            float blen = length(Bv);
+            vec3 Bn = blen > 1e-6 ? Bv / blen : vec3(0.0);
+            vec3 Nt = normalize(2.0 * texture(uNormalMap, vUv).rgb - 1.0);
+            vec3 specTex = uUseSpec > 0 ? texture(uSpecMap, vUv).rgb : vec3(0.0);
+            vec3 Lt = badTangent ? vec3(0.0)
+                                 : normalize(vec3(dot(Tn, uSunDir), dot(Bn, uSunDir), dot(Ng, uSunDir)));
+            vec3 Vt = badTangent ? vec3(0.0)
+                                 : normalize(vec3(dot(Tn, Vv), dot(Bn, Vv), dot(Ng, Vv)));
+            float d = badTangent ? 0.0 : dot(Nt, Lt);
+            float lam = clamp(d, 0.0, 1.0);
+            float hl = badTangent ? 0.0 : pow(clamp(dot(2.0 * d * Nt - Lt, Vt), 0.0, 1.0), uSpecPowWorld);
+            vec3 amb = clamp(uAmbCol * V3, 0.0, 1.0);
+            vec3 base = tex * (amb + uDiffCol * lam * q);
+            vec3 highlight = 2.0 * specTex * uSpecCol * hl * q;
+            vec3 refl = vec3(0.0);
+            if (uFamily == 1 && uReflScale > 0.0) {
+                vec2 ruv = vec2(gl_FragCoord.x / uViewportSize.x,
+                                1.0 - gl_FragCoord.y / uViewportSize.y);
+                vec3 F = texture(uReflTex, ruv).rgb;
+                refl = F * (2.0 * specTex.r) * sampled.a * vColor.a * uReflScale;
+            }
+            vec3 rgbN = 2.0 * (base + highlight + refl) * E + S;
+            float aN = uFamily == 1 ? 1.0 : sampled.a * vColor.a;
+            if (uCutout > 0 && sampled.a * vColor.a * uAlpha <= 0.375 && uFamily == 3) discard;
+            col = vec4(clamp(rgbN, 0.0, 1.0), clamp(aN, 0.0, 1.0) * uAlpha);
+        } else if (uDebugShadow > 0) {
             outColor = vec4(vec3(q), 1.0);
             return;
         }
-        if (uFamily == 6) {
+        else if (uFamily == 6) {
             vec3 rgb = 2.0 * tex * (uAmbCol * V3 + uDiffCol * L * E * q) + S;
             if (uCutout > 0 && sampled.a * uAlpha <= 0.375) discard;
             col = vec4(clamp(rgb, 0.0, 1.0), sampled.a * uAlpha);
-        } else if (uFamily == 8 || uFamily == 17 || uFamily == 19) {
+        } else if (uFamily == 19) {
+            vec4 t0 = texture(uTex, vUv + vec2(-0.4 * uCloudScroll, 0.0));
+            vec4 t1 = texture(uNormalMap, vUv1);
+            vec4 t2 = texture(uSpecMap, vUv + vec2(-0.2 * uCloudScroll - 0.3, 0.0));
+            float a = clamp(2.0 * t0.a * t2.a * uCloudIntensity.x, 0.0, 1.0);
+            vec3 cloudCol = (t1.rgb + t0.rgb) * 0.5;
+            vec3 rgb = cloudCol * a + vSkyBg * (1.0 - a);
+            col = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+        } else if (uFamily == 8 || uFamily == 17) {
             vec3 rgb = 2.0 * tex * V3;
             float a = uFamily == 17 ? 2.0 * sampled.a * vColor.a : sampled.a * vColor.a;
             col = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0) * uAlpha);
@@ -243,7 +326,10 @@ bool GlRenderer::compileProgram() {
                              "uDebugShadow", "uEnvMin", "uEnvRange", "uEnvPow", "uCarSpecScale",
                              "uShadowMap",
                              "uShadowEnabled", "uShadowStrength", "uShadowTexel", "uShadowTexelWorld",
-                             "uLightViewProj"})
+                             "uLightViewProj", "uNormalMap", "uSpecMap", "uReflTex", "uUseNormal",
+                             "uUseSpec", "uReflScale", "uViewportSize", "uSpecPowWorld", "uSpecCol",
+                             "uClipEnabled", "uClipZ", "uDebugShadow", "uSunDirSky", "uFogRayleigh",
+                             "uFogMie", "uFogInScatter", "uCloudScroll", "uCloudIntensity"})
         uniformLocations_[name] = gl_.getUniformLocation(program_, name);
     return true;
 }
@@ -269,8 +355,9 @@ bool GlRenderer::init(const RendererDesc& desc) {
 }
 
 void GlRenderer::deleteMesh(GlMesh& mesh) {
-    GLuint buffers[] = {mesh.position, mesh.normal, mesh.uv, mesh.color, mesh.indices};
-    gl_.deleteBuffers(5, buffers);
+    GLuint buffers[] = {mesh.position, mesh.normal, mesh.uv,  mesh.color,
+                        mesh.indices,   mesh.tangent,  mesh.uv1};
+    gl_.deleteBuffers(7, buffers);
     gl_.deleteVertexArrays(1, &mesh.vao);
 }
 
@@ -278,6 +365,9 @@ void GlRenderer::shutdown() {
     for (auto& [id, mesh] : meshes_) deleteMesh(mesh);
     meshes_.clear();
     for (auto& [id, tex] : textures_) gl_.deleteTextures(1, &tex);
+    if (reflectionFbo_) gl_.deleteFramebuffers(1, &reflectionFbo_);
+    if (reflectionDepth_) gl_.deleteRenderbuffers(1, &reflectionDepth_);
+    for (auto& [id, tex] : reflectionTextures_) gl_.deleteTextures(1, &tex);
     if (shadowFbo_) gl_.deleteFramebuffers(1, &shadowFbo_);
     if (shadowTexture_) gl_.deleteTextures(1, &shadowTexture_);
     for (auto& [id, tex] : cubeTextures_) gl_.deleteTextures(1, &tex);
@@ -319,6 +409,8 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
         if (location == 1) out.normal = buffer;
         if (location == 2) out.uv = buffer;
         if (location == 3) out.color = buffer;
+        if (location == 4) out.tangent = buffer;
+        if (location == 5) out.uv1 = buffer;
     };
     makeBuffer(0, mesh.positions, 3);
     makeBuffer(1, mesh.normals, 3);
@@ -333,6 +425,8 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
     } else {
         makeBuffer(3, mesh.colors, 3);
     }
+    if (!mesh.tangents.empty()) makeBuffer(4, mesh.tangents, 4);
+    if (!mesh.uvs1.empty()) makeBuffer(5, mesh.uvs1, 2);
     out.effectId = mesh.effectId;
     out.material = mesh.material;
     out.transparent = mesh.transparent;
@@ -356,6 +450,7 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
 void GlRenderer::drawMesh(std::uint64_t meshId) {
     auto it = meshes_.find(meshId);
     if (it == meshes_.end()) return;
+ if (depthPass_ && it->second.effectId == 19) return; // sky never casts
     const GlMesh& mesh = it->second;
     gl_.useProgram(program_);
     auto setMat = [&](const char* name, const core::Mat4& m) {
@@ -457,6 +552,57 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
         if (GLint l = U("uShadowMap"); l >= 0) gl_.uniform1i(l, 2);
         if (GLint l = U("uLightViewProj"); l >= 0)
             gl_.uniformMatrix4fv(l, 1, GL_FALSE, shadowViewProj_.m);
+        bool useNormal = false, useSpec = false;
+        if (boundNormal_ != 0) {
+            if (auto nit = textures_.find(boundNormal_); nit != textures_.end()) {
+                gl_.activeTexture(GL_TEXTURE3);
+                gl_.bindTexture(GL_TEXTURE_2D, nit->second);
+                gl_.activeTexture(GL_TEXTURE0);
+                useNormal = true;
+            }
+        }
+        if (boundSpecular_ != 0) {
+            if (auto sit = textures_.find(boundSpecular_); sit != textures_.end()) {
+                gl_.activeTexture(GL_TEXTURE4);
+                gl_.bindTexture(GL_TEXTURE_2D, sit->second);
+                gl_.activeTexture(GL_TEXTURE0);
+                useSpec = true;
+            }
+        }
+        bool useRefl = false;
+        if (boundReflection_ != 0 && !reflectPass_) {
+            if (auto rit = reflectionTextures_.find(boundReflection_); rit != reflectionTextures_.end()) {
+                gl_.activeTexture(GL_TEXTURE5);
+                gl_.bindTexture(GL_TEXTURE_2D, rit->second);
+                gl_.activeTexture(GL_TEXTURE0);
+                useRefl = true;
+            }
+        }
+        UI("uUseNormal", useNormal ? 1 : 0);
+        UI("uUseSpec", useSpec ? 1 : 0);
+        U1("uReflScale", useRefl ? atmosphere_.roadDampness : 0.0f);
+        if (GLint l = U("uViewportSize"); l >= 0)
+            gl_.uniform2f(l, static_cast<float>(std::max(width_, 1)),
+                          static_cast<float>(std::max(height_, 1)));
+        U1("uSpecPowWorld", 11.0f);
+        U3("uSpecCol", atmosphere_.specular);
+        U3("uSunDirSky", atmosphere_.sunDir);
+        U3("uFogRayleigh", atmosphere_.fogRayleigh);
+        U3("uFogMie", atmosphere_.fogMie);
+        U1("uFogInScatter", atmosphere_.fogInScatter);
+        U3("uCloudIntensity", atmosphere_.cloudIntensity);
+        {
+            static const auto skyClockStart = std::chrono::steady_clock::now();
+            float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() -
+                                                         skyClockStart)
+                                .count();
+            U1("uCloudScroll", elapsed * 0.02f);
+        }
+        UI("uClipEnabled", reflectPass_ ? 1 : 0);
+        U1("uClipZ", reflectClipZ_);
+        if (GLint l = U("uNormalMap"); l >= 0) gl_.uniform1i(l, 3);
+        if (GLint l = U("uSpecMap"); l >= 0) gl_.uniform1i(l, 4);
+        if (GLint l = U("uReflTex"); l >= 0) gl_.uniform1i(l, 5);
     }
     if (GLint loc = gl_.getUniformLocation(program_, "uAlpha"); loc >= 0)
         gl_.uniform1f(loc, alphaScale);
@@ -523,6 +669,92 @@ void GlRenderer::setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atm
 
 void GlRenderer::bindEnvironmentMap(std::uint64_t textureId) {
     if (!capturing_) boundEnvironment_ = textureId;
+}
+
+void GlRenderer::bindNormalTexture(std::uint64_t textureId) { boundNormal_ = textureId; }
+
+void GlRenderer::bindSpecularTexture(std::uint64_t textureId) { boundSpecular_ = textureId; }
+
+void GlRenderer::bindReflectionTexture(std::uint64_t textureId) {
+    if (!reflectPass_) boundReflection_ = textureId;
+}
+
+void GlRenderer::deleteTexture(std::uint64_t textureId) {
+    if (auto it = textures_.find(textureId); it != textures_.end()) {
+        gl_.deleteTextures(1, &it->second);
+        textures_.erase(it);
+        textureHasAlpha_.erase(textureId);
+        return;
+    }
+    if (auto it = cubeTextures_.find(textureId); it != cubeTextures_.end()) {
+        gl_.deleteTextures(1, &it->second);
+        cubeTextures_.erase(it);
+        if (boundEnvironment_ == textureId) boundEnvironment_ = 0;
+        return;
+    }
+    if (auto it = reflectionTextures_.find(textureId); it != reflectionTextures_.end()) {
+        gl_.deleteTextures(1, &it->second);
+        reflectionTextures_.erase(it);
+        if (boundReflection_ == textureId) boundReflection_ = 0;
+        if (reflectionId_ == textureId) reflectionId_ = 0;
+    }
+}
+
+std::uint64_t GlRenderer::renderReflectionMap(
+    const core::Mat4& view, const core::Mat4& proj, float planeZ, int width, int height,
+    const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) {
+    if (!drawScene || width <= 0 || height <= 0 || !gl_.genFramebuffers) return 0;
+    if (reflectionFbo_ == 0 || reflectionW_ != width || reflectionH_ != height) {
+        for (auto& [id, tex] : reflectionTextures_) gl_.deleteTextures(1, &tex);
+        reflectionTextures_.clear();
+        if (reflectionFbo_) gl_.deleteFramebuffers(1, &reflectionFbo_);
+        if (reflectionDepth_) gl_.deleteRenderbuffers(1, &reflectionDepth_);
+        GLuint tex = 0;
+        gl_.genTextures(1, &tex);
+        gl_.bindTexture(GL_TEXTURE_2D, tex);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gl_.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                       nullptr);
+        gl_.bindTexture(GL_TEXTURE_2D, 0);
+        GLuint fbo = 0, depth = 0;
+        gl_.genFramebuffers(1, &fbo);
+        gl_.genRenderbuffers(1, &depth);
+        gl_.bindFramebuffer(GL_FRAMEBUFFER, fbo);
+        gl_.bindRenderbuffer(GL_RENDERBUFFER, depth);
+        gl_.renderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+        gl_.framebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+        gl_.framebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+        if (gl_.checkFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+            gl_.deleteFramebuffers(1, &fbo);
+            gl_.deleteRenderbuffers(1, &depth);
+            gl_.deleteTextures(1, &tex);
+            return 0;
+        }
+        reflectionId_ = nextId_++;
+        reflectionTextures_[reflectionId_] = tex;
+        reflectionFbo_ = fbo;
+        reflectionDepth_ = depth;
+        reflectionW_ = width;
+        reflectionH_ = height;
+    }
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, reflectionFbo_);
+    glViewport(0, 0, width, height);
+    glClearColor(lastClear_.r, lastClear_.g, lastClear_.b, lastClear_.a);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glFrontFace(GL_CW);
+    reflectPass_ = true;
+    reflectClipZ_ = planeZ;
+    drawScene(view, proj);
+    reflectPass_ = false;
+    glFrontFace(GL_CCW);
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    ++stats_.textures;
+    return reflectionId_;
 }
 
 void GlRenderer::setShadowStrength(float strength) { shadowStrength_ = strength; }

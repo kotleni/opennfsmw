@@ -20,6 +20,8 @@ struct GeometryPart {
     std::vector<core::Vec3> positions;
     std::vector<core::Vec3> normals;
     std::vector<core::Vec2> uvs;
+    std::vector<core::Vec2> uvs1;       // second UV set (sky/normal/reflect layouts)
+    std::vector<core::Vec4> tangents;   // xyz tangent, w handedness (effects 1/3)
     std::vector<core::Vec3> colors;       // D3DCOLOR RGB (normalized bytes)
     std::vector<float> colorAlphas;       // D3DCOLOR alpha per vertex
     std::vector<std::uint32_t> indices;

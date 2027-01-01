@@ -451,7 +451,7 @@ void DriveController::viewProjection(float aspect, core::Mat4& view, core::Mat4&
     core::Vec3 look{pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
                     pose.position.z + 1.2f};
     view = core::Mat4::lookAt(cameraPos_, look, core::Vec3{0, 0, 1});
-    proj = core::Mat4::perspective(1.0f, aspect > 0.0f ? aspect : 1.0f, 0.1f, 4000.0f);
+    proj = core::Mat4::perspective(1.0f, aspect > 0.0f ? aspect : 1.0f, 0.1f, 20000.0f);
 }
 
 void DriveController::draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint) {
@@ -468,6 +468,28 @@ void DriveController::draw(render::IRenderer& renderer, float aspect, const core
     core::Mat4 carPose = core::Mat4::translation(carPos) * core::Mat4::rotationZ(pose.yaw) *
                          core::Mat4::rotationY(-pose.pitchRad) *
                          core::Mat4::rotationX(pose.rollRad);
+    if (roadWetFromEnv() > 0.0f) {
+        float planeZ = pose.position.z;
+        core::Vec3 eyeM{cameraPos_.x, cameraPos_.y, 2.0f * planeZ - cameraPos_.z};
+        float cy = std::cos(pose.yaw), sy = std::sin(pose.yaw);
+        core::Vec3 look{pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
+                        planeZ + 1.2f};
+        core::Vec3 lookM{look.x, look.y, 2.0f * planeZ - look.z};
+        core::Mat4 rview = core::Mat4::lookAt(eyeM, lookM, core::Vec3{0, 0, -1});
+        reflMapId_ =
+            renderer.renderReflectionMap(rview, proj, planeZ, 320, 240,
+                                         [&](const core::Mat4& v2, const core::Mat4& p2) {
+                                             trackViewer_.drawWith(renderer, v2, p2,
+                                                                   core::Mat4::identity());
+                                             carViewer_.drawWith(renderer, v2, p2, carPose);
+                                             carViewer_.drawWheels(
+                                                 renderer, v2, p2, carPose, vehicle_.state().steerLeftRad,
+                                                 vehicle_.state().steerRightRad, spinAngles_);
+                                         });
+        renderer.bindReflectionTexture(reflMapId_);
+    } else {
+        renderer.bindReflectionTexture(0);
+    }
     if (shadowsEnabled_) {
         core::Vec3 sun = defaultSunDir();
         ShadowCamera sc = shadowCamera(sun, pose.position, 45.0f, 1.0f, 180.0f);

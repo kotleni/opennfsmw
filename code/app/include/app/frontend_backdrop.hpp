@@ -37,11 +37,17 @@ class FrontendBackdrop {
                          const std::string& carName, int windowW, int windowH);
 
    private:
+    struct BackdropPart {
+        std::uint64_t mesh = 0;
+        std::uint64_t texture = 0;
+        std::uint64_t normalTexture = 0;
+        std::uint64_t specularTexture = 0;
+    };
     struct Stage {
-        std::vector<std::pair<std::uint64_t, std::uint64_t>> parts;  // (mesh, texture)
+        std::vector<BackdropPart> parts;
     };
     struct CarAssets {
-        std::vector<std::pair<std::uint64_t, std::uint64_t>> parts;  // (mesh, texture)
+        std::vector<BackdropPart> parts;
         std::uint64_t shadowMesh = 0;
         bool ok = false;
     };

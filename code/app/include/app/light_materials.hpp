@@ -3,6 +3,7 @@
 
 #include <assets/vpak.hpp>
 #include <cstdint>
+#include <cstdlib>
 #include <fs/file_system.hpp>
 #include <render/mesh.hpp>
 #include <render/renderer.hpp>
@@ -45,6 +46,14 @@ struct ShadowCamera {
 // Orthographic sun shadow camera centred on `center`.
 ShadowCamera shadowCamera(const core::Vec3& sunDir, const core::Vec3& center, float halfExtent,
                           float nearP, float farP);
+
+// Road dampness from NFSMW_ROAD_WET (0 = dry, the settled default).
+inline float roadWetFromEnv() {
+    const char* e = std::getenv("NFSMW_ROAD_WET");
+    if (!e) return 0.0f;
+    float v = std::strtof(e, nullptr);
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
 
 // Builds renderer atmosphere state from a time-of-day preset.
 render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const core::Vec3& sunDir);
