@@ -329,9 +329,9 @@ uniform float uBlackIntensity;
 uniform float uSpeedBlur;
 uniform vec2 uViewportSize;
 out vec4 outColor;
-float lumOf(vec3 c) { return dot(c, vec3(0.6125, 0.5154, 0.0721)); }
+float lumOf(vec3 c) { return dot(c, vec3(0.2125, 0.7154, 0.0721)); }
 vec3 brightPass(vec3 c) {
-    float l = lumOf(c) / 1.2;
+    float l = lumOf(c);
     float w = clamp((l - 0.55) * 2.2, 0.0, 1.0);
     return c * w;
 }
@@ -362,7 +362,7 @@ void main() {
     float lum = lumOf(c);
     vec3 base = uDesat * c + (1.0 - uDesat) * lum;
     vec3 bloom = blurBright(vUv) * uBloomTint * uBloomIntensity;
-    float blackW = clamp((0.45 - lum / 1.2) * 2.0, 0.0, 1.0);
+    float blackW = clamp((0.45 - lum) * 2.0, 0.0, 1.0);
     vec3 blackBloom = blurBright(vUv) * uBlackIntensity * blackW * 0.25;
     vec3 rgb = base + bloom + blackBloom;
     if (uGainEnabled > 0) rgb *= texture(uGainMap, vec2(vUv.x, 1.0 - vUv.y)).b;
