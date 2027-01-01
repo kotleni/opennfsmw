@@ -311,6 +311,7 @@ void FrontendBackdrop::renderForScreen(render::IRenderer& renderer, const std::s
     renderer.setWireframe(false);
     auto drawParts = [&](const std::vector<std::pair<std::uint64_t, std::uint64_t>>& parts) {
         for (const auto& [mesh, tex] : parts) {
+            renderer.setShadowStrength(0.0f);
             renderer.setLightRig(frontendLightRig());
             renderer.setAtmosphere(sharedAtmosphere(*fs_, defaultSunDir()));
             renderer.setMatrices(view, proj, core::Mat4::identity());

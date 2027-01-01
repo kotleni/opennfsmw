@@ -186,6 +186,8 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
                       "SOUND/SKIDS/SKID_SML_MB.abk");
     }
     respawn();
+    if (const char* e = std::getenv("NFSMW_SHADOWS")) shadowsEnabled_ = std::atoi(e) != 0;
+    if (const char* e = std::getenv("NFSMW_SHADOW_SIZE")) shadowSize_ = std::max(256, std::atoi(e));
     // Environment cube capture at the player anchor (scene reflections).
     {
         core::Vec3 sun = defaultSunDir();
@@ -466,6 +468,23 @@ void DriveController::draw(render::IRenderer& renderer, float aspect, const core
     core::Mat4 carPose = core::Mat4::translation(carPos) * core::Mat4::rotationZ(pose.yaw) *
                          core::Mat4::rotationY(-pose.pitchRad) *
                          core::Mat4::rotationX(pose.rollRad);
+    if (shadowsEnabled_) {
+        core::Vec3 sun = defaultSunDir();
+        ShadowCamera sc = shadowCamera(sun, pose.position, 45.0f, 1.0f, 180.0f);
+        renderer.renderShadowMap(sc.view, sc.proj, shadowSize_,
+                                 [&](const core::Mat4& lview, const core::Mat4& lproj) {
+                                     trackViewer_.drawWith(renderer, lview, lproj,
+                                                             core::Mat4::identity());
+                                     carViewer_.drawWith(renderer, lview, lproj, carPose);
+                                     carViewer_.drawWheels(renderer, lview, lproj, carPose,
+                                                           vehicle_.state().steerLeftRad, vehicle_.state().steerRightRad,
+                                                           spinAngles_);
+                                 });
+        float strength = 0.1f + 0.8f * std::clamp((sun.z - 0.14f) / 0.537f, 0.0f, 1.0f);
+        renderer.setShadowStrength(strength);
+    } else {
+        renderer.setShadowStrength(0.0f);
+    }
     carViewer_.drawWith(renderer, view, proj, carPose);
     const game::VehicleState& st = vehicle_.state();
     carViewer_.drawWheels(renderer, view, proj, carPose, st.steerLeftRad, st.steerRightRad,

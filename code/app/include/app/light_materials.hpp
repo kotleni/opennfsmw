@@ -37,6 +37,15 @@ core::Vec3 defaultSunDir();
 // Process-wide cached atmosphere for the clear-day preset.
 render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDir);
 
+struct ShadowCamera {
+    core::Mat4 view{};
+    core::Mat4 proj{};
+};
+
+// Orthographic sun shadow camera centred on `center`.
+ShadowCamera shadowCamera(const core::Vec3& sunDir, const core::Vec3& center, float halfExtent,
+                          float nearP, float farP);
+
 // Builds renderer atmosphere state from a time-of-day preset.
 render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const core::Vec3& sunDir);
 

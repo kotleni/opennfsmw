@@ -168,6 +168,16 @@ render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDi
     return *cached;
 }
 
+ShadowCamera shadowCamera(const core::Vec3& sunDir, const core::Vec3& center, float halfExtent,
+                            float nearP, float farP) {
+    ShadowCamera sc;
+    core::Vec3 lightPos = center + sunDir * (halfExtent * 1.5f + nearP);
+    core::Vec3 up = std::abs(sunDir.z) > 0.9f ? core::Vec3{0, 1, 0} : core::Vec3{0, 0, 1};
+    sc.view = core::Mat4::lookAt(lightPos, center, up);
+    sc.proj = core::Mat4::orthographic(-halfExtent, halfExtent, -halfExtent, halfExtent, nearP, farP);
+    return sc;
+}
+
 render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const core::Vec3& sunDir) {
     render::Atmosphere atmo;
     if (!preset.found) {

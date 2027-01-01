@@ -451,6 +451,16 @@ void CarViewer::drawWheels(render::IRenderer& renderer, const core::Mat4& view,
 
 void CarViewer::draw(render::IRenderer& renderer, float aspect) const {
     renderer.bindEnvironmentMap(envMapId_);
+    {
+        core::Vec3 sun = frontendLightRig().dir[0];
+        ShadowCamera sc = shadowCamera(sun, core::Vec3{0, 0, 0.5f}, 3.0f, 0.1f, 30.0f);
+        renderer.renderShadowMap(sc.view, sc.proj, 1024, [&](const core::Mat4& lview,
+                                                             const core::Mat4& lproj) {
+            drawWith(renderer, lview, lproj, core::Mat4::identity());
+        });
+        float strength = 0.1f + 0.8f * std::clamp((sun.z - 0.14f) / 0.537f, 0.0f, 1.0f);
+        renderer.setShadowStrength(strength);
+    }
     core::Vec3 eye{center_.x + dist_ * std::cos(pitch_) * std::cos(yaw_),
                    center_.y + dist_ * std::cos(pitch_) * std::sin(yaw_),
                    center_.z + dist_ * std::sin(pitch_)};

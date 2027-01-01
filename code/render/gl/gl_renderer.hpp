@@ -29,6 +29,10 @@ class GlRenderer final : public IRenderer {
     void setLightRig(const LightRig& rig) override;
     void setAtmosphere(const Atmosphere& atmosphere) override;
     void bindEnvironmentMap(std::uint64_t textureId) override;
+    void renderShadowMap(
+        const core::Mat4& view, const core::Mat4& proj, int size,
+        const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) override;
+    void setShadowStrength(float strength) override;
     std::uint64_t captureEnvironmentMap(
         const core::Vec3& center, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) override;
@@ -67,6 +71,14 @@ class GlRenderer final : public IRenderer {
     std::uint64_t boundEnvironment_ = 0;
     core::Color lastClear_{0, 0, 0, 1};
     bool capturing_ = false;
+    bool debugShadow_ = false;
+    GLuint shadowTexture_ = 0;
+    GLuint shadowFbo_ = 0;
+    int shadowSize_ = 0;
+    core::Mat4 shadowViewProj_ = core::Mat4::identity();
+    float shadowStrength_ = 0.0f;
+    bool depthPass_ = false;
+    float shadowTexelWorld_ = 0.0f;
     std::map<std::uint64_t, GLuint> cubeTextures_;
     std::map<std::string, GLint> uniformLocations_;
     RendererStats stats_{};

@@ -73,6 +73,11 @@ class IRenderer {
     // Renders drawScene into six faces of a new cube texture centred at
     // `center` (90-degree faces, near 0.5, far 100). Returns its handle
     // for bindEnvironmentMap, or 0 on failure.
+    // Renders casters (depth only) into the shadow map for this frame.
+    virtual void renderShadowMap(
+        const core::Mat4& view, const core::Mat4& proj, int size,
+        const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) = 0;
+    virtual void setShadowStrength(float strength) = 0;  // 0 = shadows off
     virtual std::uint64_t captureEnvironmentMap(
         const core::Vec3& center, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) = 0;

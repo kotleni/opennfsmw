@@ -4,6 +4,7 @@
 #include <GL/gl.h>
 
 #include <core/log.hpp>
+#include <cstdlib>
 #include <format>
 #include <string>
 
@@ -92,13 +93,40 @@ uniform vec3 uFogColor;
 uniform vec3 uFogExt;
 uniform float uFogDistScale;
 uniform float uFogG;
+uniform sampler2DShadow uShadowMap;
+uniform int uShadowEnabled;
+uniform float uShadowStrength;
+uniform float uShadowTexel;
+uniform float uShadowTexelWorld;
+uniform int uDebugShadow;
+uniform mat4 uLightViewProj;
 out vec4 outColor;
+float shadowFactor(vec3 wp, vec3 N) {
+    if (uShadowEnabled == 0) return 1.0;
+    vec3 pos = wp + normalize(N) * (uShadowTexelWorld * 2.0);
+    vec4 lc = uLightViewProj * vec4(pos, 1.0);
+    vec3 uvw = lc.xyz / lc.w * 0.5 + 0.5;
+    if (uvw.x < 0.0 || uvw.x > 1.0 || uvw.y < 0.0 || uvw.y > 1.0 || uvw.z < 0.0 || uvw.z > 1.0)
+        return 1.0;
+    float s = 0.0;
+    s += texture(uShadowMap, vec3(uvw.xy + vec2(-0.5, -0.5) * uShadowTexel, uvw.z));
+    s += texture(uShadowMap, vec3(uvw.xy + vec2(0.5, -0.5) * uShadowTexel, uvw.z));
+    s += texture(uShadowMap, vec3(uvw.xy + vec2(-0.5, 0.5) * uShadowTexel, uvw.z));
+    s += texture(uShadowMap, vec3(uvw.xy + vec2(0.5, 0.5) * uShadowTexel, uvw.z));
+    s *= 0.25;
+    return clamp(1.0 - uShadowStrength * (1.0 - s), 0.0, 1.0);
+}
 void main() {
     vec4 sampled = uUseTexture > 0 ? texture(uTex, vUv) : vec4(1.0);
     vec3 tex = sampled.rgb;
     vec3 N = vNormalW;
     vec3 Vv = normalize(uCamPos - vWorldPos);
     vec4 col;
+    if (uFamily == 20) {
+        if (uCutout > 0 && sampled.a <= 0.375) discard;
+        outColor = vec4(1.0);
+        return;
+    }
     if (uFamily < 0) {
         vec3 n = normalize(vNormalW);
         vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
@@ -112,11 +140,20 @@ void main() {
         col = vec4(tinted * vcol * light, (uUseTexture > 0 ? sampled.a : 1.0) * uAlpha);
     } else if (uFamily == 4 || uFamily == 5) {
         vec3 Nn = normalize(N);
-        vec3 H = normalize(Vv + uLightDir0);
-        float g = 2.0 * pow(clamp(dot(Nn, H), 0.0, 1.0), 8.0);
         vec3 C = uEnvEnabled > 0 ? texture(uEnvMap, reflect(-Vv, Nn)).rgb : vec3(0.0);
-        vec3 rgb = vDiffColor.rgb * tex + g * vDiffColor.a * vSpecColor.rgb +
-                   C * vSpecColor.a * vDiffColor.a;
+        vec3 rgb;
+        if (uShadowEnabled > 0) {
+            float q = shadowFactor(vWorldPos, N);
+            vec3 Rl = 2.0 * dot(Nn, uLightDir0) * Nn - uLightDir0;
+            float g = 2.0 * pow(clamp(dot(Rl, Vv), 0.0, 1.0), 16.0);
+            rgb = (vDiffColor.rgb * tex + g * vDiffColor.a * vSpecColor.rgb * q) * q +
+                  C * vSpecColor.a * vDiffColor.a * 0.5;
+        } else {
+            vec3 H = normalize(Vv + uLightDir0);
+            float g = 2.0 * pow(clamp(dot(Nn, H), 0.0, 1.0), 8.0);
+            rgb = vDiffColor.rgb * tex + g * vDiffColor.a * vSpecColor.rgb +
+                  C * vSpecColor.a * vDiffColor.a;
+        }
         col = vec4(clamp(rgb, 0.0, 1.0), clamp(sampled.a * vDiffColor.a, 0.0, 1.0) * uAlpha);
     } else {
         float dist = clamp(length(uCamPos - vWorldPos) * uFogDistScale, 0.0, 2500.0);
@@ -127,8 +164,13 @@ void main() {
         float hg = (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * uFogG * cc, 1e-4), 1.5);
         vec3 S = clamp(uFogColor * hg * (1.0 - E), 0.0, 1.0);
         vec3 V3 = vColor.rgb;
+        float q = shadowFactor(vWorldPos, N);
+        if (uDebugShadow > 0) {
+            outColor = vec4(vec3(q), 1.0);
+            return;
+        }
         if (uFamily == 6) {
-            vec3 rgb = 2.0 * tex * (uAmbCol * V3 + uDiffCol * L * E) + S;
+            vec3 rgb = 2.0 * tex * (uAmbCol * V3 + uDiffCol * L * E * q) + S;
             if (uCutout > 0 && sampled.a * uAlpha <= 0.375) discard;
             col = vec4(clamp(rgb, 0.0, 1.0), sampled.a * uAlpha);
         } else if (uFamily == 8 || uFamily == 17 || uFamily == 19) {
@@ -136,7 +178,7 @@ void main() {
             float a = uFamily == 17 ? 2.0 * sampled.a * vColor.a : sampled.a * vColor.a;
             col = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0) * uAlpha);
         } else {
-            vec3 rgb = 2.0 * tex * (uAmbCol * V3 * E + uDiffCol * L) + S;
+            vec3 rgb = 2.0 * tex * (uAmbCol * V3 * E + uDiffCol * L * q) + S;
             float a = sampled.a * vColor.a;
             if (uCutout > 0 && a * uAlpha <= 0.375) discard;
             col = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0) * uAlpha);
@@ -198,12 +240,16 @@ bool GlRenderer::compileProgram() {
                              "uLightColor[0]", "uLightDir0", "uSunDir", "uAmbCol", "uDiffCol",
                              "uFogColor", "uFogExt", "uFogDistScale", "uFogG", "uDiffMin", "uDiffRange",
                              "uAlphaMin", "uAlphaRange", "uSpecMin", "uSpecRange", "uSpecPow",
-                             "uEnvMin", "uEnvRange", "uEnvPow", "uCarSpecScale"})
+                             "uDebugShadow", "uEnvMin", "uEnvRange", "uEnvPow", "uCarSpecScale",
+                             "uShadowMap",
+                             "uShadowEnabled", "uShadowStrength", "uShadowTexel", "uShadowTexelWorld",
+                             "uLightViewProj"})
         uniformLocations_[name] = gl_.getUniformLocation(program_, name);
     return true;
 }
 
 bool GlRenderer::init(const RendererDesc& desc) {
+    debugShadow_ = std::getenv("NFSMW_SHADOW_DEBUG") != nullptr;
     width_ = desc.width;
     height_ = desc.height;
     stats_ = {};
@@ -232,6 +278,9 @@ void GlRenderer::shutdown() {
     for (auto& [id, mesh] : meshes_) deleteMesh(mesh);
     meshes_.clear();
     for (auto& [id, tex] : textures_) gl_.deleteTextures(1, &tex);
+    if (shadowFbo_) gl_.deleteFramebuffers(1, &shadowFbo_);
+    if (shadowTexture_) gl_.deleteTextures(1, &shadowTexture_);
+    for (auto& [id, tex] : cubeTextures_) gl_.deleteTextures(1, &tex);
     textures_.clear();
     textureHasAlpha_.clear();
 }
@@ -354,8 +403,9 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
  -(vm[4] * vm[12] + vm[5] * vm[13] + vm[6] * vm[14]),
  -(vm[8] * vm[12] + vm[9] * vm[13] + vm[10] * vm[14])};
         U3("uCamPos", camPos);
-        UI("uFamily", mesh.effectId);
-        UI("uCutout", (texHasAlpha && mesh.effectId >= 0 && mesh.effectId != 4 && mesh.effectId != 5)
+        UI("uFamily", depthPass_ ? 20 : mesh.effectId);
+        UI("uCutout", (texHasAlpha &&
+                       (depthPass_ || (mesh.effectId >= 0 && mesh.effectId != 4 && mesh.effectId != 5)))
                           ? 1
                           : 0);
         if (GLint l = U("uLightDir[0]"); l >= 0)
@@ -391,8 +441,22 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
                 envBound = true;
             }
         }
-        UI("uEnvEnabled", envBound ? 1 : 0);
+        UI("uEnvEnabled", (envBound && !depthPass_) ? 1 : 0);
         if (GLint l = U("uEnvMap"); l >= 0) gl_.uniform1i(l, 1);
+        bool shadowOn = shadowTexture_ != 0 && shadowStrength_ > 0.0f && !depthPass_;
+        if (shadowOn) {
+            gl_.activeTexture(GL_TEXTURE2);
+            gl_.bindTexture(GL_TEXTURE_2D, shadowTexture_);
+            gl_.activeTexture(GL_TEXTURE0);
+        }
+        UI("uShadowEnabled", shadowOn ? 1 : 0);
+        UI("uDebugShadow", debugShadow_ ? 1 : 0);
+        U1("uShadowStrength", shadowStrength_);
+        U1("uShadowTexel", shadowSize_ > 0 ? 1.0f / static_cast<float>(shadowSize_) : 0.0f);
+        U1("uShadowTexelWorld", shadowTexelWorld_);
+        if (GLint l = U("uShadowMap"); l >= 0) gl_.uniform1i(l, 2);
+        if (GLint l = U("uLightViewProj"); l >= 0)
+            gl_.uniformMatrix4fv(l, 1, GL_FALSE, shadowViewProj_.m);
     }
     if (GLint loc = gl_.getUniformLocation(program_, "uAlpha"); loc >= 0)
         gl_.uniform1f(loc, alphaScale);
@@ -459,6 +523,62 @@ void GlRenderer::setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atm
 
 void GlRenderer::bindEnvironmentMap(std::uint64_t textureId) {
     if (!capturing_) boundEnvironment_ = textureId;
+}
+
+void GlRenderer::setShadowStrength(float strength) { shadowStrength_ = strength; }
+
+void GlRenderer::renderShadowMap(
+    const core::Mat4& view, const core::Mat4& proj, int size,
+    const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) {
+    if (!drawCasters || size <= 0 || !gl_.genFramebuffers) return;
+    if (shadowTexture_ == 0 || shadowSize_ != size) {
+        if (shadowTexture_) {
+            gl_.deleteTextures(1, &shadowTexture_);
+            shadowTexture_ = 0;
+        }
+        if (shadowFbo_) {
+            gl_.deleteFramebuffers(1, &shadowFbo_);
+            shadowFbo_ = 0;
+        }
+        GLuint tex = 0;
+        gl_.genTextures(1, &tex);
+        gl_.bindTexture(GL_TEXTURE_2D, tex);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_R_TO_TEXTURE);
+        gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+        gl_.texImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT,
+                       GL_UNSIGNED_BYTE, nullptr);
+        gl_.bindTexture(GL_TEXTURE_2D, 0);
+        GLuint fbo = 0;
+        gl_.genFramebuffers(1, &fbo);
+        gl_.bindFramebuffer(GL_FRAMEBUFFER, fbo);
+        gl_.framebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, tex, 0);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        if (gl_.checkFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            core::logError("gl: shadow framebuffer incomplete");
+            gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+            gl_.deleteFramebuffers(1, &fbo);
+            gl_.deleteTextures(1, &tex);
+            return;
+        }
+        shadowTexture_ = tex;
+        shadowFbo_ = fbo;
+        shadowSize_ = size;
+    }
+    shadowViewProj_ = proj * view;
+    shadowTexelWorld_ = proj.m[0] != 0.0f ? 2.0f / (proj.m[0] * static_cast<float>(size)) : 0.0f;
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, shadowFbo_);
+    glViewport(0, 0, size, size);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    depthPass_ = true;
+    drawCasters(view, proj);
+    depthPass_ = false;
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
 }
 
 std::uint64_t GlRenderer::captureEnvironmentMap(

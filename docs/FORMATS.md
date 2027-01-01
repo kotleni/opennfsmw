@@ -120,9 +120,9 @@ with a `0x100` sentinel bit, consumed LSB-first):
 
 - `flags1` bit 0 → literal byte follows; bit 1 → match (2 bytes).
 - `flags2` bit (consumed only on matches) selects the match kind:
-  - bit 1 (short): len = `(b1 | ((b0 & 0xF0) << 4)) + 3` (≤4098),
+ - bit 1 (short): len = `(b1 | ((b0 & 0xF0) << 4)) + 3` (≤4098),
     dist = `(b0 & 0x0F) + 1` (1..16);
-  - bit 0 (long): dist = `(b1 | ((b0 & 0xE0) << 3)) + 17` (17..2064),
+ - bit 0 (long): dist = `(b1 | ((b0 & 0xE0) << 3)) + 17` (17..2064),
     len = `(b0 & 0x1F) + 3` (≤34).
 
 Our decoder (`code/fs/jdlz/`) verified byte-identical against the
@@ -535,6 +535,72 @@ starts as hash of `M3GTRCAREERSTART`). Full read/write compatibility
 needs the memcard block (de)serializer and checksum, so we keep
 our own profile format (v2: defeated rivals in blacklist order
 15 Ho Seun .. 1 Clarence Callahan, wins/entries, milestone bits).
+
+### 3.12 Original rendering: effects, lights, materials (confirmed)
+
+The PC build embeds 31 compiled `fx_2_0` effect resources in
+`speed.exe` (`.rsrc`, `IDI_*_FX`, D3DX9 9.04). Geometry selects a
+family by shading-group effect id (u32 at group +0x30): 0
+WorldShader, 1 WorldReflectShader, 2 WorldBoneShader, 3
+WorldNormalMap, 4 CarShader, 5 GlossyWindow, 6 billboardshader
+(trees), 7 WorldMinShader, 8 WorldNoFogShader, 17
+WorldPrelitShader, 19 skyshader; depth variants exist for
+shadow casting. Our renderer implements these families in
+GLSL behind the same ids (legacy frontend quads keep the old
+path). Not yet: planar WorldReflect reflections (family 1 =
+World for now), normal-map specular (family 3 = World),
+multilayer sky (19 = prelit), post effects (Overbright,
+ScreenFilter, VisualTreatment).
+
+**Lights.** Car path: three directional lights, no ambient.
+Gameplay rig is sun-relative (theta/phi/RGB/intensity of the
+first three rig entries; directions derived from the sun
+azimuth/polar each frame); frontend rig is world-space.
+Vertex stage: `light = sum(clamp(dot(N,L)+0.1,0,1)*C)`,
+fresnel `f = max(dot(N,V),0.01)`, intensity `s = clamp(2*R)`
+from vertex colour; diffuse/specular/env ramps evaluated
+per-vertex and saturated before interpolation. Unshadowed
+pixel highlight `2*clamp(dot(N,H),0,1)^8`; shadowed family
+uses reflected-light `^16`, half env, shadow applied twice
+to specular. World family: `2*T*(A*V*E + D*L) + S` with
+per-vertex terms clamped to [0,1] first (we evaluate
+per-fragment; same result on our tessellation). Prelit/NoFog:
+`2*T*V` (alpha differs x2 for Prelit). Tree: alpha ignores
+vertex alpha. World cutout rejects combined alpha <= 0.375.
+
+**Materials.** Ramp records live in chunk `0x00135200`
+(168 B each, in `GLOBAL/GlobalB.lzc`): name hash at +0x0C,
+name at +0x14, 30 floats at +0x30 in order DiffuseMinScale,
+DiffuseMinRGB, DiffuseMaxScale, DiffuseMaxRGB, DiffuseMinA,
+DiffuseMaxA, SpecularPower, SpecularMinScale, SpecularMinRGB,
+SpecMaxScale, SpecMaxRGB, EnvPower, EnvMinScale, EnvMinRGB,
+EnvMaxScale, EnvMaxRGB, MetallicScale, SpecularHotSpot.
+Groups reference authored records via chunk `0x00134013`
+(u64 hash list) indexed by group byte +0x1D (0xFF = none);
+derived: min = MinScale*MinRGB, range = MaxScale*MaxRGB -
+min; alpha range = (MaxA-MinA)*0.25; env reads only the
+first RGB channel. Paint groups resolve through the paint
+part's light-material attribute instead of an authored
+record. Vertex colours are D3DCOLOR (bytes B,G,R,A).
+
+**Atmosphere.** `timeofdaylighting` AttribSys presets carry
+Ambient/Diffuse/Specular/FogHaze/FogSky colours and scales;
+selection blends high/low sun pairs by cloud then dusk
+factor. The runtime forces ambient alpha to 4.0 (scales the
+ambient term). Fog: `dist = clamp(len*FogValue, 0, 2500)`,
+extinction `exp(-(Br+Bm)*dist)` per channel, in-scatter
+added after. Sun follows a cyclic curve (defaults a=3.28,
+b=0.5 rad; never sets — night is preset blending only).
+Diffuse intensity constant in the lighting update is
+calibrated at 0.42 in our upload (hypothesis; see loader).
+
+**Environment/shadows.** Cars sample a world-aligned cube
+env map (capture near 0.5/far 100, face-clamped sampling);
+we capture the streamed scene once per session at the
+player anchor. One 1024 shadow map with PCF; strength
+`0.1 + 0.8*(1-cloud)*clamp((sunZ-0.14)/0.537,0,1)`. We use
+an orthographic fit (original uses a perspective fit —
+deviation documented here).
 
 ## 4. Known unknowns / next format targets
 

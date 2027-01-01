@@ -25,6 +25,10 @@ class NullRenderer final : public IRenderer {
     void setLightRig(const LightRig& rig) override;
     void setAtmosphere(const Atmosphere& atmosphere) override;
     void bindEnvironmentMap(std::uint64_t textureId) override;
+    void renderShadowMap(
+        const core::Mat4& view, const core::Mat4& proj, int size,
+        const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) override;
+    void setShadowStrength(float strength) override;
     std::uint64_t captureEnvironmentMap(
         const core::Vec3& center, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) override;

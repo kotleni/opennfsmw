@@ -74,6 +74,8 @@ class DriveController {
     float prevPitchRad_ = 0.0f;
     float prevRollRad_ = 0.0f;
     std::uint64_t envMapId_ = 0;
+    bool shadowsEnabled_ = true;
+    int shadowSize_ = 1024;
     std::array<float, 4> spinAngles_{};
     float interpolationAlpha_ = 0.0f;
     float airTime_ = 0.0f;
