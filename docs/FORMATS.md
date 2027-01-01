@@ -163,11 +163,22 @@ and the `ecar` collection's TireOffsets. Verified: 911gt2 mass
 collections (LATERAL_GRIP/DRIVE_GRIP/ROLLING_RESISTANCE/GROUND_FRICTION
 keyed by collection hash) load the same way. Verified values:
 asphalt 1.0/1.0/1.0, grass 0.6/0.7/6.0, golf_rough 0.5/0.6/6.0,
-golf_green 0.25/0.5/0.1, sand 1.0/0.25/30.0. Semantics in our model:
-lateral/drive grip are force multipliers; ROLLING_RESISTANCE acts
-as a longitudinal drag coefficient (mu = RR/100) opposing travel;
-GROUND_FRICTION (1.0 everywhere observed) is the wheel-spin drag
-coefficient in the tire torque balance.
+golf_green 0.25/0.5/0.1, sand 1.0/0.25/30.0 (LAT/DRV/RR; GF=1.0 on
+every drivable surface). The Vector4 field is particle colour.
+Binary tire structure (confirmed by decompilation): per-surface
+tables supply lateral-curve, slide-force and ellipse-cap
+coefficients plus brake coefficients, and two post-cap multipliers
+(Fx by DRIVE_GRIP, Fy by LATERAL_GRIP) applied after the ellipse
+cap, before the longitudinal coupling. There is no rolling-
+resistance drag term. Field-to-table assignment in our loader
+(inferred where noted): ellipse coefficient = GROUND_FRICTION
+(total ground mu; also the wheel-spin drag coefficient),
+slide coefficient = LATERAL_GRIP, service-brake coefficient =
+ROLLING_RESISTANCE (grass 6x, sand 30x brake torque, locking
+wheels readily), lateral curve + post-cap Fy = LATERAL_GRIP.
+Until the assignment is confirmed in the loader, treat the
+ellipse/slide/brake sources as hypothesis; the multiplier
+positions and order are confirmed.
 
 ### 3.5 Not containers (browser shows raw)
 
@@ -386,9 +397,9 @@ moment from the drag application offset. The vehicle core is now
 a 6-DOF rigid body (quaternion orientation, box-formula inertia,
 pose-derived suspension compression, patch-force torques, landing
 pitch/roll halving, bottoming lift); the ellipse cap uses a
-per-surface mu_total (simsurface Vector4[0]) x STATIC_GRIP with no
-traction boost, which also removed the steady-state rollover the
-planar model exhibited at full lock.
+per-surface mu_total (GROUND_FRICTION, see 3.4) x GRIP_SCALE, which
+also removed the steady-state rollover the planar model exhibited
+at full lock.
 
 Binary analysis (patched image, semantic findings only): the
 original per-step suspension behavior probes each wheel along its

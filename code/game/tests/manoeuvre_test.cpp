@@ -266,8 +266,7 @@ void handbrakeDrift(Suite& suite, const game::VehicleParams& params,
 
 // (f) Coast-down: from 100 km/h, no input, 5s, per surface. Both runs
 // launch on asphalt to 100 km/h (identical speed/gear/rpm at the switch)
-// so only the coasting surface differs; grass cannot reach 100 km/h
-// under its own power (muTotal cap), which straight_line shows.
+// so only the coasting surface differs.
 struct CoastResult {
     bool reached = false;
     float startSpeed = 0.0f;
@@ -294,9 +293,9 @@ void coastDownCheck(Suite& suite, const game::VehicleParams& params,
                              "grass {:.1f}->{:.1f}km/h (drop {:.1f}, reached100={})",
                              a.startSpeed, a.finalSpeed, dropA, a.reached ? "yes" : "no",
                              g.startSpeed, g.finalSpeed, dropG, g.reached ? "yes" : "no"));
- // Binary model: engine braking is ellipse-capped and drive-scaled,
- // so grass (muTotal=LAT 0.6, DRIVE_GRIP 0.7) decelerates LESS than
- // asphalt when coasting despite RR=6 (no RR term in tire functions).
+ // Binary model: engine braking is ellipse-capped and post-cap
+ // drive-scaled, so grass (DRIVE_GRIP 0.7) decelerates LESS than
+ // asphalt when coasting (no rolling-resistance drag term).
     suite.expect(
         finite(g.finalSpeed) && finite(a.finalSpeed) && g.finalSpeed > a.finalSpeed,
         "coast_down/grass_slower",

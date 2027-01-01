@@ -79,7 +79,11 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         const core::Vec3& wLat = ctx.wheelLat[i];
         float fwdVel = pointVel.x * wFwd.x + pointVel.y * wFwd.y + pointVel.z * wFwd.z;
         float latVel = pointVel.x * wLat.x + pointVel.y * wLat.y + pointVel.z * wLat.z;
-        float brakeSpec = params_.brakes[axle] * kFtLb * 4.0f;
+        // Service-brake torque from the per-surface brake coefficient
+        // (binary table +0x08, the ROLLING_RESISTANCE field) in addition
+        // to the car's brake spec; unloaded wheels keep scale 1.
+        float brakeSpec = params_.brakes[axle] * kFtLb * 4.0f *
+                          (ctx.probes[i].loaded ? ctx.probes[i].rolling : 1.0f);
         // Same per-wheel scale as the service brakes: strong enough to
         // lock at parking speeds, but rolling (with slip) at speed so
         // the rear tires keep some lateral force while drifting.
@@ -137,7 +141,10 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         float dyn = 1.0f, groundFriction = 0.0f;
         bool wasLocked = locked_[i];
         if (skid > 1e-6f && (std::abs(fwdVel) > 1e-9f || std::abs(latVel) > 1e-9f)) {
-            dyn = params_.dynamicGrip[axle] * ctx.tractionBoost * pilot;
+            // Slide force uses the surface slide coefficient (binary
+            // table +0x20; LATERAL_GRIP is the per-surface value), not
+            // the car's dynamic grip.
+            dyn = ctx.probes[i].latGrip * ctx.tractionBoost;
             groundFriction = load * dyn / skid;
             float lockSpec = params_.brakeLock[axle] * brakeSpec;
             float available =
@@ -158,7 +165,8 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         // uses Coulomb friction against its slip velocity.
         float curve = lateralCurve(load, std::abs(slipAngle) * 57.29578f);
         float curveFy =
-            -std::copysign(curve * params_.gripScale[axle] * ctx.gripBoost * 2500.0f, latVel) *
+            -std::copysign(curve * params_.gripScale[axle] * ctx.gripBoost * pilot * 2500.0f,
+                           latVel) *
             ctx.probes[i].latGrip;
         float fxGrip = totalWheelTorque / radius;
         if (!wasLocked) fxGrip += (angAcc_[i] * radius - fwdAcc) * 10.0f / radius;
@@ -229,18 +237,22 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         float tractionDelta = std::clamp(tractionNow - prevTraction, -10.0f * dt, 5.0f * dt);
         tractionNow = std::clamp(prevTraction + tractionDelta, 0.0f, 1.0f);
         traction_[i] = tractionNow;
-        // Longitudinal/lateral coupling before surface multipliers:
+        // Post-cap surface multipliers (binary order): Fx *= DRIVE_GRIP,
+        // Fy *= LATERAL_GRIP, low-speed Fy scale, then coupling.
+        fx *= ctx.probes[i].drvGrip;
+        fy *= ctx.probes[i].latGrip;
+        if (fwdVel <= 1.0f) {
+            fy *= std::min(std::abs(latVel), 1.0f);
+        }
+        // Longitudinal/lateral coupling after the multipliers:
         // Fx -= sin(alpha) * Fy * k / surfLat, k in [0.85, 1.7] by drift.
         if (fwdVel > 1.0f) {
             float couplingK = 0.85f + 0.85f * std::min(rearIndex, 1.0f);
             fx -= std::sin(slipAngle) * fy * couplingK / std::max(ctx.probes[i].latGrip, 0.05f);
         }
-        fx *= ctx.probes[i].drvGrip;
-        // Note: no rolling-resistance term in the original tire functions
-        // (cruise drag is the aero helper); RR fields are unused here.
-        if (fwdVel <= 1.0f) {
-            fy *= std::min(std::abs(latVel), 1.0f);
-        }
+        // Note: no rolling-resistance drag term in the original tire
+        // functions (cruise drag is the aero helper); the RR field is
+        // the surface brake coefficient above.
         if (wasLocked) {
             wheelAv_[i] = 0.0f;
             angAcc_[i] = 0.0f;

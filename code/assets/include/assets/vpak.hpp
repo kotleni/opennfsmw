@@ -83,7 +83,7 @@ struct SimSurface {
     float driveGrip = 1.0f;
     float rollingResistance = 1.0f;
     float groundFriction = 1.0f;
-    float muTotal = 1.0f;  // surface Vector4[0] (ellipse-cap coefficient)
+    float muTotal = 1.0f;  // GROUND_FRICTION (ellipse-cap coefficient)
 };
 
 // Reads car tuning from an attributes.bin VPAK image: finds the
