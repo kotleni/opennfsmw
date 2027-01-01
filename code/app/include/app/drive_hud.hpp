@@ -47,6 +47,10 @@ class DriveHud {
     std::uint64_t loadTexture(fs::IFileSystem& fs, render::IRenderer& renderer, const char* bundle,
                               const std::string& nameUpper, bool prefixMatch);
     bool initFont(fs::IFileSystem& fs, render::IRenderer& renderer);
+    bool initDigitFont(fs::IFileSystem& fs, render::IRenderer& renderer);
+    void drawDigitText(render::IRenderer& renderer, const core::Mat4& proj, float& order,
+                       const std::string& text, float cx, float cy, float heightUnits,
+                       const core::Vec3& color, bool rightAlign);
     float textWidth(const std::string& text, float scale) const;
     std::uint64_t textMesh(render::IRenderer& renderer, const std::string& text, float scale);
     void drawText(render::IRenderer& renderer, const core::Mat4& proj, float& order,
@@ -80,6 +84,13 @@ class DriveHud {
 
     bool fontReady_ = false;
     assets::FrontendFont font_;
+    // Segmented digit font (FONT_MW_CUSTOM_NUMBERS from FrontB) for
+    // the speedometer/gear readouts.
+    assets::FrontendFont digitFont_;
+    std::unordered_map<int, const assets::FrontendGlyph*> digitGlyphs_;
+    std::uint64_t digitTexture_ = 0;
+    float digitAtlasW_ = 1.0f, digitAtlasH_ = 1.0f, digitCellH_ = 37.0f;
+    std::unordered_map<std::string, std::uint64_t> digitCache_;
     std::unordered_map<int, const assets::FrontendGlyph*> glyphs_;
     std::uint64_t fontTexture_ = 0;
     float atlasW_ = 1.0f, atlasH_ = 1.0f, cellH_ = 32.0f;

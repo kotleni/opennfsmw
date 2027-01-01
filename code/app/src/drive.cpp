@@ -716,9 +716,9 @@ void DriveController::updateCamera(float frameDt) {
             float lookZ = std::clamp(s.verticalVelocity * 0.12f, -1.0f, 1.0f);
             core::Vec3 anchor{pose.position.x + look.x, pose.position.y + look.y,
                               pose.position.z + lookZ};
-            desiredEye = {anchor.x - cy * 7.2f, anchor.y - sy * 7.2f, anchor.z + 2.3f};
+            desiredEye = {anchor.x - cy * 6.2f, anchor.y - sy * 6.2f, anchor.z + 1.9f};
             desiredLook = {pose.position.x + cy * 4.0f, pose.position.y + sy * 4.0f,
-                           pose.position.z + 1.2f};
+                           pose.position.z + 1.0f};
             break;
         }
     }
@@ -755,8 +755,8 @@ void DriveController::updateCamera(float frameDt) {
     }
 
     // Speed FOV kick: widen with speed, more in the cockpit views.
-    const float baseFov = camMode_ == DriveCameraMode::Chase ? 1.06f
-                          : (camMode_ == DriveCameraMode::Hood ? 1.08f : 1.12f);
+    const float baseFov = camMode_ == DriveCameraMode::Chase ? 1.10f
+                          : (camMode_ == DriveCameraMode::Hood ? 1.10f : 1.14f);
     const float kickAmt = camMode_ == DriveCameraMode::Chase ? 0.16f : 0.24f;
     float fovTarget = baseFov + std::clamp(speedMps / 75.0f, 0.0f, 1.0f) * kickAmt;
     camFov_ += (fovTarget - camFov_) * (1.0f - std::exp(-frameDt * 4.0f));

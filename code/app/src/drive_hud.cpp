@@ -120,7 +120,7 @@ render::MeshData redlineArcMesh() {
             mesh.positions.push_back({std::cos(phi) * r, std::sin(phi) * r, 0});
             mesh.normals.push_back({0, 0, 1});
             mesh.uvs.push_back({0, 0});
-            mesh.colors.push_back({0.85f, 0.08f, 0.08f});
+            mesh.colors.push_back({1.6f, 0.12f, 0.10f});
             mesh.colorAlphas.push_back(0.95f);
         }
     }
@@ -236,6 +236,7 @@ bool DriveHud::init(fs::IFileSystem& fs, render::IRenderer& renderer, float redl
         core::logInfo(std::format("drive hud: gauges ready (lines {}, minimap {})", linesPrefix,
                                   minimapTex_ != 0 ? "yes" : "no"));
     initFont(fs, renderer);
+    initDigitFont(fs, renderer);
     return gaugeReady_ || fontReady_;
 }
 
@@ -385,9 +386,10 @@ void DriveHud::updateMinimap(
                     float w2 = 1.0f - w0 - w1;
                     if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
                     size_t at = static_cast<size_t>((py * kCanvas + px) * 4);
-                    pixels[at] = std::byte{165};
-                    pixels[at + 1] = std::byte{158};
-                    pixels[at + 2] = std::byte{145};
+                    const bool asphalt = tri.surfaceHash == 0x19db2f1eu;
+                    pixels[at] = std::byte{static_cast<unsigned char>(asphalt ? 172 : 128)};
+                    pixels[at + 1] = std::byte{static_cast<unsigned char>(asphalt ? 166 : 124)};
+                    pixels[at + 2] = std::byte{static_cast<unsigned char>(asphalt ? 154 : 116)};
                     pixels[at + 3] = std::byte{255};
                 }
             }
@@ -415,6 +417,109 @@ void DriveHud::updateMinimap(
         mesh.uvs[i] = {cu + mesh.positions[i].x * uvScale, cv + mesh.positions[i].y * uvScale};
     }
     renderer.updateMesh(roadDisc_, mesh);
+}
+
+bool DriveHud::initDigitFont(fs::IFileSystem& fs, render::IRenderer& renderer) {
+    auto arc = fs::openArchive(fs, "FRONTEND/FrontB.lzc");
+    if (!arc) return false;
+    std::optional<assets::FrontendFont> found;
+    for (size_t i = 0; i < arc->entries().size(); ++i) {
+        if ((arc->entries()[i].typeId & 0x7fffffffu) != 0x30201u) continue;
+        auto payload = arc->read(i);
+        if (!payload) continue;
+        auto font = assets::parseFont(*payload);
+        if (!font || font->glyphs.empty()) continue;
+        if (upperOf(font->name).find("CUSTOM_NUMBERS") != std::string::npos) {
+            found = std::move(*font);
+            break;
+        }
+    }
+    if (!found) return false;
+    for (assets::DecodedTexture& tex : assets::parseTextures(*arc)) {
+        if (upperOf(tex.name).find("CUSTOM_NUMBERS") == std::string::npos) continue;
+        render::TextureData data;
+        data.width = tex.width;
+        data.height = tex.height;
+        data.format = tex.format == assets::TextureFormat::Dxt1    ? render::TextureFormat::Dxt1
+                      : tex.format == assets::TextureFormat::Dxt3  ? render::TextureFormat::Dxt3
+                      : tex.format == assets::TextureFormat::Rgba8 ? render::TextureFormat::Rgba8
+                                                                   : render::TextureFormat::Dxt5;
+        data.hasAlpha = tex.format != assets::TextureFormat::Dxt1;
+        data.pixels = tex.pixels;
+        digitTexture_ = renderer.uploadTexture(data);
+        digitAtlasW_ = static_cast<float>(std::max(tex.width, 1));
+        digitAtlasH_ = static_cast<float>(std::max(tex.height, 1));
+        break;
+    }
+    if (digitTexture_ == 0) return false;
+    digitFont_ = std::move(*found);
+    digitCellH_ = 1.0f;
+    for (const assets::FrontendGlyph& g : digitFont_.glyphs) {
+        digitGlyphs_[g.code] = &g;
+        digitCellH_ = std::max(digitCellH_, static_cast<float>(g.topOffset + g.height));
+    }
+    core::logInfo(std::format("drive hud: digit font {} ({} glyphs)", digitFont_.name,
+                              digitFont_.glyphs.size()));
+    return true;
+}
+
+void DriveHud::drawDigitText(render::IRenderer& renderer, const core::Mat4& proj, float& order,
+                             const std::string& text, float cx, float cy, float heightUnits,
+                             const core::Vec3& color, bool rightAlign) {
+    if (digitTexture_ == 0 || text.empty()) {
+        drawText(renderer, proj, order, text, cx, cy, heightUnits, color);
+        return;
+    }
+    float scale = heightUnits / digitCellH_;
+    float totalW = 0.0f;
+    for (unsigned char ch : text) {
+        auto it = digitGlyphs_.find(ch);
+        totalW += (it != digitGlyphs_.end() ? it->second->advance : 26) * scale;
+    }
+    float penX = rightAlign ? cx - totalW : cx - totalW * 0.5f;
+    for (unsigned char ch : text) {
+        auto git = digitGlyphs_.find(ch);
+        if (git == digitGlyphs_.end()) {
+            penX += 26.0f * scale;
+            continue;
+        }
+        std::string key = std::format("{}|{:.3f}", std::string(1, static_cast<char>(ch)), scale);
+        std::uint64_t meshId = 0;
+        auto cached = digitCache_.find(key);
+        if (cached != digitCache_.end()) {
+            meshId = cached->second;
+        } else {
+            render::MeshData mesh;
+            mesh.transparent = true;
+            const assets::FrontendGlyph& g = *git->second;
+            float gw = g.width * scale, gh = g.height * scale;
+            float x0 = g.bearingX * scale;
+            float y0 = -digitCellH_ * scale * 0.5f + g.topOffset * scale;
+            core::Vec3 corners[4] = {
+                {x0, y0, 0}, {x0 + gw, y0, 0}, {x0 + gw, y0 + gh, 0}, {x0, y0 + gh, 0}};
+            float u0 = g.atlasX / digitAtlasW_, v0 = g.atlasY / digitAtlasH_;
+            float u1 = (g.atlasX + g.width) / digitAtlasW_, v1 = (g.atlasY + g.height) / digitAtlasH_;
+            core::Vec2 uvs[4] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+            for (int k = 0; k < 4; ++k) {
+                mesh.positions.push_back(corners[k]);
+                mesh.normals.push_back({0, 0, 1});
+                mesh.uvs.push_back(uvs[k]);
+                mesh.colors.push_back({1, 1, 1});
+            }
+            mesh.indices = {0, 1, 2, 0, 2, 3};
+            meshId = mesh.positions.empty() ? 0 : renderer.uploadMesh(mesh);
+            digitCache_[key] = meshId;
+        }
+        if (meshId != 0) {
+            renderer.setTint(color);
+            renderer.setMatrices(core::Mat4::identity(), proj,
+                                 core::Mat4::translation({penX, cy, -1.0f + order * 0.05f}));
+            renderer.bindTexture(digitTexture_);
+            renderer.drawMesh(meshId);
+            ++order;
+        }
+        penX += git->second->advance * scale;
+    }
 }
 
 void DriveHud::drawText(render::IRenderer& renderer, const core::Mat4& proj, float& order,
@@ -542,15 +647,15 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
         std::string speedText = std::to_string(static_cast<int>(std::lround(state.speedKmh)));
         float scale = 22.0f / cellH_;
         float w = fontReady_ ? textWidth(speedText, scale) : 34.0f;
-        quadAt(darkBox_, 0, kCx + 27.0f - w * 0.5f, kCy + 10, w + 12, 30, 0, {1, 1, 1});
-        drawText(renderer, proj, order, speedText, kCx + 27.0f - w * 0.5f, kCy + 10, 22, amber);
+        quadAt(darkBox_, 0, kCx + 18.0f - w * 0.5f, kCy + 20, w + 12, 30, 0, {1, 1, 1});
+        drawDigitText(renderer, proj, order, speedText, kCx + 18.0f, kCy + 20, 24, amber, true);
     }
     drawText(renderer, proj, order, "KM/H", kCx, kCy + 41, 13, {0.8f, 0.75f, 0.65f});
     // Gear digit in a small box, upper-right inside the dial.
     {
         std::string gearText = state.gear == -2 ? "R" : (state.gear == -1 ? "N" : std::to_string(state.gear));
-        quadAt(darkBox_, 0, kCx + 31, kCy - 25, 30, 26, 0, {1, 1, 1});
-        drawText(renderer, proj, order, gearText, kCx + 31, kCy - 25, 20, amber);
+        quadAt(darkBox_, 0, kCx + 26, kCy - 18, 30, 26, 0, {1, 1, 1});
+        drawDigitText(renderer, proj, order, gearText, kCx + 26, kCy - 18, 20, amber, false);
     }
     renderer.setDepthTestEnabled(true);
 }
