@@ -165,20 +165,23 @@ keyed by collection hash) load the same way. Verified values:
 asphalt 1.0/1.0/1.0, grass 0.6/0.7/6.0, golf_rough 0.5/0.6/6.0,
 golf_green 0.25/0.5/0.1, sand 1.0/0.25/30.0 (LAT/DRV/RR; GF=1.0 on
 every drivable surface). The Vector4 field is particle colour.
-Binary tire structure (confirmed by decompilation): per-surface
-tables supply lateral-curve, slide-force and ellipse-cap
-coefficients plus brake coefficients, and two post-cap multipliers
-(Fx by DRIVE_GRIP, Fy by LATERAL_GRIP) applied after the ellipse
-cap, before the longitudinal coupling. There is no rolling-
-resistance drag term. Field-to-table assignment in our loader
-(inferred where noted): ellipse coefficient = GROUND_FRICTION
-(total ground mu; also the wheel-spin drag coefficient),
-slide coefficient = LATERAL_GRIP, service-brake coefficient =
-ROLLING_RESISTANCE (grass 6x, sand 30x brake torque, locking
-wheels readily), lateral curve + post-cap Fy = LATERAL_GRIP.
-Until the assignment is confirmed in the loader, treat the
-ellipse/slide/brake sources as hypothesis; the multiplier
-positions and order are confirmed.
+Binary tire structure (confirmed by decompilation): the per-axle coefficient tables are car-side tuning —
+ellipse cap = STATIC_GRIP[axle] x GRIP_SCALE, slide force =
+DYNAMIC_GRIP[axle] (both x traction boost x pilot), lateral curve
+= table x GRIP_SCALE x boost x 2500 with no surface factor, brake
+torques from the car's brakes class (service x4, handbrake x10).
+Surface fields enter only as post-cap multipliers (Fx by
+DRIVE_GRIP, Fy by LATERAL_GRIP, before the longitudinal coupling
+whose divisor is GRIP_SCALE) and as wheel-spin damping while
+traction is broken (AV x 2.0 x ROLLING_RESISTANCE). There is no
+rolling-resistance drag term and no surface brake coefficient.
+GROUND_FRICTION is the rigid-body ground-contact coefficient;
+WORLD_FRICTION scales wall friction; STICK is unused by tires;
+the pair field is camera noise. Total yaw torque is rescaled by
+YAW_SPEED, and CG height equals the roll-center height — both
+required for stable limit cornering at the car's ~2g capability.
+Measured (Punto, 5 s full throttle): asphalt 142 km/h, grass 102,
+sand 45, golf_green 102 (straight-line; lateral grip differs).
 
 ### 3.5 Not containers (browser shows raw)
 

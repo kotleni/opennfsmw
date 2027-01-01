@@ -603,6 +603,14 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
         }
     }
 
+    // Yaw-torque rescale: the yaw component of the total torque is
+    // scaled by YAW_SPEED (binary body step), limiting how fast tire
+    // forces can rotate the car.
+    {
+        float yawTorque = core::dot(up3, torqueW);
+        torqueW += up3 * (yawTorque * (params_.yawSpeed - 1.0f));
+    }
+
     stepRigidBody(dt, forceW, torqueW);
 
     // Bottoming: lift the body out of over-compression (positional).

@@ -489,10 +489,9 @@ std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const st
             surf.rollingResistance = *v;
         if (auto v = readFloatField(*db, coll, vltHash("GROUND_FRICTION")))
             surf.groundFriction = *v;
-        // Ellipse-cap coefficient (binary surface table +0x38): the
-        // total ground friction. LATERAL_GRIP feeds the lateral curve
-        // and the post-cap Fy multiplier instead (Vector4 0x740d3125 is
-        // particle colour, not friction).
+        // GROUND_FRICTION is the rigid-body ground-contact coefficient;
+        // the tire ellipse uses the car's STATIC_GRIP instead. The
+        // Vector4 field (0x740d3125) is particle colour, not friction.
         surf.muTotal = surf.groundFriction;
         out[coll.key] = surf;
     }

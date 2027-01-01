@@ -10,19 +10,19 @@
 // regressions in behaviour do.
 //
 // Baselines (Punto, real surfaces; update on intentional physics changes):
-// straight-line 5s: asphalt 83.4km/h/57.9m, grass 38.0/26.5,
-// sand 23.3/16.2, golf_green 11.9/8.3
-// brake dive: 110.1->53.8km/h in 1.5s, minPitch -0.0066rad
-// steady turn: 77.6km/h entry, maxAbsRoll 0.0064rad,
-// finalYawRate 0.323rad/s, finalSpeed 100.5km/h
-// landing: finalZ 0.000m (minZ -0.190m), pitch -0.0011rad,
-// roll 0.0000rad, grounded, x drift +3.7m
-// handbrake drift: 90.1km/h entry, peakAbsYawRate 1.450rad/s,
-// peakDrift 1.00, finalDrift 0.23, finalSpeed 38.0km/h
-// coast-down 5s: asphalt 100.1->15.4km/h (drop 84.7),
-// grass 100.1->66.1km/h (drop 34.0; cap-limited
+// straight-line 5s: asphalt 142.4km/h/100.1m, grass 101.8/83.3,
+// sand 44.9/33.4, golf_green 101.6/68.4
+// brake dive: 110.1->20.1km/h in 1.5s, minPitch -0.0076rad
+// steady turn: 102.7km/h entry, maxAbsRoll 0.0098rad,
+// finalYawRate 0.726rad/s, finalSpeed 125.5km/h
+// landing: finalZ 0.000m (minZ -0.213m), pitch -0.0008rad,
+// roll 0.0000rad, grounded, x drift +11.4m
+// handbrake drift: 90.6km/h entry, peakAbsYawRate 1.168rad/s,
+// peakDrift 1.00, finalDrift 0.00, finalSpeed 34.5km/h
+// coast-down 5s: asphalt 100.1->18.3km/h (drop 81.8),
+// grass 100.1->42.5km/h (drop 57.6; ellipse-capped
 // engine braking + DRIVE_GRIP scaling, per binary
-// tire model with no rolling-resistance term)
+// tire model with no rolling-resistance drag term)
 
 #include <algorithm>
 #include <assets/vpak.hpp>

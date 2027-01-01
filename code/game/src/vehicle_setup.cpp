@@ -48,9 +48,11 @@ void ArcadeVehicle::computeDerived() {
     float dFront = frontF - cgF_, dRear = cgF_ - rearF;
     yawInertia_ = std::max(
         params_.massKg * 1.1f * (bias * dFront * dFront + (1.0f - bias) * dRear * dRear), 1.0f);
-    // CG height at rest and box-formula principal inertias, scaled so
-    // the yaw axis matches the legacy yawInertia_ tuning exactly.
-    cgHeight_ = (params_.rideHeight[0] + params_.rideHeight[1]) * 0.5f * kInch + 0.25f;
+    // CG height at rest equals the roll-center height (binary cog
+    // formula: cog rides at roll_center above the ground plane), and
+    // box-formula principal inertias, scaled so the yaw axis matches
+    // the legacy yawInertia_ tuning exactly.
+    cgHeight_ = params_.rollCenter * kInch;
     {
         float len = params_.wheelBase * 1.38f;
         float wid = (params_.trackWidth[0] + params_.trackWidth[1]) * 0.5f + 0.25f;
