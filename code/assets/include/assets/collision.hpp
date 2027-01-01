@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #pragma once
 
+#include <array>
 #include <assets/geometry.hpp>
 #include <core/math.hpp>
 #include <cstdint>
 #include <fs/archive.hpp>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -65,5 +67,22 @@ struct SegmentSample {
 // Nearest wall-style hit along a segment: barriers plus steep triangles.
 std::optional<SegmentSample> sampleWallSegment(const CollisionWorld& world, const core::Vec3& from,
                                                const core::Vec3& to);
+
+struct WallSlideResult {
+    core::Vec3 position;   // resolved body centre
+    core::Vec2 normal;     // unit outward wall normal (x/y), for impact response
+};
+
+// Sweeps the footprint points at heights prevPos.z+0.35 / +0.95 from the
+// previous pose to the current pose against walls/barriers, slides the
+// body along the first contact, and depenetrates every footprint point
+// that crossed a wall plane this step (push out along the wall normal by
+// the penetration depth plus a small margin, so no point is left past
+// the plane for the next step's sweep to miss). Returns nullopt when
+// nothing was touched. `offsets` are (forward, right) footprint points.
+std::optional<WallSlideResult> resolveWallSlide(const CollisionWorld& world,
+                                                const core::Vec3& prevPos, float prevYaw,
+                                                const core::Vec3& targetPos, float targetYaw,
+                                                std::span<const std::array<float, 2>> offsets);
 
 }  // namespace nfsmw::assets

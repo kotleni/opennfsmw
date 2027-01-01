@@ -35,45 +35,16 @@ game::VehicleInput readInput(const platform::IWindow& window) {
 // walls/barriers and slides it along the first contact found.
 void resolveWalls(game::ArcadeVehicle& vehicle, const assets::CollisionWorld& world,
                   const core::Vec3& prevPos, float prevYaw) {
-    const core::Vec3& target = vehicle.state().position;
-    float yaw = vehicle.state().yaw;
-    auto pointAt = [](const core::Vec3& origin, float heading, float fOff, float rOff, float z) {
-        float c = std::cos(heading), s = std::sin(heading);
-        return core::Vec3{origin.x + c * fOff + s * rOff, origin.y + s * fOff - c * rOff, z};
-    };
-    static constexpr float kOffsets[8][2] = {{2.1f, 0},      {-2.1f, 0},     {0, 0.95f},
-                                             {0, -0.95f},    {1.9f, 0.85f},  {1.9f, -0.85f},
-                                             {-1.9f, 0.85f}, {-1.9f, -0.85f}};
-    std::optional<assets::SegmentSample> best;
-    for (float h : {0.35f, 0.95f}) {
-        for (const auto& off : kOffsets) {
-            core::Vec3 from = pointAt(prevPos, prevYaw, off[0], off[1], prevPos.z + h);
-            core::Vec3 to = pointAt(target, yaw, off[0], off[1], prevPos.z + h);
-            if (auto hit = assets::sampleWallSegment(world, from, to);
-                hit && (!best || hit->t < best->t))
-                best = hit;
-        }
+    static constexpr std::array<std::array<float, 2>, 8> kOffsets{{
+        {2.1f, 0}, {-2.1f, 0}, {0, 0.95f}, {0, -0.95f},
+        {1.9f, 0.85f}, {1.9f, -0.85f}, {-1.9f, 0.85f}, {-1.9f, -0.85f},
+    }};
+    const game::VehicleState& target = vehicle.state();
+    if (auto resolved = assets::resolveWallSlide(world, prevPos, prevYaw, target.position,
+                                                 target.yaw, kOffsets)) {
+        vehicle.setPosition(resolved->position);
+        vehicle.applyWallImpact(resolved->normal);
     }
-    if (!best) return;
-    core::Vec2 nrm{best->normal.x, best->normal.y};
-    float len = std::sqrt(nrm.x * nrm.x + nrm.y * nrm.y);
-    if (len < 0.1f) return;
-    nrm.x /= len;
-    nrm.y /= len;
-    core::Vec2 disp{target.x - prevPos.x, target.y - prevPos.y};
-    float t = std::clamp(best->t, 0.0f, 1.0f);
-    core::Vec2 atHit{prevPos.x + disp.x * t, prevPos.y + disp.y * t};
-    core::Vec2 remaining{disp.x * (1.0f - t), disp.y * (1.0f - t)};
-    float rn = remaining.x * nrm.x + remaining.y * nrm.y;
-    if (rn < 0.0f) {
-        remaining.x -= nrm.x * rn;
-        remaining.y -= nrm.y * rn;
-    }
-    core::Vec3 resolved{atHit.x + remaining.x - nrm.x * 0.03f,
-                        atHit.y + remaining.y - nrm.y * 0.03f,
-                        prevPos.z + (target.z - prevPos.z) * t};
-    vehicle.setPosition(resolved);
-    vehicle.applyWallImpact(nrm);
 }
 
 // simsurface Aud_Skid_Type: 1 = grass/dirt-like skid loop, 0 = road-like

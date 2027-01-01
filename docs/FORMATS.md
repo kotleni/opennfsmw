@@ -398,7 +398,13 @@ filtering.
 - **Ground queries** take the highest surface below the probe whose
   flags do not ignore ground queries (`0x08`); steep faces are not
   ground. **Wall queries** take the nearest barrier or steep face
-  crossing the swept segment.
+  crossing the swept segment. Vehicle wall response
+  (`assets::resolveWallSlide`) slides along first contact and
+  depenetrates every footprint point that straddled a wall plane
+  during the step, pushing it back to the drivable side plus a small
+  margin — a point left past a one-sided barrier plane would be
+  invisible to later sweeps (the barrier side check skips it), which
+  is how slow-speed drives used to clip through walls.
 
 Our parser (`code/assets/src/collision.cpp`) converts all packs to
 render space with an XY spatial hash. The vehicle model
