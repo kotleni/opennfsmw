@@ -295,6 +295,186 @@ bool compileShader(const GlFunctions& gl, GLenum type, const char* source, GLuin
 
 } // namespace
 
+
+constexpr const char* kPostVertexShader = R"(
+#version 330 core
+layout(location = 0) in vec2 inPos;
+out vec2 vUv;
+void main() {
+    vUv = inPos * 0.5 + 0.5;
+    gl_Position = vec4(inPos, 0.0, 1.0);
+}
+)";
+
+constexpr const char* kPostFragmentShader = R"(
+#version 330 core
+in vec2 vUv;
+uniform sampler2D uScene;
+uniform sampler2D uGainMap;
+uniform int uGainEnabled;
+uniform float uDesat;
+uniform float uBloomIntensity;
+uniform vec3 uBloomTint;
+uniform float uBlackIntensity;
+uniform float uSpeedBlur;
+uniform vec2 uViewportSize;
+out vec4 outColor;
+float lumOf(vec3 c) { return dot(c, vec3(0.6125, 0.5154, 0.0721)); }
+vec3 brightPass(vec3 c) {
+    float l = lumOf(c) / 1.2;
+    float w = clamp((l - 0.55) * 2.2, 0.0, 1.0);
+    return c * w;
+}
+vec3 blurBright(vec2 uv) {
+    vec2 texel = 1.0 / uViewportSize;
+    float offs[4] = float[4](-3.0, -1.5, 1.5, 3.0);
+    float wts[4] = float[4](0.1667, 0.3333, 0.3333, 0.1667);
+    vec3 acc = brightPass(texture(uScene, uv).rgb) * 0.25;
+    for (int i = 0; i < 4; ++i) {
+        acc += brightPass(texture(uScene, uv + vec2(offs[i] * texel.x, 0.0)).rgb) * wts[i] * 0.25;
+        acc += brightPass(texture(uScene, uv + vec2(0.0, offs[i] * texel.y)).rgb) * wts[i] * 0.25;
+    }
+    return acc;
+}
+void main() {
+    vec3 c = texture(uScene, vUv).rgb;
+    if (uSpeedBlur > 0.001) {
+        vec2 dir = vUv - 0.5;
+        vec3 acc = c;
+        float tot = 1.0;
+        for (int i = 1; i <= 4; ++i) {
+            float t = float(i) * 0.0125 * uSpeedBlur;
+            acc += texture(uScene, vUv - dir * t).rgb;
+            tot += 1.0;
+        }
+        c = acc / tot;
+    }
+    float lum = lumOf(c);
+    vec3 base = uDesat * c + (1.0 - uDesat) * lum;
+    vec3 bloom = blurBright(vUv) * uBloomTint * uBloomIntensity;
+    float blackW = clamp((0.45 - lum / 1.2) * 2.0, 0.0, 1.0);
+    vec3 blackBloom = blurBright(vUv) * uBlackIntensity * blackW * 0.25;
+    vec3 rgb = base + bloom + blackBloom;
+    if (uGainEnabled > 0) rgb *= texture(uGainMap, vec2(vUv.x, 1.0 - vUv.y)).b;
+    outColor = vec4(clamp(rgb, 0.0, 1.0), 1.0);
+}
+)";
+
+bool GlRenderer::compilePostProgram() {
+    GLuint vs = 0, fs = 0;
+    std::string log;
+    if (!compileShader(gl_, GL_VERTEX_SHADER, kPostVertexShader, vs, log) ||
+        !compileShader(gl_, GL_FRAGMENT_SHADER, kPostFragmentShader, fs, log)) {
+        core::logError(std::format("gl post shader compile failed: {}", log));
+        return false;
+    }
+    postProgram_ = gl_.createProgram();
+    gl_.attachShader(postProgram_, vs);
+    gl_.attachShader(postProgram_, fs);
+    gl_.linkProgram(postProgram_);
+    gl_.deleteShader(vs);
+    gl_.deleteShader(fs);
+    GLint ok = 0;
+    gl_.getProgramiv(postProgram_, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char buf[1024];
+        gl_.getProgramInfoLog(postProgram_, sizeof(buf), nullptr, buf);
+        core::logError(std::format("gl post program link failed: {}", buf));
+        return false;
+    }
+    for (const char* name : {"uScene", "uGainMap", "uGainEnabled", "uDesat", "uBloomIntensity",
+                             "uBloomTint", "uBlackIntensity", "uSpeedBlur", "uViewportSize"})
+        postUniforms_[name] = gl_.getUniformLocation(postProgram_, name);
+ // Fullscreen triangle.
+    gl_.genVertexArrays(1, &postVao_);
+    gl_.bindVertexArray(postVao_);
+    GLuint buf = 0;
+    gl_.genBuffers(1, &buf);
+    const float verts[6] = {-1, -1, 3, -1, -1, 3};
+    gl_.bindBuffer(GL_ARRAY_BUFFER, buf);
+    gl_.bufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STATIC_DRAW);
+    gl_.vertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
+    gl_.enableVertexAttribArray(0);
+    gl_.bindVertexArray(0);
+    return true;
+}
+
+void GlRenderer::createSceneTargets() {
+    deleteSceneTargets();
+    if (width_ <= 0 || height_ <= 0 || !gl_.genTextures) return;
+    gl_.genTextures(1, &sceneColor_);
+    gl_.bindTexture(GL_TEXTURE_2D, sceneColor_);
+    gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl_.texParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl_.texImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width_, height_, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                   nullptr);
+    gl_.bindTexture(GL_TEXTURE_2D, 0);
+    gl_.genRenderbuffers(1, &sceneDepth_);
+    gl_.bindRenderbuffer(GL_RENDERBUFFER, sceneDepth_);
+    gl_.renderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width_, height_);
+    gl_.genFramebuffers(1, &sceneFbo_);
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, sceneFbo_);
+    gl_.framebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sceneColor_, 0);
+    gl_.framebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, sceneDepth_);
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+void GlRenderer::deleteSceneTargets() {
+    if (sceneFbo_) {
+        gl_.deleteFramebuffers(1, &sceneFbo_);
+        sceneFbo_ = 0;
+    }
+    if (sceneDepth_) {
+        gl_.deleteRenderbuffers(1, &sceneDepth_);
+        sceneDepth_ = 0;
+    }
+    if (sceneColor_) {
+        gl_.deleteTextures(1, &sceneColor_);
+        sceneColor_ = 0;
+    }
+}
+
+void GlRenderer::presentPost() {
+    if (sceneFbo_ == 0 || postProgram_ == 0) return;
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, width_, height_);
+    gl_.useProgram(postProgram_);
+    auto U = [&](const char* name) {
+        auto it = postUniforms_.find(name);
+        return it != postUniforms_.end() ? it->second : -1;
+    };
+    gl_.activeTexture(GL_TEXTURE0);
+    gl_.bindTexture(GL_TEXTURE_2D, sceneColor_);
+    bool gainOn = false;
+    if (boundGainMap_ != 0) {
+        if (auto it = textures_.find(boundGainMap_); it != textures_.end()) {
+            gl_.activeTexture(GL_TEXTURE1);
+            gl_.bindTexture(GL_TEXTURE_2D, it->second);
+            gl_.activeTexture(GL_TEXTURE0);
+            gainOn = true;
+        }
+    }
+    if (GLint l = U("uScene"); l >= 0) gl_.uniform1i(l, 0);
+    if (GLint l = U("uGainMap"); l >= 0) gl_.uniform1i(l, 1);
+    if (GLint l = U("uGainEnabled"); l >= 0) gl_.uniform1i(l, gainOn ? 1 : 0);
+    if (GLint l = U("uDesat"); l >= 0) gl_.uniform1f(l, postDesat_);
+    if (GLint l = U("uBloomIntensity"); l >= 0) gl_.uniform1f(l, postBloom_);
+    if (GLint l = U("uBloomTint"); l >= 0) gl_.uniform3f(l, postTint_.x, postTint_.y, postTint_.z);
+    if (GLint l = U("uBlackIntensity"); l >= 0) gl_.uniform1f(l, postBlack_);
+    if (GLint l = U("uSpeedBlur"); l >= 0) gl_.uniform1f(l, postSpeedBlur_);
+    if (GLint l = U("uViewportSize"); l >= 0)
+        gl_.uniform2f(l, static_cast<float>(std::max(width_, 1)),
+                      static_cast<float>(std::max(height_, 1)));
+    glDisable(GL_DEPTH_TEST);
+    gl_.bindVertexArray(postVao_);
+    gl_.drawArrays(GL_TRIANGLES, 0, 3);
+    gl_.bindVertexArray(0);
+    glEnable(GL_DEPTH_TEST);
+    presented_ = true;
+}
+
 bool GlRenderer::compileProgram() {
     GLuint vs = 0, fs = 0;
     std::string log;
@@ -345,6 +525,8 @@ bool GlRenderer::init(const RendererDesc& desc) {
         return false;
     }
     if (!compileProgram()) return false;
+    if (!compilePostProgram()) return false;
+    createSceneTargets();
     const char* version = reinterpret_cast<const char*>(glGetString(GL_VERSION));
     const char* renderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
     core::logInfo(
@@ -375,13 +557,34 @@ void GlRenderer::shutdown() {
     textureHasAlpha_.clear();
 }
 
-void GlRenderer::beginFrame() { ++stats_.frames; }
+void GlRenderer::beginFrame() {
+    ++stats_.frames;
+    presented_ = false;
+    if (sceneFbo_) {
+        gl_.bindFramebuffer(GL_FRAMEBUFFER, sceneFbo_);
+        glViewport(0, 0, width_, height_);
+    }
+}
 
-void GlRenderer::endFrame() {}
+void GlRenderer::endFrame() {
+    if (!presented_) presentPost();
+}
+
+void GlRenderer::setPostParams(float desaturation, float bloomIntensity, const core::Vec3& bloomTint,
+                               float blackBloomIntensity, float speedBlur) {
+    postDesat_ = desaturation;
+    postBloom_ = bloomIntensity;
+    postTint_ = bloomTint;
+    postBlack_ = blackBloomIntensity;
+    postSpeedBlur_ = speedBlur;
+}
+
+void GlRenderer::bindPostGainMap(std::uint64_t textureId) { boundGainMap_ = textureId; }
 
 void GlRenderer::resize(int width, int height) {
     width_ = width;
     height_ = height;
+    createSceneTargets();
     if (width_ > 0 && height_ > 0) glViewport(0, 0, width_, height_);
 }
 
@@ -751,7 +954,7 @@ std::uint64_t GlRenderer::renderReflectionMap(
     drawScene(view, proj);
     reflectPass_ = false;
     glFrontFace(GL_CCW);
-    gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, sceneFbo_);
     glViewport(0, 0, width_, height_);
     ++stats_.textures;
     return reflectionId_;
@@ -809,7 +1012,7 @@ void GlRenderer::renderShadowMap(
     depthPass_ = true;
     drawCasters(view, proj);
     depthPass_ = false;
-    gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, sceneFbo_);
     glViewport(0, 0, width_, height_);
 }
 
@@ -857,7 +1060,7 @@ std::uint64_t GlRenderer::captureEnvironmentMap(
         drawScene(view, proj);
     }
     capturing_ = false;
-    gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, sceneFbo_);
     gl_.deleteFramebuffers(1, &fbo);
     gl_.deleteRenderbuffers(1, &depth);
     glViewport(0, 0, width_, height_);
@@ -877,6 +1080,7 @@ void GlRenderer::setWireframe(bool enabled) {
 
 std::optional<FrameCapture> GlRenderer::captureFrame() {
     if (width_ <= 0 || height_ <= 0) return std::nullopt;
+    if (!presented_) presentPost();
     FrameCapture capture;
     capture.width = width_;
     capture.height = height_;

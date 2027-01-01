@@ -36,6 +36,9 @@ class NullRenderer final : public IRenderer {
         const core::Mat4& view, const core::Mat4& proj, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) override;
     void setShadowStrength(float strength) override;
+    void setPostParams(float desaturation, float bloomIntensity, const core::Vec3& bloomTint,
+                       float blackBloomIntensity, float speedBlur) override;
+    void bindPostGainMap(std::uint64_t textureId) override;
     std::uint64_t captureEnvironmentMap(
         const core::Vec3& center, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) override;

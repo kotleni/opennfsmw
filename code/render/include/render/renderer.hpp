@@ -92,6 +92,12 @@ class IRenderer {
         const core::Mat4& view, const core::Mat4& proj, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) = 0;
     virtual void setShadowStrength(float strength) = 0;  // 0 = shadows off
+    // Post grade (VisualTreatment): source-colour coefficient,
+    // colour-bloom intensity/tint, black-bloom intensity, and
+    // radial speed-blur amount (0..1), all defaults = identity.
+    virtual void setPostParams(float desaturation, float bloomIntensity, const core::Vec3& bloomTint,
+                               float blackBloomIntensity, float speedBlur) = 0;
+    virtual void bindPostGainMap(std::uint64_t textureId) = 0;  // vignette/gain texture, 0 = none
     virtual std::uint64_t captureEnvironmentMap(
         const core::Vec3& center, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) = 0;

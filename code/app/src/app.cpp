@@ -394,6 +394,21 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
             renderer->setLightRig(frontendLightRig());
             renderer->setAtmosphere(sharedAtmosphere(game.fileSystem(), defaultSunDir()));
         }
+        {
+            auto vt = sharedVisualTreatment(game.fileSystem());
+            float speedBlur = 0.0f;
+            if (raceActive)
+                speedBlur = std::clamp(race.speedKmh() / 240.0f, 0.0f, 1.0f) * 0.7f;
+            else if (driveActive)
+                speedBlur = std::clamp(drive.speedKmh() / 240.0f, 0.0f, 1.0f) * 0.7f;
+            const char* postEnv = std::getenv("NFSMW_POST");
+            if (postEnv && std::atoi(postEnv) == 0)
+                renderer->setPostParams(1.0f, 0.0f, core::Vec3{1, 1, 1}, 0.0f, 0.0f);
+            else
+                renderer->setPostParams(vt.desaturation, vt.colourIntensity,
+                                        core::Vec3{vt.tint[0], vt.tint[1], vt.tint[2]},
+                                        vt.blackIntensity, speedBlur);
+        }
         if (raceActive) {
             renderer->setWireframe(settings.wireframe);
             float aspect = lastHeight > 0 ? static_cast<float>(lastWidth) / lastHeight : 1.0f;

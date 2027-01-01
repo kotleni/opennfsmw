@@ -191,6 +191,7 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
     if (const char* e = std::getenv("NFSMW_ENV_REFRESH")) envRefresh_ = std::atoi(e) != 0;
     if (const char* e = std::getenv("NFSMW_SHADOW_SIZE")) shadowSize_ = std::max(256, std::atoi(e));
     captureEnvironment(renderer, fs);
+    renderer.bindPostGainMap(loadGainMapTexture(fs, renderer));
     return true;
 }
 

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <app/light_materials.hpp>
 
+#include <assets/texture.hpp>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <fs/archive.hpp>
 
 namespace nfsmw::app {
@@ -241,6 +244,32 @@ ShadowCamera shadowCameraFitted(const core::Mat4& view, const core::Mat4& proj,
                                        lo.z - centerB.z - pad, hi.z - centerB.z + pad, 1.0f,
                                        depthExtent + 20.0f);
     return sc;
+}
+
+assets::VisualTreatment sharedVisualTreatment(fs::IFileSystem& fs) {
+    static std::optional<assets::VisualTreatment> cached;
+    if (!cached) {
+        assets::VisualTreatment vt;
+        if (auto attr = fs.read("GLOBAL/attributes.bin")) vt = assets::loadVisualTreatment(*attr);
+        cached = vt;
+    }
+    return *cached;
+}
+
+std::uint64_t loadGainMapTexture(fs::IFileSystem& fs, render::IRenderer& renderer) {
+    for (assets::DecodedTexture& tex : assets::loadSharedCarTextures(fs)) {
+        if (tex.hash != 0x968775E8u) continue;
+        render::TextureData data;
+        data.width = tex.width;
+        data.height = tex.height;
+        data.format = tex.format == assets::TextureFormat::Dxt1    ? render::TextureFormat::Dxt1
+                      : tex.format == assets::TextureFormat::Dxt3  ? render::TextureFormat::Dxt3
+                      : tex.format == assets::TextureFormat::Rgba8 ? render::TextureFormat::Rgba8
+                                                                   : render::TextureFormat::Dxt5;
+        data.pixels = std::move(tex.pixels);
+        return renderer.uploadTexture(data);
+    }
+    return 0;
 }
 
 render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const core::Vec3& sunDir) {

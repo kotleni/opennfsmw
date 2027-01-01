@@ -113,6 +113,17 @@ struct TimeOfDayPreset {
 // Reads the clear-day timeofdaylighting preset (brightest diffuse).
 TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData);
 
+struct VisualTreatment {
+    std::array<float, 3> tint{1, 1, 1};
+    float colourIntensity = 0.0f;
+    float blackIntensity = 0.0f;
+    float desaturation = 1.0f;  // source-colour coefficient
+    bool found = false;
+};
+
+// Reads the visuallook preset with the strongest colour bloom.
+VisualTreatment loadVisualTreatment(std::span<const std::byte> vpakData);
+
 // Reads every simsurface collection keyed by its collection hash.
 std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const std::byte> vpakData);
 

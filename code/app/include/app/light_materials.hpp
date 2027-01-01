@@ -60,6 +60,12 @@ inline float roadWetFromEnv() {
     return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
 }
 
+// Cached visual-treatment preset (post grade defaults).
+assets::VisualTreatment sharedVisualTreatment(fs::IFileSystem& fs);
+
+// Screen-filter gain/vignette texture (hash 0x968775E8) uploaded, or 0.
+std::uint64_t loadGainMapTexture(fs::IFileSystem& fs, render::IRenderer& renderer);
+
 // Builds renderer atmosphere state from a time-of-day preset.
 render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const core::Vec3& sunDir);
 

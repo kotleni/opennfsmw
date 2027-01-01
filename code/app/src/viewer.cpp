@@ -235,6 +235,7 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     envMapId_ = renderer.captureEnvironmentMap(core::Vec3{0, 0, 0.6f}, 64,
                                                [](const core::Mat4&, const core::Mat4&) {});
     renderer.bindEnvironmentMap(envMapId_);
+    renderer.bindPostGainMap(loadGainMapTexture(fs, renderer));
     resetCamera();
     core::logInfo(
         std::format("viewer: {} loaded ({} parts, {} verts)", car, partCount(), vertexCount()));

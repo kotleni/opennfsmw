@@ -40,6 +40,9 @@ class GlRenderer final : public IRenderer {
         const core::Mat4& view, const core::Mat4& proj, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) override;
     void setShadowStrength(float strength) override;
+    void setPostParams(float desaturation, float bloomIntensity, const core::Vec3& bloomTint,
+                       float blackBloomIntensity, float speedBlur) override;
+    void bindPostGainMap(std::uint64_t textureId) override;
     std::uint64_t captureEnvironmentMap(
         const core::Vec3& center, int size,
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) override;
@@ -60,6 +63,10 @@ class GlRenderer final : public IRenderer {
     };
 
     bool compileProgram();
+    bool compilePostProgram();
+    void createSceneTargets();
+    void deleteSceneTargets();
+    void presentPost();
     void deleteMesh(GlMesh& mesh);
 
     GlFunctions gl_;
@@ -82,6 +89,19 @@ class GlRenderer final : public IRenderer {
     core::Color lastClear_{0, 0, 0, 1};
     bool capturing_ = false;
     bool debugShadow_ = false;
+    GLuint sceneFbo_ = 0;
+    GLuint sceneColor_ = 0;
+    GLuint sceneDepth_ = 0;
+    GLuint postProgram_ = 0;
+    GLuint postVao_ = 0;
+    std::map<std::string, GLint> postUniforms_;
+    std::uint64_t boundGainMap_ = 0;
+    bool presented_ = false;
+    float postDesat_ = 1.0f;
+    float postBloom_ = 0.0f;
+    core::Vec3 postTint_{1, 1, 1};
+    float postBlack_ = 0.0f;
+    float postSpeedBlur_ = 0.0f;
     GLuint shadowTexture_ = 0;
     GLuint shadowFbo_ = 0;
     int shadowSize_ = 0;

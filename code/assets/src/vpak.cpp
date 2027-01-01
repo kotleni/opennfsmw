@@ -474,6 +474,37 @@ std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
     }
     return out;
 }
+VisualTreatment loadVisualTreatment(std::span<const std::byte> vpakData) {
+    VisualTreatment out;
+    auto db = loadVpak(vpakData);
+    if (!db) return out;
+    std::uint32_t cls = vltHash("visuallook");
+    auto classIt = db->classes.find(cls);
+    if (classIt == db->classes.end()) return out;
+    float best = -1.0f;
+    for (const auto& entry : db->collections) {
+        const Collection& coll = entry.second;
+        if (coll.classKey != cls) continue;
+        auto F1 = [&](const char* n, float& dst) {
+            auto v = readField(*db, coll, classIt->second, vltHash(n));
+            if (v && !v->numbers.empty()) dst = v->numbers[0];
+        };
+        VisualTreatment cur;
+        auto tint = readField(*db, coll, classIt->second, vltHash("ColourBloomTint"));
+        if (tint && tint->numbers.size() >= 3)
+            cur.tint = {tint->numbers[0], tint->numbers[1], tint->numbers[2]};
+        F1("ColourBloomIntensity", cur.colourIntensity);
+        F1("BlackBloomIntensity", cur.blackIntensity);
+        F1("Desaturation", cur.desaturation);
+        if (cur.colourIntensity > best) {
+            best = cur.colourIntensity;
+            cur.found = true;
+            out = cur;
+        }
+    }
+    return out;
+}
+
 std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const std::byte> vpakData) {
     std::unordered_map<std::uint32_t, SimSurface> out;
     auto db = loadVpak(vpakData);
