@@ -217,6 +217,11 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             }
         }
     }
+    // Dark studio environment cube (clear colour) for paint/glass reflections.
+    renderer.clear(core::Color{0.10f, 0.11f, 0.14f, 1.0f});
+    envMapId_ = renderer.captureEnvironmentMap(core::Vec3{0, 0, 0.6f}, 64,
+                                               [](const core::Mat4&, const core::Mat4&) {});
+    renderer.bindEnvironmentMap(envMapId_);
     resetCamera();
     core::logInfo(
         std::format("viewer: {} loaded ({} parts, {} verts)", car, partCount(), vertexCount()));
@@ -359,6 +364,17 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
         camRadius_ = std::max((camMx - camMn).length() * 0.5f, 0.5f);
         hasCamBounds_ = true;
     }
+    {
+        core::Vec3 center{camCenter_.x, camCenter_.y, camMn.z + 1.0f};
+        renderer.clear(core::Color{0.37f, 0.60f, 1.0f, 1.0f});
+        int envSize = 128;
+        if (const char* e = std::getenv("NFSMW_ENV_SIZE")) envSize = std::max(16, std::atoi(e));
+        envMapId_ = renderer.captureEnvironmentMap(center, envSize, [&](const core::Mat4& view,
+                                                                        const core::Mat4& proj) {
+            drawWith(renderer, view, proj, core::Mat4::identity());
+        });
+        renderer.bindEnvironmentMap(envMapId_);
+    }
     resetCamera();
     core::logInfo(std::format("viewer: track {} loaded ({} parts, {} verts, {} draw groups)", car_,
                               partCount(), vertexCount(), viewParts_.size()));
@@ -434,6 +450,7 @@ void CarViewer::drawWheels(render::IRenderer& renderer, const core::Mat4& view,
 }
 
 void CarViewer::draw(render::IRenderer& renderer, float aspect) const {
+    renderer.bindEnvironmentMap(envMapId_);
     core::Vec3 eye{center_.x + dist_ * std::cos(pitch_) * std::cos(yaw_),
                    center_.y + dist_ * std::cos(pitch_) * std::sin(yaw_),
                    center_.z + dist_ * std::sin(pitch_)};

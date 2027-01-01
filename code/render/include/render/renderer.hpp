@@ -3,6 +3,7 @@
 
 #include <core/math.hpp>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <render/mesh.hpp>
@@ -69,6 +70,12 @@ class IRenderer {
     virtual void setLightRig(const LightRig& rig) = 0;
     virtual void setAtmosphere(const Atmosphere& atmosphere) = 0;
     virtual void bindEnvironmentMap(std::uint64_t textureId) = 0;  // cube texture, 0 = none
+    // Renders drawScene into six faces of a new cube texture centred at
+    // `center` (90-degree faces, near 0.5, far 100). Returns its handle
+    // for bindEnvironmentMap, or 0 on failure.
+    virtual std::uint64_t captureEnvironmentMap(
+        const core::Vec3& center, int size,
+        const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) = 0;
     virtual std::optional<FrameCapture> captureFrame() = 0;
     virtual RendererStats stats() const = 0;
     virtual RenderAPI api() const = 0;

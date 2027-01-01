@@ -29,6 +29,9 @@ class GlRenderer final : public IRenderer {
     void setLightRig(const LightRig& rig) override;
     void setAtmosphere(const Atmosphere& atmosphere) override;
     void bindEnvironmentMap(std::uint64_t textureId) override;
+    std::uint64_t captureEnvironmentMap(
+        const core::Vec3& center, int size,
+        const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) override;
     std::optional<FrameCapture> captureFrame() override;
     RendererStats stats() const override;
     RenderAPI api() const override { return RenderAPI::OpenGL; }
@@ -62,6 +65,8 @@ class GlRenderer final : public IRenderer {
     LightRig rig_{};
     Atmosphere atmosphere_{};
     std::uint64_t boundEnvironment_ = 0;
+    core::Color lastClear_{0, 0, 0, 1};
+    bool capturing_ = false;
     std::map<std::uint64_t, GLuint> cubeTextures_;
     std::map<std::string, GLint> uniformLocations_;
     RendererStats stats_{};

@@ -50,6 +50,11 @@ void NullRenderer::setAtmosphere(const Atmosphere&) {}
 
 void NullRenderer::bindEnvironmentMap(std::uint64_t) {}
 
+std::uint64_t NullRenderer::captureEnvironmentMap(const core::Vec3&, int,
+                                                  const std::function<void(const core::Mat4&, const core::Mat4&)>&) {
+    return 0;
+}
+
 std::optional<FrameCapture> NullRenderer::captureFrame() { return std::nullopt; }
 
 RendererStats NullRenderer::stats() const { return stats_; }

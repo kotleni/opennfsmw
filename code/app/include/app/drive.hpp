@@ -43,6 +43,7 @@ class DriveController {
     std::optional<float> terrainHeightAt(float x, float y) const;
 
     bool active() const { return active_; }
+    std::uint64_t envMapId() const { return envMapId_; }
     float speedKmh() const { return vehicle_.speedKmh(); }
     const core::Vec3& position() const { return vehicle_.state().position; }
     int gear() const { return vehicle_.state().gear; }
@@ -72,6 +73,7 @@ class DriveController {
     float prevYaw_ = 0.0f;
     float prevPitchRad_ = 0.0f;
     float prevRollRad_ = 0.0f;
+    std::uint64_t envMapId_ = 0;
     std::array<float, 4> spinAngles_{};
     float interpolationAlpha_ = 0.0f;
     float airTime_ = 0.0f;

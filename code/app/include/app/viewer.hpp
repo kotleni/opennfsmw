@@ -137,6 +137,7 @@ class CarViewer {
     bool hasTargetOverride_ = false;
     float targetOverrideX_ = 0.0f;
     float targetOverrideY_ = 0.0f;
+    std::uint64_t envMapId_ = 0;
     std::uint64_t renderedParts_ = 0;
     std::uint64_t renderedVerts_ = 0;
     std::uint64_t renderedIndices_ = 0;

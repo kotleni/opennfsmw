@@ -247,6 +247,7 @@ void GlRenderer::resize(int width, int height) {
 }
 
 void GlRenderer::clear(const core::Color& color) {
+    lastClear_ = color;
     glClearColor(color.r, color.g, color.b, color.a);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     ++stats_.clears;
@@ -456,7 +457,67 @@ void GlRenderer::setLightRig(const LightRig& rig) { rig_ = rig; }
 
 void GlRenderer::setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atmosphere; }
 
-void GlRenderer::bindEnvironmentMap(std::uint64_t textureId) { boundEnvironment_ = textureId; }
+void GlRenderer::bindEnvironmentMap(std::uint64_t textureId) {
+    if (!capturing_) boundEnvironment_ = textureId;
+}
+
+std::uint64_t GlRenderer::captureEnvironmentMap(
+    const core::Vec3& center, int size,
+    const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawScene) {
+    if (!drawScene || size <= 0 || !gl_.genFramebuffers || !gl_.genTextures) return 0;
+    GLuint cube = 0;
+    gl_.genTextures(1, &cube);
+    gl_.bindTexture(GL_TEXTURE_CUBE_MAP, cube);
+    gl_.texParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl_.texParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl_.texParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl_.texParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl_.texParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    for (int face = 0; face < 6; ++face)
+        gl_.texImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, GL_RGBA8, size, size, 0, GL_RGBA,
+                       GL_UNSIGNED_BYTE, nullptr);
+    gl_.bindTexture(GL_TEXTURE_2D, 0);
+
+    GLuint fbo = 0, depth = 0;
+    gl_.genFramebuffers(1, &fbo);
+    gl_.genRenderbuffers(1, &depth);
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, fbo);
+    gl_.bindRenderbuffer(GL_RENDERBUFFER, depth);
+    gl_.renderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, size, size);
+    gl_.framebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+
+    const core::Vec3 dirs[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+    const core::Vec3 ups[6] = {{0, 0, 1}, {0, 0, 1}, {0, 0, -1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}};
+    core::Mat4 proj = core::Mat4::perspective(1.5707963f, 1.0f, 0.5f, 100.0f);
+    capturing_ = true;
+    glClearColor(lastClear_.r, lastClear_.g, lastClear_.b, lastClear_.a);
+    bool ok = true;
+    for (int face = 0; face < 6 && ok; ++face) {
+        gl_.framebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                                   GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, cube, 0);
+        if (gl_.checkFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            ok = false;
+            break;
+        }
+        glViewport(0, 0, size, size);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        core::Mat4 view = core::Mat4::lookAt(center, center + dirs[face], ups[face]);
+        drawScene(view, proj);
+    }
+    capturing_ = false;
+    gl_.bindFramebuffer(GL_FRAMEBUFFER, 0);
+    gl_.deleteFramebuffers(1, &fbo);
+    gl_.deleteRenderbuffers(1, &depth);
+    glViewport(0, 0, width_, height_);
+    if (!ok) {
+        gl_.deleteTextures(1, &cube);
+        return 0;
+    }
+    std::uint64_t id = nextId_++;
+    cubeTextures_[id] = cube;
+    ++stats_.textures;
+    return id;
+}
 
 void GlRenderer::setWireframe(bool enabled) {
     if (gl_.polygonMode) gl_.polygonMode(GL_FRONT_AND_BACK, enabled ? GL_LINE : GL_FILL);

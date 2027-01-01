@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/drive.hpp>
+#include <app/light_materials.hpp>
 #include <assets/geometry.hpp>
 #include <assets/track_height.hpp>
 #include <assets/vpak.hpp>
@@ -185,6 +186,23 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
                       "SOUND/SKIDS/SKID_SML_MB.abk");
     }
     respawn();
+    // Environment cube capture at the player anchor (scene reflections).
+    {
+        core::Vec3 sun = defaultSunDir();
+        renderer.setLightRig(gameplayLightRig(sun));
+        renderer.setAtmosphere(sharedAtmosphere(fs, sun));
+        renderer.clear(core::Color{0.37f, 0.60f, 1.0f, 1.0f});
+        int envSize = 128;
+        if (const char* e = std::getenv("NFSMW_ENV_SIZE")) envSize = std::max(16, std::atoi(e));
+        core::Vec3 center = vehicle_.state().position + core::Vec3{0, 0, 0.95f};
+        envMapId_ = renderer.captureEnvironmentMap(center, envSize, [&](const core::Mat4& view,
+                                                                        const core::Mat4& proj) {
+            trackViewer_.drawWith(renderer, view, proj, core::Mat4::identity());
+        });
+        renderer.bindEnvironmentMap(envMapId_);
+        if (envMapId_)
+            core::logInfo(std::format("drive: environment cube captured ({}px)", envSize));
+    }
     return true;
 }
 
@@ -435,6 +453,7 @@ void DriveController::viewProjection(float aspect, core::Mat4& view, core::Mat4&
 }
 
 void DriveController::draw(render::IRenderer& renderer, float aspect, const core::Vec3& carTint) {
+    renderer.bindEnvironmentMap(envMapId_);
     if (!active_) return;
     Pose pose = renderPose();
     core::Mat4 view, proj;

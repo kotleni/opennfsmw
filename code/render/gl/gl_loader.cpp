@@ -52,6 +52,16 @@ bool GlFunctions::loadAll() {
     get(uniform1f, "glUniform1f");
     get(uniform3f, "glUniform3f");
     get(uniform3fv, "glUniform3fv");
+    get(genFramebuffers, "glGenFramebuffers");
+    get(bindFramebuffer, "glBindFramebuffer");
+    get(framebufferTexture2D, "glFramebufferTexture2D");
+    get(deleteFramebuffers, "glDeleteFramebuffers");
+    get(genRenderbuffers, "glGenRenderbuffers");
+    get(bindRenderbuffer, "glBindRenderbuffer");
+    get(renderbufferStorage, "glRenderbufferStorage");
+    get(deleteRenderbuffers, "glDeleteRenderbuffers");
+    get(checkFramebufferStatus, "glCheckFramebufferStatus");
+    get(framebufferRenderbuffer, "glFramebufferRenderbuffer");
     get(drawElements, "glDrawElements");
     get(drawArrays, "glDrawArrays");
     get(polygonMode, "glPolygonMode");
