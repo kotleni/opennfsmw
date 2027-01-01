@@ -113,6 +113,8 @@ class DriveController {
     float trackWidth_ = 1.5f;
     DriveFx fx_;
     DriveHud hud_;
+    std::uint64_t blobTex_ = 0;
+    std::uint64_t blobQuad_ = 0;
     std::optional<assets::GarageSpawn> garageSpawn_;
     std::vector<assets::MinimapPoiPos> minimapPois_;
     audio::IAudioEngine* audioEngine_ = nullptr;

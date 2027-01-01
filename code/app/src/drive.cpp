@@ -118,6 +118,32 @@ std::vector<std::byte> encodeNormalizedLoop(const assets::DecodedAudio& sound, d
     return assets::encodeWavPcm16(copy);
 }
 
+// Soft radial alpha disc used for the contact blob shadow.
+render::TextureData makeBlobTexture() {
+    constexpr int kSize = 128;
+    render::TextureData tex;
+    tex.width = kSize;
+    tex.height = kSize;
+    tex.format = render::TextureFormat::Rgba8;
+    tex.hasAlpha = true;
+    tex.pixels.resize(static_cast<size_t>(kSize * kSize * 4));
+    for (int y = 0; y < kSize; ++y) {
+        for (int x = 0; x < kSize; ++x) {
+            float dx = (x + 0.5f) / kSize - 0.5f;
+            float dy = (y + 0.5f) / kSize - 0.5f;
+            float d = std::sqrt(dx * dx + dy * dy) * 2.0f;  // 0 centre .. 1 edge
+            float a = std::clamp((1.0f - d) / 0.35f, 0.0f, 1.0f);
+            a = a * a * (3.0f - 2.0f * a);
+            size_t at = static_cast<size_t>((y * kSize + x) * 4);
+            tex.pixels[at] = std::byte{255};
+            tex.pixels[at + 1] = std::byte{255};
+            tex.pixels[at + 2] = std::byte{255};
+            tex.pixels[at + 3] = std::byte{static_cast<unsigned char>(a * 255.0f)};
+        }
+    }
+    return tex;
+}
+
 // Decodes one looped sound out of an ABK bank (EA-XA to PCM, wrapped
 // as WAV for the backend). The bank's AEMS crossfade graph is not
 // reproduced; RMS normalization keeps loudness sane instead.
@@ -297,6 +323,18 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
                       2, 0.18);
     }
     if (!fx_.init(renderer)) core::logWarn("drive: FX init failed (particles disabled)");
+    blobTex_ = renderer.uploadTexture(makeBlobTexture());
+    {
+        render::MeshData quad;
+        quad.transparent = true;
+        quad.opacity = 0.55f;
+        quad.positions = {{-0.5f, -0.5f, 0}, {0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}, {-0.5f, 0.5f, 0}};
+        quad.normals.assign(4, core::Vec3{0, 0, 1});
+        quad.uvs = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+        quad.colors.assign(4, core::Vec3{1, 1, 1});
+        quad.indices = {0, 1, 2, 0, 2, 3};
+        blobQuad_ = renderer.uploadMesh(quad);
+    }
     if (!hud_.init(fs, renderer, redLineRpm_)) core::logWarn("drive: HUD init failed");
     hud_.setMinimapPois(minimapPois_);
     if (const char* e = std::getenv("NFSMW_CAM")) {
@@ -798,6 +836,27 @@ void DriveController::draw(render::IRenderer& renderer, float aspect, const core
     viewProjection(aspect, view, proj);
     renderer.setTint(core::Vec3{1.0f, 1.0f, 1.0f});
     trackViewer_.drawWith(renderer, view, proj, core::Mat4::identity());
+    // Contact blob shadow: the sun shadow floor at sunset (0.1) is
+    // too faint to ground the car, so draw a soft elliptical blob
+    // snapped to the ground under the footprint (fades with height).
+    if (blobTex_ != 0 && blobQuad_ != 0) {
+        core::Vec3 gp = pose.position;
+        if (auto gh = groundHeightAt(gp.x, gp.y, gp.z + 2.0f)) {
+            float above = gp.z - *gh;
+            if (above < 1.2f) {
+                core::Mat4 sc = core::Mat4::identity();
+                sc.m[0] = wheelBase_ + 1.7f;
+                sc.m[5] = trackWidth_ + 0.45f;
+                core::Mat4 model = core::Mat4::translation({gp.x, gp.y, *gh + 0.05f}) *
+                                   core::Mat4::rotationZ(pose.yaw) * sc;
+                renderer.setTint({0, 0, 0});
+                renderer.setMatrices(view, proj, model);
+                renderer.bindTexture(blobTex_);
+                renderer.drawMesh(blobQuad_);
+                renderer.setTint({1, 1, 1});
+            }
+        }
+    }
     renderer.setTint(carTint);
     core::Vec3 carPos = pose.position;
     carPos.z -= carViewer_.modelBoundsMinZ();
