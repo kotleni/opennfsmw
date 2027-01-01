@@ -5,7 +5,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <core/log.hpp>
+#include <cstdlib>
 #include <cstring>
+#include <format>
 #include <optional>
 #include <fs/archive.hpp>
 
@@ -131,15 +134,25 @@ render::LightRig frontendLightRig() {
     return rig;
 }
 
-core::Vec3 defaultSunDir() {
-    // Low-sun (sunset phase) point on the sun curve: elevation ~18
-    // deg towards the north-west, backlighting the garage street
-    // facades as in the reference scene. (Midday point was a=3.28,
-    // b=0.5 rad; no sunset curve point is recorded in the data, so
-    // this azimuth/elevation is tuned against the reference shot.)
-    constexpr float a = -0.79f, b = 1.25f;
-    core::Vec3 v{std::sin(a) * std::sin(b), std::sin(b) * std::cos(a), std::cos(b)};
+core::Vec3 sunDirForPhase(float phase) {
+    // Recovered sun curve: q = clamp(p, 0.05, 0.95), theta =
+    // (q - 0.5) * pi, V = cos(theta) * (sin a sin b, cos a sin b,
+    // cos b) + sin(theta) * (cos a, sin a, 0), a = 3.28, b = 0.5.
+    // At theta = 0 (p = 0.5, Midday) this is the midday point.
+    constexpr float a = 3.28f, b = 0.5f;
+    float q = std::clamp(phase, 0.05f, 0.95f);
+    float theta = (q - 0.5f) * std::numbers::pi_v<float>;
+    float ct = std::cos(theta), st = std::sin(theta);
+    core::Vec3 v{ct * std::sin(a) * std::sin(b) + st * std::cos(a),
+                 ct * std::cos(a) * std::sin(b) + st * std::sin(a), ct * std::cos(b)};
     return v.normalized();
+}
+
+core::Vec3 defaultSunDir() {
+    // Career-start scene runs at the Sunset phase (p = 1.0): sun just
+    // south of due west at ~7.7 deg elevation, vector approximately
+    // (-0.969, -0.206, 0.135).
+    return sunDirForPhase(1.0f);
 }
 
 render::LightRig gameplayLightRig(const core::Vec3& sunDir) {
@@ -165,11 +178,60 @@ render::LightRig gameplayLightRig(const core::Vec3& sunDir) {
     return rig;
 }
 
+namespace {
+
+float lerpF(float a, float b, float t) { return a + (b - a) * t; }
+
+// High/low preset blend: every field lerps between the sunny root
+// and its dusk child (FogDistanceScale/CarSpecScale are equal across
+// the dry pair, so they come out constant automatically).
+assets::TimeOfDayPreset blendTodPresets(const assets::TimeOfDayPreset& hi,
+                                        const assets::TimeOfDayPreset& lo, float t) {
+    assets::TimeOfDayPreset out;
+    auto lerp3 = [&](const std::array<float, 3>& a, const std::array<float, 3>& b,
+                     std::array<float, 3>& dst) {
+        for (int i = 0; i < 3; ++i) dst[static_cast<size_t>(i)] = lerpF(a[static_cast<size_t>(i)], b[static_cast<size_t>(i)], t);
+    };
+    lerp3(hi.ambient, lo.ambient, out.ambient);
+    lerp3(hi.diffuse, lo.diffuse, out.diffuse);
+    lerp3(hi.specular, lo.specular, out.specular);
+    lerp3(hi.fogSky, lo.fogSky, out.fogSky);
+    lerp3(hi.fogHaze, lo.fogHaze, out.fogHaze);
+    out.fogSkyScale = lerpF(hi.fogSkyScale, lo.fogSkyScale, t);
+    out.fogHazeScale = lerpF(hi.fogHazeScale, lo.fogHazeScale, t);
+    out.fogSunFalloff = lerpF(hi.fogSunFalloff, lo.fogSunFalloff, t);
+    out.fogDistanceScale = lerpF(hi.fogDistanceScale, lo.fogDistanceScale, t);
+    out.fogInScatter = lerpF(hi.fogInScatter, lo.fogInScatter, t);
+    out.carSpecScale = lerpF(hi.carSpecScale, lo.carSpecScale, t);
+    out.found = true;
+    return out;
+}
+
+// Dusk blend factor from sun height (recovered formula):
+// 1 - 4 * (clamp(sunZ, 0.25, 0.5) - 0.25); sunZ >= 0.5 -> 0 (high
+// sun), sunZ <= 0.25 -> 1 (low sun / sunset). NFSMW_DUSK overrides
+// for tuning captures.
+float duskFactorFor(const core::Vec3& sunDir) {
+    float t = 1.0f - 4.0f * (std::clamp(sunDir.z, 0.25f, 0.5f) - 0.25f);
+    if (const char* e = std::getenv("NFSMW_DUSK")) t = std::clamp(std::atof(e), 0.0, 1.0);
+    return t;
+}
+
+}  // namespace
+
 render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDir) {
     static std::optional<render::Atmosphere> cached;
     if (!cached) {
         assets::TimeOfDayPreset preset;
-        if (auto attr = fs.read("GLOBAL/attributes.bin")) preset = assets::loadTimeOfDayPreset(*attr);
+        if (auto attr = fs.read("GLOBAL/attributes.bin")) {
+            if (auto pair = assets::loadTimeOfDayPair(*attr); pair.found) {
+                float dusk = duskFactorFor(sunDir);
+                preset = blendTodPresets(pair.high, pair.low, dusk);
+                core::logInfo(std::format("atmosphere: sunny->dusk_sunny blend {:.2f}", dusk));
+            } else {
+                preset = assets::loadTimeOfDayPreset(*attr);
+            }
+        }
         cached = buildAtmosphere(preset, sunDir);
     }
     return *cached;

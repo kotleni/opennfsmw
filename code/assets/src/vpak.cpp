@@ -385,6 +385,34 @@ std::optional<std::vector<float>> readFloatArrayField(const VpakDb& db, const Co
     if (!v) return std::nullopt;
     return v->numbers;
 }
+
+std::optional<TimeOfDayPreset> readTodPreset(const VpakDb& db, std::uint32_t cls,
+                                             const ClassDef& classDef, std::uint32_t key) {
+    const Collection* coll = findCollection(db, cls, key);
+    if (!coll) return std::nullopt;
+    TimeOfDayPreset out;
+    auto F3 = [&](const char* n, std::array<float, 3>& dst) {
+        auto v = readField(db, *coll, classDef, vltHash(n));
+        if (v && v->numbers.size() >= 3) dst = {v->numbers[0], v->numbers[1], v->numbers[2]};
+    };
+    auto F1 = [&](const char* n, float& dst) {
+        auto v = readField(db, *coll, classDef, vltHash(n));
+        if (v && !v->numbers.empty()) dst = v->numbers[0];
+    };
+    F3("AmbientColour", out.ambient);
+    F3("DiffuseColour", out.diffuse);
+    F3("SpecularColour", out.specular);
+    F3("FogSkyColour", out.fogSky);
+    F3("FogHazeColour", out.fogHaze);
+    F1("FogSkyColourScale", out.fogSkyScale);
+    F1("FogHazeColourScale", out.fogHazeScale);
+    F1("FogSunFalloff", out.fogSunFalloff);
+    F1("FogDistanceScale", out.fogDistanceScale);
+    F1("FogInLightScatter", out.fogInScatter);
+    F1("CarSpecScale", out.carSpecScale);
+    out.found = true;
+    return out;
+}
 }  // namespace
 std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
                                        const std::string& carLowercase) {
@@ -611,38 +639,27 @@ TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData) {
     std::uint32_t cls = vltHash("timeofdaylighting");
     auto classIt = db->classes.find(cls);
     if (classIt == db->classes.end()) return out;
-    auto F3 = [&](const Collection& c, const char* n, std::array<float, 3>& dst) {
-        auto v = readField(*db, c, classIt->second, vltHash(n));
-        if (v && v->numbers.size() >= 3) dst = {v->numbers[0], v->numbers[1], v->numbers[2]};
-    };
-    auto F1 = [&](const Collection& c, const char* n, float& dst) {
-        auto v = readField(*db, c, classIt->second, vltHash(n));
-        if (v && !v->numbers.empty()) dst = v->numbers[0];
-    };
     // Sunset phase of the dry (sunny) family: VLT32("dusk_sunny").
-    // Career start and free roam run at the low-sun blend, whose
-    // derived fog is a pure orange haze (see docs/FORMATS.md).
     constexpr std::uint32_t kDuskSunnyKey = 0xB902CFADu;
-    for (const auto& entry : db->collections) {
-        const Collection& coll = entry.second;
-        if (coll.classKey != cls) continue;
-        TimeOfDayPreset cur;
-        F3(coll, "AmbientColour", cur.ambient);
-        F3(coll, "DiffuseColour", cur.diffuse);
-        F3(coll, "SpecularColour", cur.specular);
-        F3(coll, "FogSkyColour", cur.fogSky);
-        F3(coll, "FogHazeColour", cur.fogHaze);
-        F1(coll, "FogSkyColourScale", cur.fogSkyScale);
-        F1(coll, "FogHazeColourScale", cur.fogHazeScale);
-        F1(coll, "FogSunFalloff", cur.fogSunFalloff);
-        F1(coll, "FogDistanceScale", cur.fogDistanceScale);
-        F1(coll, "FogInLightScatter", cur.fogInScatter);
-        F1(coll, "CarSpecScale", cur.carSpecScale);
-        if (coll.key == kDuskSunnyKey) {
-            cur.found = true;
-            out = cur;
-            break;
-        }
+    if (auto preset = readTodPreset(*db, cls, classIt->second, kDuskSunnyKey)) out = *preset;
+    return out;
+}
+
+TimeOfDayPair loadTimeOfDayPair(std::span<const std::byte> vpakData) {
+    TimeOfDayPair out;
+    auto db = loadVpak(vpakData);
+    if (!db) return out;
+    std::uint32_t cls = vltHash("timeofdaylighting");
+    auto classIt = db->classes.find(cls);
+    if (classIt == db->classes.end()) return out;
+    constexpr std::uint32_t kSunnyKey = 0x3DCFA673u;      // VLT32("sunny"), high-sun root
+    constexpr std::uint32_t kDuskSunnyKey = 0xB902CFADu;  // VLT32("dusk_sunny"), low-sun child
+    auto high = readTodPreset(*db, cls, classIt->second, kSunnyKey);
+    auto low = readTodPreset(*db, cls, classIt->second, kDuskSunnyKey);
+    if (high && low) {
+        out.high = *high;
+        out.low = *low;
+        out.found = true;
     }
     return out;
 }

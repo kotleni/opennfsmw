@@ -34,6 +34,9 @@ render::LightRig gameplayLightRig(const core::Vec3& sunDir);
 
 // Default midday sun direction (time-of-day curve at its midpoint).
 core::Vec3 defaultSunDir();
+// Sun direction for a time-of-day phase p in [0,1] on the recovered
+// sun curve (constants a=3.28, b=0.5; p=0.5 midday, p=1.0 sunset).
+core::Vec3 sunDirForPhase(float phase);
 
 // Process-wide cached atmosphere for the dusk_sunny preset.
 render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDir);

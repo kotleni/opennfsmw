@@ -114,6 +114,16 @@ struct TimeOfDayPreset {
 // Reads the dusk_sunny timeofdaylighting preset (career-start sunset).
 TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData);
 
+// The dry-family high/low preset pair (sunny + dusk_sunny): the
+// runtime blends between them by a dusk factor derived from sun
+// height instead of applying either endpoint raw.
+struct TimeOfDayPair {
+    TimeOfDayPreset high{};
+    TimeOfDayPreset low{};
+    bool found = false;
+};
+TimeOfDayPair loadTimeOfDayPair(std::span<const std::byte> vpakData);
+
 struct VisualTreatment {
     std::array<float, 3> tint{1, 1, 1};
     float colourIntensity = 0.0f;
