@@ -24,6 +24,7 @@ struct WheelGround {
     float driveGrip = 1.0f;
     float rollingResistance = 1.0f;
     float groundFriction = 1.0f;
+    float muTotal = 1.0f;
 };
 
 // Vehicle parameters, filled from the tuning database in drive mode.
@@ -120,7 +121,10 @@ class ArcadeVehicle {
     float speedKmh() const;
     float steerInput() const { return steerSmooth_; }  // smoothed, -1..1 (+ left)
     float driftFactor() const { return driftValue_; }  // 0..1 handbrake-drift state
-    void setPosition(const core::Vec3& position) { state_.position = position; }
+    void setPosition(const core::Vec3& position) {
+        pos3_ += position - state_.position;
+        state_.position = position;
+    }
     // Removes velocity into a wall (outward unit normal, x/y), with a
     // small restitution bounce and tangential scrub.
     void applyWallImpact(const core::Vec2& outwardNormal);
@@ -130,11 +134,13 @@ class ArcadeVehicle {
         bool loaded = false;
         float height = 0;
         core::Vec3 normal{0, 0, 1};
-        float latGrip = 1, drvGrip = 1, rolling = 1, groundFriction = 1;
+        float latGrip = 1, drvGrip = 1, rolling = 1, groundFriction = 1, muTotal = 1;
         float load = 0;
     };
     struct TireContext {
-        core::Vec2 fwd, right, left;
+        std::array<core::Vec3, 4> pointVel{};  // world velocity at each mount
+        std::array<core::Vec3, 4> wheelFwd{};  // steered wheel forward axes (world)
+        std::array<core::Vec3, 4> wheelLat{};  // steered wheel lateral axes (world)
         std::array<Probe, 4> probes;
         float steerL = 0, steerR = 0;
         std::array<float, 4> driveTorque{};
@@ -146,13 +152,15 @@ class ArcadeVehicle {
         float steerIn = 0;
     };
     struct TireResult {
-        core::Vec2 force;
-        float yawTorque = 0;
+        std::array<core::Vec3, 4> forces{};  // world tire forces per wheel
     };
     TireResult computeTireForces(float dt, const TireContext& ctx);
-    void computeSuspensionLoads(float dt, std::array<Probe, 4>& probes, float downforce,
-                                float transferLongAxle,
-                                const std::array<float, 2>& latTransferAxle);
+    // Fills probes[i].load and returns per-wheel suspension force vectors
+    // (world, along body up) for loaded wheels.
+    std::array<core::Vec3, 4> computeSuspensionLoads(float dt, std::array<Probe, 4>& probes,
+                                                     const std::array<core::Vec3, 4>& mountWorld,
+                                                     const core::Vec3& up, float& maxDropOut);
+    void stepRigidBody(float dt, const core::Vec3& forceWorld, const core::Vec3& torqueWorld);
     void computeDerived();
     float torqueFtLb(float rpm) const;
     float curveLookup(const std::vector<float>& points, float x, float lo, float hi) const;
@@ -160,6 +168,15 @@ class ArcadeVehicle {
 
     VehicleState state_{};
     VehicleParams params_{};
+    // 6-DOF rigid-body state (authoritative; VehicleState fields are
+    // derived from it each step for rendering/compat).
+    std::array<float, 4> quat_{0, 0, 0, 1};  // x,y,z,w; body->world
+    core::Vec3 angVel_{};                    // body-frame angular velocity
+    core::Vec3 vel3_{};                      // world linear velocity
+    core::Vec3 pos3_{};                      // world CG position
+    core::Vec3 inertia_{1, 1, 1};            // body-frame principal moments
+    float cgHeight_ = 0.4f;                  // CG height above ground at rest
+    int prevGroundedCount_ = 0;
     std::array<float, 2> wheelRadius_{0.33f, 0.33f};
     std::array<float, 4> armF_{};  // forward offset of wheels FL, FR, RL, RR
     std::array<float, 4> armR_{};  // right offset of wheels

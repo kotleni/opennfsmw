@@ -68,22 +68,17 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
     float driftIndex = driftValue_ * (0.7f + 0.3f * slipFactor);
     float rearDriftFriction = tableLookup(kDriftRear, 10, driftIndex, 0.0f, 1.0f);
 
-    // Per-wheel tire forces.
-    core::Vec2 totalForce{0, 0};
-    float yawTorque = 0.0f;
+    // Per-wheel tire forces (world-frame forces returned to caller,
+    // which accumulates torques about the CG).
+    TireResult result;
     for (int i = 0; i < 4; ++i) {
         int axle = i < 2 ? 0 : 1;
         float radius = wheelRadius_[axle];
-        float rF = armF_[i] - cgF_, rR = armR_[i];
-        core::Vec2 rWorld{ctx.fwd.x * rF + ctx.right.x * rR, ctx.fwd.y * rF + ctx.right.y * rR};
-        core::Vec2 pointVel{state_.velocity.x - state_.yawVelocity * rWorld.y,
-                            state_.velocity.y + state_.yawVelocity * rWorld.x};
-        float wheelSteer = axle == 0 ? (i == 0 ? ctx.steerL : ctx.steerR) : 0.0f;
-        core::Vec2 wFwd{ctx.fwd.x * std::cos(wheelSteer) + ctx.left.x * std::sin(wheelSteer),
-                        ctx.fwd.y * std::cos(wheelSteer) + ctx.left.y * std::sin(wheelSteer)};
-        core::Vec2 wLat{-wFwd.y, wFwd.x};
-        float fwdVel = pointVel.x * wFwd.x + pointVel.y * wFwd.y;
-        float latVel = pointVel.x * wLat.x + pointVel.y * wLat.y;
+        const core::Vec3& pointVel = ctx.pointVel[i];
+        const core::Vec3& wFwd = ctx.wheelFwd[i];
+        const core::Vec3& wLat = ctx.wheelLat[i];
+        float fwdVel = pointVel.x * wFwd.x + pointVel.y * wFwd.y + pointVel.z * wFwd.z;
+        float latVel = pointVel.x * wLat.x + pointVel.y * wLat.y + pointVel.z * wLat.z;
         float brakeSpec = params_.brakes[axle] * kFtLb * 4.0f;
         // Same per-wheel scale as the service brakes: strong enough to
         // lock at parking speeds, but rolling (with slip) at speed so
@@ -193,7 +188,8 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
             stretched = true;
         }
         float driftFriction = rear ? rearDriftFriction : 1.0f;
-        float maxF = load * params_.staticGrip[axle] * ctx.tractionBoost * driftFriction * pilot;
+        float muTotal = std::clamp(ctx.probes[i].muTotal, 0.05f, 2.0f);
+        float maxF = load * muTotal * params_.staticGrip[axle] * driftFriction * pilot;
         if (rear && !ctx.handbrake) {
             float boost =
                 std::min(std::abs(bodySlipRad) * ctx.yawLimit * ctx.bodySpeed / 30.0f, 0.35f);
@@ -246,13 +242,21 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
             if (wheelAv_[i] == 0.0f) avSign_[i] = 0;
             if (std::abs(wheelAv_[i]) > 1e-6f) avSign_[i] = wheelAv_[i] > 0 ? 1 : -1;
         }
-        core::Vec2 force{wLat.x * fy + wFwd.x * fx, wLat.y * fy + wFwd.y * fx};
-        totalForce.x += force.x;
-        totalForce.y += force.y;
-        yawTorque += rWorld.x * force.y - rWorld.y * force.x;
+        // Tire forces act in the ground plane: project wheel axes onto
+        // the contact normal plane (prevents roll feedback at angle).
+        {
+            core::Vec3 n = ctx.probes[i].normal;
+            core::Vec3 fDir = wFwd - n * core::dot(wFwd, n);
+            core::Vec3 lDir = wLat - n * core::dot(wLat, n);
+            float fl = std::sqrt(core::dot(fDir, fDir));
+            float ll = std::sqrt(core::dot(lDir, lDir));
+            if (fl > 1e-6f) fDir = fDir * (1.0f / fl);
+            if (ll > 1e-6f) lDir = lDir * (1.0f / ll);
+            result.forces[i] = fDir * fx + lDir * fy;
+        }
     }
 
-    return TireResult{totalForce, yawTorque};
+    return result;
 }
 
 }  // namespace nfsmw::game

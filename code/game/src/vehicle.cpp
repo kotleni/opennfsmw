@@ -29,6 +29,15 @@ float tableLookup(const float* values, int count, float x, float lo, float hi) {
     return lerpF(values[i], values[std::min(i + 1, count - 1)], t);
 }
 
+// Body basis vectors (fwd, left, up) in world from quaternion (x,y,z,w).
+std::array<core::Vec3, 3> quatBasis(const std::array<float, 4>& q) {
+    float x = q[0], y = q[1], z = q[2], w = q[3];
+    core::Vec3 bx{1.0f - 2.0f * (y * y + z * z), 2.0f * (x * y + z * w), 2.0f * (x * z - y * w)};
+    core::Vec3 by{2.0f * (x * y - z * w), 1.0f - 2.0f * (x * x + z * z), 2.0f * (y * z + x * w)};
+    core::Vec3 bz{2.0f * (x * z + y * w), 2.0f * (y * z - x * w), 1.0f - 2.0f * (x * x + y * y)};
+    return {bx, by, bz};
+}
+
 std::array<float, 2> calcSplit(float bias, float factor, float w0, float w1, bool has0, bool has1) {
     if (!has0 || !has1 || factor <= 0.0f) return {bias, 1.0f - bias};
     float a0 = w0 * (1.0f - bias), a1 = w1 * bias;
@@ -43,35 +52,39 @@ std::array<float, 2> calcSplit(float bias, float factor, float w0, float w1, boo
 void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& groundAt) {
     if (dt <= 0.0f) return;
     if (shiftUp_.empty()) computeDerived();
+    // Rigid-body basis and synced planar state for the legacy 2D paths
+    // (steering tables, drivetrain) below.
+    auto basis = quatBasis(quat_);
+    core::Vec3 fwd3 = basis[0], left3 = basis[1], up3 = basis[2];
+    state_.velocity = {vel3_.x, vel3_.y};
+    state_.yaw = std::atan2(fwd3.y, fwd3.x);
     const float cy = std::cos(state_.yaw), sy = std::sin(state_.yaw);
     const core::Vec2 fwd{cy, sy};
-    const core::Vec2 right{sy, -cy};
-    const core::Vec2 left{-sy, cy};
-    auto bodyPoint = [&](float fOff, float rOff, float& wx, float& wy) {
-        wx = state_.position.x + fwd.x * fOff + right.x * rOff;
-        wy = state_.position.y + fwd.y * fOff + right.y * rOff;
-    };
-    // Ground probes at the current pose. Window: lagged ground plane, widened past travel.
-    std::array<Probe, 4> probes;
-    int groundedCount = 0;
-    float gAbs = std::abs(params_.gravity);
-    float biasFrac = params_.frontWeightBias * 0.01f;
-    float meanArmF = 0.25f * (armF_[0] + armF_[1] + armF_[2] + armF_[3]);
-    float meanArmR = 0.25f * (armR_[0] + armR_[1] + armR_[2] + armR_[3]);
-    auto planeRefZ = [&](int i) {
-        float sF = planeGradX_ * cy + planeGradY_ * sy;
-        float sR = planeGradX_ * sy - planeGradY_ * cy;
-        return state_.position.z + sF * (armF_[i] - meanArmF) + sR * (armR_[i] - meanArmR);
-    };
+    core::Vec3 omegaWorld = fwd3 * angVel_.x + left3 * angVel_.y + up3 * angVel_.z;
+    // Wheel mounts in world space (CG-relative body frame: x fwd, y left).
+    std::array<core::Vec3, 4> mountLocal{};
+    std::array<core::Vec3, 4> mountWorld{};
     for (int i = 0; i < 4; ++i) {
         int axle = i < 2 ? 0 : 1;
-        float wx, wy;
-        bodyPoint(armF_[i], armR_[i], wx, wy);
-        float refZ = planeRefZ(i);
-        auto g = groundAt(wx, wy, refZ + 0.75f);
+        mountLocal[i] = {armF_[i] - cgF_, -armR_[i], -(cgHeight_ - wheelRadius_[axle])};
+        mountWorld[i] =
+            pos3_ + fwd3 * mountLocal[i].x + left3 * mountLocal[i].y + up3 * mountLocal[i].z;
+    }
+    // Ground probes at the mounts; contact gate on alignment + compression
+    // window along body up (binary suspension step).
+    std::array<Probe, 4> probes;
+    int groundedCount = 0;
+    for (int i = 0; i < 4; ++i) {
+        int axle = i < 2 ? 0 : 1;
+        auto g = groundAt(mountWorld[i].x, mountWorld[i].y, mountWorld[i].z + 0.75f);
+        if (!g) continue;
+        float alignDot = core::dot(up3, g->normal);
+        if (alignDot <= 0.2f) continue;
+        core::Vec3 groundPt{mountWorld[i].x, mountWorld[i].y, g->height};
+        float dist = core::dot(mountWorld[i] - groundPt, up3);
         float travelM = params_.travel[axle] * kInch;
-        if (!g || g->normal.z <= 0.2f) continue;
-        if (g->height > refZ + 0.75f || g->height < refZ - (travelM + 0.45f)) continue;
+        float cRaw = suspC0_[axle] + wheelRadius_[axle] - dist;
+        if (cRaw <= -0.45f || cRaw > suspC0_[axle] + travelM + 0.75f) continue;
         probes[i] = {true,
                      g->height,
                      g->normal,
@@ -79,14 +92,19 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
                      g->driveGrip,
                      g->rollingResistance,
                      g->groundFriction,
+                     g->muTotal,
                      0};
         ++groundedCount;
     }
+    // Landing: halve pitch/roll rates on first contact after airborne.
+    if (prevGroundedCount_ == 0 && groundedCount > 0) {
+        angVel_.x *= 0.5f;
+        angVel_.y *= 0.5f;
+    }
     state_.wheelsOnGround = groundedCount;
-    float fwdSpeed = state_.velocity.x * fwd.x + state_.velocity.y * fwd.y;
-    float latSpeedBody = state_.velocity.x * left.x + state_.velocity.y * left.y;
-    float bodySpeed =
-        std::sqrt(state_.velocity.x * state_.velocity.x + state_.velocity.y * state_.velocity.y);
+    float fwdSpeed = core::dot(vel3_, fwd3);
+    float latSpeedBody = core::dot(vel3_, left3);
+    float bodySpeed = std::sqrt(vel3_.x * vel3_.x + vel3_.y * vel3_.y);
     float absSpeed = std::abs(fwdSpeed);
 
     // Speed-dependent grip boost for the tire forces, with downforce.
@@ -130,6 +148,25 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     maxSteerDeg *=
         tableLookup(kRangeCoef, 6, std::abs(steerIn), 0.0f, 1.0f) * params_.steeringFactor;
     maxSteerDeg = std::min(maxSteerDeg, 45.0f);
+    // Front-slip limiter: once a front tire is saturated (slip beyond
+    // ~8deg), cap the allowed steer range by the other front wheel's
+    // slip magnitude (+margin), so demanded yaw stays within what the
+    // axle can deliver (binary 0x68e9e0).
+    if (std::abs(steerIn) > 0.01f) {
+        auto frontSlipDeg = [&](int i) {
+            core::Vec3 r = mountWorld[i] - pos3_;
+            core::Vec3 pv = vel3_ + core::cross(omegaWorld, r);
+            float fv = core::dot(pv, fwd3);
+            float lv = core::dot(pv, left3);
+            return std::abs(std::atan2(lv, std::abs(fv))) * 57.29578f;
+        };
+        float slipL = frontSlipDeg(0), slipR = frontSlipDeg(1);
+        float slipMax = std::max(slipL, slipR);
+        if (slipMax > 8.0f) {
+            float other = slipL > slipR ? slipR : slipL;
+            maxSteerDeg = std::min(maxSteerDeg, other + 2.0f);
+        }
+    }
     float steerRadTarget = steerIn * maxSteerDeg * 0.01745329f;
     // Counter-steer assist: blend target toward steerIn*60deg by the
     // drift state (binary dispatcher 0x69e820 step 4).
@@ -170,19 +207,9 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
             : tableLookup(params_.yawControl.data(), static_cast<int>(params_.yawControl.size()),
                           rSpeed, 0.0f, 1.0f);
 
-    float cgHeight =
-        params_.rideHeight[0] * kInch * 0.5f + params_.rideHeight[1] * kInch * 0.5f + 0.25f;
-    float transferN =
-        params_.massKg * accelLongPrev_ * cgHeight / std::max(params_.wheelBase, 0.1f);
-    // Lateral transfer from last step's lateral acceleration: turning
-    // left loads the right-hand wheels (armR positive side).
-    std::array<float, 2> latTransferAxle{0.0f, 0.0f};
-    for (int a = 0; a < 2; ++a) {
-        float axleMass = params_.massKg * (a == 0 ? biasFrac : 1.0f - biasFrac);
-        latTransferAxle[a] =
-            axleMass * accelLatPrev_ * cgHeight / std::max(params_.trackWidth[a], 0.1f);
-    }
-    computeSuspensionLoads(dt, probes, downforce, transferN, latTransferAxle);
+    float maxDrop = 0.0f;
+    std::array<core::Vec3, 4> suspForces =
+        computeSuspensionLoads(dt, probes, mountWorld, up3, maxDrop);
 
     // Engine and drivetrain tick (reads previous-step wheel speeds).
     int gear = state_.gear;
@@ -359,9 +386,13 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     }
 
     TireContext ctx;
-    ctx.fwd = fwd;
-    ctx.right = right;
-    ctx.left = left;
+    for (int i = 0; i < 4; ++i) {
+        float steerI = i < 2 ? (i == 0 ? steerL : steerR) : 0.0f;
+        core::Vec3 r = mountWorld[i] - pos3_;
+        ctx.pointVel[i] = vel3_ + core::cross(omegaWorld, r);
+        ctx.wheelFwd[i] = fwd3 * std::cos(steerI) + left3 * std::sin(steerI);
+        ctx.wheelLat[i] = fwd3 * (-std::sin(steerI)) + left3 * std::cos(steerI);
+    }
     ctx.probes = probes;
     ctx.steerL = steerL;
     ctx.steerR = steerR;
@@ -379,23 +410,30 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
     ctx.steerIn = steerIn;
     TireResult tireResult = computeTireForces(dt, ctx);
     state_.wheelSpeed = wheelAv_;
-    core::Vec2 totalForce = tireResult.force;
-    float yawTorque = tireResult.yawTorque;
 
-    // Aerodynamic drag (doubled off throttle), applied at the body.
+    // Accumulate world forces/torques about the CG: gravity, aero drag
+    // and downforce at CG, suspension + tire patch forces at mounts.
+    core::Vec3 forceW{0, 0, params_.massKg * params_.gravity};
+    core::Vec3 torqueW{};
+    for (int i = 0; i < 4; ++i) {
+        core::Vec3 rMount = mountWorld[i] - pos3_;
+        forceW += suspForces[i];
+        torqueW += core::cross(rMount, suspForces[i]);
+    }
+    for (int i = 0; i < 4; ++i) {
+        core::Vec3 contact{mountWorld[i].x, mountWorld[i].y,
+                           probes[i].loaded ? probes[i].height : mountWorld[i].z};
+        core::Vec3 rContact = contact - pos3_;
+        forceW += tireResult.forces[i];
+        torqueW += core::cross(rContact, tireResult.forces[i]);
+    }
     float dragCoef = bodySpeed * params_.dragCoefficient * (2.0f - throttle);
-    totalForce.x -= state_.velocity.x * dragCoef;
-    totalForce.y -= state_.velocity.y * dragCoef;
+    forceW += vel3_ * (-dragCoef);
+    forceW += up3 * (-downforce);
 
-    // Yaw comes from the tire yaw torque, scaled by the tuning
-    // yaw-speed value applied to that torque component, plus a
-    // minimal yaw-rate damping scaled by the yaw-control lookup.
-    // Without the damping a handbrake turn rotates without bound
-    // once the rear tires saturate; the gain stays small so normal
-    // cornering yaw is tire-driven.
-    // Conditional counter-yaw damper (binary 0x6a9760 simplified):
-    // active only while yaw and slip disagree, ramped by a timer
-    // (+8/s engaging, -2/s decaying), speed/slip gated.
+    // Conditional counter-yaw damper (binary 0x6a9760 simplified) as a
+    // body-z torque: active only while yaw and slip disagree, ramped
+    // by a timer (+8/s engaging, -2/s decaying), speed/slip gated.
     static constexpr float kYawDamp = 2.5f;
     float bodySlipRad = fwdSpeed > 1.0f ? std::atan2(latSpeedBody, fwdSpeed) : 0.0f;
     bool yawAssistCond =
@@ -404,52 +442,54 @@ void ArcadeVehicle::update(float dt, const VehicleInput& input, const GroundFn& 
                                     : std::max(yawAssistTimer_ - 2.0f * dt, 0.0f);
     float yawDamp =
         kYawDamp * yawLimit * yawAssistTimer_ * ramp01(std::abs(bodySlipRad), 0.209f, 0.5236f);
-    float yawAccel = params_.yawSpeed * yawTorque / yawInertia_ - yawDamp * state_.yawVelocity;
-    state_.yawVelocity += yawAccel * dt;
-    state_.yaw += state_.yawVelocity * dt;
-    core::Vec2 accel{totalForce.x / params_.massKg, totalForce.y / params_.massKg};
-    float accelBlend = 1.0f - std::exp(-dt / 0.12f);
-    accelLongPrev_ += ((accel.x * fwd.x + accel.y * fwd.y) - accelLongPrev_) * accelBlend;
-    accelLatPrev_ += ((accel.x * left.x + accel.y * left.y) - accelLatPrev_) * accelBlend;
-    state_.velocity.x += accel.x * dt;
-    state_.velocity.y += accel.y * dt;
-    state_.position.x += state_.velocity.x * dt;
-    state_.position.y += state_.velocity.y * dt;
+    torqueW += up3 * (-(yawDamp * inertia_.z * angVel_.z));
 
-    // Vertical: follow the average loaded wheel surface, else fall.
-    float travelStep =
-        std::sqrt(state_.velocity.x * state_.velocity.x + state_.velocity.y * state_.velocity.y) *
-        dt;
-    float sumH = 0.0f;
-    int cnt = 0;
-    const float ncy = std::cos(state_.yaw), nsy = std::sin(state_.yaw);
-    for (int i = 0; i < 4; ++i) {
-        int axle = i < 2 ? 0 : 1;
-        float wx = state_.position.x + ncy * armF_[i] + nsy * armR_[i];
-        float wy = state_.position.y + nsy * armF_[i] - ncy * armR_[i];
-        float refZ = planeRefZ(i);
-        auto g = groundAt(wx, wy, refZ + 0.75f + travelStep);
-        float travelM = params_.travel[axle] * kInch;
-        if (!g || g->normal.z <= 0.2f) continue;
-        if (g->height > refZ + 0.75f + travelStep) continue;
-        if (g->height < refZ - (travelM + 0.45f)) continue;
-        sumH += g->height;
-        ++cnt;
+    stepRigidBody(dt, forceW, torqueW);
+
+    // Bottoming: lift the body out of over-compression (positional).
+    if (maxDrop > 0.0f) {
+        pos3_ += up3 * maxDrop;
+        float vn = core::dot(vel3_, up3);
+        if (vn < 0.0f) vel3_ += up3 * (-vn);
     }
-    if (cnt > 0) {
-        float targetZ = sumH / static_cast<float>(cnt);
-        float errZ = targetZ - state_.position.z;
-        float prevZ = state_.position.z;
-        float stepZ = std::abs(errZ) > 0.35f ? errZ : errZ * (1.0f - std::exp(-dt / 0.05f));
-        state_.position.z += stepZ;
-        state_.verticalVelocity =
-            dt > 0 ? std::clamp((state_.position.z - prevZ) / dt, -60.0f, 60.0f) : 0.0f;
-        state_.grounded = true;
-    } else {
-        state_.verticalVelocity = std::max(state_.verticalVelocity - gAbs * dt, -60.0f);
-        state_.position.z += state_.verticalVelocity * dt;
-        state_.grounded = false;
-        if (state_.position.z < -100.0f) state_.fellOut = true;
+    prevGroundedCount_ = groundedCount;
+
+    // Sync derived planar state for rendering/UI consumers.
+    auto basis2 = quatBasis(quat_);
+    state_.position = pos3_ - basis2[2] * cgHeight_;
+    state_.velocity = {vel3_.x, vel3_.y};
+    state_.verticalVelocity = vel3_.z;
+    state_.yaw = std::atan2(basis2[0].y, basis2[0].x);
+    state_.pitchRad = std::asin(std::clamp(basis2[0].z, -1.0f, 1.0f));
+    state_.rollRad = std::atan2(basis2[1].z, basis2[2].z);
+    state_.yawVelocity = angVel_.z;
+    state_.grounded = groundedCount > 0;
+    if (state_.position.z < -100.0f) state_.fellOut = true;
+}
+
+void ArcadeVehicle::stepRigidBody(float dt, const core::Vec3& forceWorld,
+                                  const core::Vec3& torqueWorld) {
+    auto basis = quatBasis(quat_);
+    core::Vec3 tauBody{core::dot(basis[0], torqueWorld), core::dot(basis[1], torqueWorld),
+                       core::dot(basis[2], torqueWorld)};
+    core::Vec3 iw{inertia_.x * angVel_.x, inertia_.y * angVel_.y, inertia_.z * angVel_.z};
+    core::Vec3 gyro = core::cross(angVel_, iw);
+    angVel_.x += (tauBody.x - gyro.x) / std::max(inertia_.x, 1e-6f) * dt;
+    angVel_.y += (tauBody.y - gyro.y) / std::max(inertia_.y, 1e-6f) * dt;
+    angVel_.z += (tauBody.z - gyro.z) / std::max(inertia_.z, 1e-6f) * dt;
+    vel3_ += forceWorld * (dt / std::max(params_.massKg, 1.0f));
+    pos3_ += vel3_ * dt;
+    core::Vec3 omW = basis[0] * angVel_.x + basis[1] * angVel_.y + basis[2] * angVel_.z;
+    core::Quat omegaQ{omW.x, omW.y, omW.z, 0.0f};
+    core::Quat q{quat_[0], quat_[1], quat_[2], quat_[3]};
+    core::Quat dq = omegaQ * q;
+    quat_ = {(q.x + 0.5f * dt * dq.x), (q.y + 0.5f * dt * dq.y), (q.z + 0.5f * dt * dq.z),
+             (q.w + 0.5f * dt * dq.w)};
+    float len = std::sqrt(quat_[0] * quat_[0] + quat_[1] * quat_[1] + quat_[2] * quat_[2] +
+                          quat_[3] * quat_[3]);
+    if (len > 1e-9f) {
+        float inv = 1.0f / len;
+        quat_ = {quat_[0] * inv, quat_[1] * inv, quat_[2] * inv, quat_[3] * inv};
     }
 }
 

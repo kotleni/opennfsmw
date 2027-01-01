@@ -48,6 +48,20 @@ void ArcadeVehicle::computeDerived() {
     float dFront = frontF - cgF_, dRear = cgF_ - rearF;
     yawInertia_ = std::max(
         params_.massKg * 1.1f * (bias * dFront * dFront + (1.0f - bias) * dRear * dRear), 1.0f);
+    // CG height at rest and box-formula principal inertias, scaled so
+    // the yaw axis matches the legacy yawInertia_ tuning exactly.
+    cgHeight_ = (params_.rideHeight[0] + params_.rideHeight[1]) * 0.5f * kInch + 0.25f;
+    {
+        float len = params_.wheelBase * 1.38f;
+        float wid = (params_.trackWidth[0] + params_.trackWidth[1]) * 0.5f + 0.25f;
+        float hei = 1.35f;
+        float m = params_.massKg;
+        float ix = m * (wid * wid + hei * hei) / 6.0f;
+        float iy = m * (len * len + hei * hei) / 6.0f;
+        float iz = m * (len * len + wid * wid) / 6.0f;
+        float scale = iz > 1e-6f ? yawInertia_ / iz : 1.0f;
+        inertia_ = {ix * scale, iy * scale, iz * scale};
+    }
     // Suspension rates and the static compression per wheel solving
     // (1 + c*prog)*k*c = static axle load per wheel (stable quadratic).
     float gAbs = std::abs(params_.gravity);
@@ -129,9 +143,15 @@ void ArcadeVehicle::setParams(const VehicleParams& params) {
 }
 
 void ArcadeVehicle::reset(const core::Vec3& position, float yaw) {
+    if (shiftUp_.empty()) computeDerived();
     state_ = {};
     state_.position = position;
     state_.yaw = yaw;
+    quat_ = {0.0f, 0.0f, std::sin(yaw * 0.5f), std::cos(yaw * 0.5f)};
+    angVel_ = {};
+    vel3_ = {};
+    pos3_ = position + core::Vec3{0, 0, cgHeight_};
+    prevGroundedCount_ = 0;
     state_.gear = params_.gearRatios.size() > 2 ? 2 : 1;
     state_.rpm = params_.idleRpm;
     omega_ = params_.idleRpm * kRadPerRpm;
@@ -190,6 +210,8 @@ void ArcadeVehicle::applyWallImpact(const core::Vec2& outwardNormal) {
     float bounce = -vn * params_.wallRestitution;
     state_.velocity.x = tx * scrub + n.x * bounce;
     state_.velocity.y = ty * scrub + n.y * bounce;
+    vel3_.x = state_.velocity.x;
+    vel3_.y = state_.velocity.y;
 }
 
 }  // namespace nfsmw::game

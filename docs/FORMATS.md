@@ -356,18 +356,22 @@ per-surface coefficients x4/x10 are brake torques); counter-steer
 assist blends the steer target toward steerIn*60deg by the drift
 factor; yaw damping is conditional (yaw*slip state machine with
 timer ramps +8/s/-2/s), not constant. Still approximated/deferred:
-full 6-DOF rigid-body pitch/roll (ours is kinematic attitude),
 left/right torque-split feedback, clutch approach-rate model,
-front-slip steering limiter, landing angular halving (needs the
-rigid body), and the full drift-assist state machines.
+and the full drift-assist state machines. The vehicle core is now
+a 6-DOF rigid body (quaternion orientation, box-formula inertia,
+pose-derived suspension compression, patch-force torques, landing
+pitch/roll halving, bottoming lift); the ellipse cap uses a
+per-surface mu_total (simsurface Vector4[0]) x STATIC_GRIP with no
+traction boost, which also removed the steady-state rollover the
+planar model exhibited at full lock.
 
 Binary analysis (patched image, semantic findings only): the
 original per-step suspension behavior probes each wheel along its
 axis, derives compression from suspension length along the tilted
 axis (deepest over-extension lifts the body), applies progressive
 spring + asymmetric damper with flat-saturating digression and
-total-force blow-out near 1x vehicle weight, scales tire load by a
-tilt factor, and sums forces/torques about the body origin with
+damper-only blow-out at mass*g*tuning past the threshold, scales
+tire load by clamp(4*align-3, 0.3, inf), and sums forces/torques about the body origin with
 the up-axis torque component scaled by a tuning field. Lock is set
 upstream by a speed-sensitive limiter (tables over 0..160 mph) and
 tires saturate naturally; there is no kinematic steering cap and

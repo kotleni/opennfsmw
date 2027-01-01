@@ -232,6 +232,7 @@ void DriveController::step(const platform::IWindow& window, float dt) {
                         out.driveGrip = it->second.driveGrip;
                         out.rollingResistance = it->second.rollingResistance;
                         out.groundFriction = it->second.groundFriction;
+                        out.muTotal = it->second.muTotal;
                     }
                     return out;
                 }
