@@ -69,6 +69,7 @@ class DriveHud {
     std::uint64_t chopshopIconTex_ = 0;
     std::vector<assets::MinimapPoiPos> pois_;
     std::uint64_t minimapCanvasTex_ = 0;
+    std::uint64_t minimapSheetTex_ = 0;  // assembled MINI_MAP.BIN sheet (preferred)
     std::uint64_t roadDisc_ = 0;
     core::Vec3 canvasCentre_{};
     bool canvasReady_ = false;

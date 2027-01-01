@@ -3,9 +3,11 @@
 #include <app/drive_hud.hpp>
 #include <assets/texture.hpp>
 #include <cmath>
+#include <cstring>
 #include <core/log.hpp>
 #include <format>
 #include <fs/archive.hpp>
+#include <fs/jdlz.hpp>
 #include <numbers>
 
 namespace nfsmw::app {
@@ -231,6 +233,47 @@ bool DriveHud::init(fs::IFileSystem& fs, render::IRenderer& renderer, float redl
         roadDisc_ = renderer.uploadMesh(discMesh());
         gaugeReady_ = unitQuad_ != 0 && needleQuad_ != 0 && discQuad_ != 0 && fillDisc_ != 0;
     }
+    // Assembled whole-world minimap sheet from MINI_MAP.BIN: 64
+    // 128x128 DXT3 chops (JDLZ leaves), 1024x1024 px over 6660 m,
+    // centre render (2100, 1725), north-up. Sampled as a panned
+    // window around the player; collision canvas is the fallback.
+    if (auto mmArc = fs::openArchive(fs, "TRACKS/L2RA/MINI_MAP.BIN")) {
+        constexpr int kSheetBlocks = 256;  // 1024px / 4px blocks
+        std::vector<std::byte> sheet(static_cast<size_t>(kSheetBlocks * kSheetBlocks * 16));
+        int chop = 0;
+        bool ok = true;
+        for (size_t i = 0; i < mmArc->entries().size() && ok; ++i) {
+            if ((mmArc->entries()[i].typeId & 0x7fffffffu) != 0x3A100u) continue;
+            auto leaf = mmArc->read(i);
+            auto raw = leaf ? fs::decompressJdlz(*leaf) : std::nullopt;
+            if (!raw || raw->size() < 768 + 16384) {
+                ok = false;
+                break;
+            }
+            const std::byte* src = raw->data() + 768;
+            int r = chop / 8, c = chop % 8;
+            for (int by = 0; by < 32; ++by) {
+                for (int bx = 0; bx < 32; ++bx) {
+                    size_t srcAt = static_cast<size_t>((by * 32 + bx) * 16);
+                    size_t dstAt = static_cast<size_t>(((r * 32 + by) * kSheetBlocks + (c * 32 + bx)) * 16);
+                    std::memcpy(sheet.data() + dstAt, src + srcAt, 16);
+                }
+            }
+            ++chop;
+        }
+        if (ok && chop == 64) {
+            render::TextureData tex;
+            tex.width = 1024;
+            tex.height = 1024;
+            tex.format = render::TextureFormat::Dxt3;
+            tex.hasAlpha = false;
+            tex.pixels = std::move(sheet);
+            minimapSheetTex_ = renderer.uploadTexture(tex);
+            core::logInfo("drive hud: minimap sheet loaded (1024x1024, 6660 m span)");
+        } else {
+            core::logWarn("drive hud: minimap sheet assembly failed, collision canvas fallback");
+        }
+    }
     if (!gaugeReady_) core::logWarn("drive hud: gauge textures unavailable, text-only HUD");
     else
         core::logInfo(std::format("drive hud: gauges ready (lines {}, minimap {})", linesPrefix,
@@ -340,7 +383,26 @@ void DriveHud::updateMinimap(
     render::IRenderer& renderer, const assets::CollisionWorld* world,
     const std::unordered_map<std::uint32_t, assets::SimSurface>& surfaces,
     const core::Vec3& playerPos) {
-    if (!world || roadDisc_ == 0) return;
+    if (roadDisc_ == 0) return;
+    if (minimapSheetTex_ != 0) {
+        constexpr float kSheetSpanM = 6660.0f;
+        constexpr float kDisplaySpanM = 256.0f;
+        const float pxPerM = 1024.0f / kSheetSpanM;
+        float playerPx = 512.0f + (playerPos.x - 2100.0f) * pxPerM;
+        float playerPy = 512.0f + (1725.0f - playerPos.y) * pxPerM;
+        float winHalfPx = kDisplaySpanM * 0.5f * pxPerM;
+        playerPx = std::clamp(playerPx, winHalfPx, 1024.0f - winHalfPx);
+        playerPy = std::clamp(playerPy, winHalfPx, 1024.0f - winHalfPx);
+        render::MeshData mesh = discMesh();
+        const float uvScale = (kDisplaySpanM / kSheetSpanM);
+        for (size_t i = 0; i < mesh.positions.size(); ++i) {
+            mesh.uvs[i] = {(playerPx / 1024.0f) + mesh.positions[i].x * uvScale,
+                           (playerPy / 1024.0f) + mesh.positions[i].y * uvScale};
+        }
+        renderer.updateMesh(roadDisc_, mesh);
+        return;
+    }
+    if (!world) return;
     constexpr float kCanvasSpan = 384.0f;  // metres across the 256px canvas
     constexpr float kDisplaySpan = 256.0f; // metres across the disc
     constexpr int kCanvas = 512;
@@ -611,7 +673,9 @@ void DriveHud::draw(render::IRenderer& renderer, float aspect, const DriveHudSta
         const float mx = -kCx, my = kCy;
         core::Mat4 mapModel = core::Mat4::translation({mx, my, zOf()}) * scaleMat(136, 136, 1);
         drawMeshAt(discQuad_, minimapTex_, mapModel, {0.02f, 0.02f, 0.02f});
-        if (canvasReady_)
+        if (minimapSheetTex_ != 0)
+            drawMeshAt(roadDisc_, minimapSheetTex_, mapModel, {1, 1, 1});
+        else if (canvasReady_)
             drawMeshAt(roadDisc_, minimapCanvasTex_, mapModel, {1, 1, 1});
         quadAt(unitQuad_, backing2Tex_, mx, my, 142, 140, 0, {0.45f, 0.38f, 0.28f});
         quadAt(unitQuad_, backing2Tex_, mx, my, 142, 140, 180, {0.45f, 0.38f, 0.28f});
