@@ -90,11 +90,39 @@ bool skidIsLoose(std::uint32_t hash,
            (it->second.lateralGrip < 0.8f || it->second.rollingResistance > 2.0f);
 }
 
+// Bank loops are mastered hot (decoded engine layers measure RMS
+// 0.50..0.72 at full scale). Scale samples so each loop reaches the
+// same RMS (peak-capped) before encoding; the drive volume mapping
+// then stays layer-independent and cannot clip at sane gains.
+void normalizeLoopToRms(assets::DecodedAudio& sound, double targetRms, double peakCap) {
+    if (sound.samples.empty()) return;
+    double peak = 0.0, sumSq = 0.0;
+    for (std::int16_t v : sound.samples) {
+        peak = std::max(peak, std::abs(static_cast<double>(v)));
+        sumSq += static_cast<double>(v) * static_cast<double>(v);
+    }
+    double rms = std::sqrt(sumSq / static_cast<double>(sound.samples.size()));
+    if (rms <= 0.0 || peak <= 0.0) return;
+    double scale = std::min(targetRms * 32768.0 / rms, peakCap * 32768.0 / peak);
+    scale = std::clamp(scale, 0.05, 4.0);
+    for (std::int16_t& v : sound.samples) {
+        double scaled = std::clamp(static_cast<double>(v) * scale, -32767.0, 32767.0);
+        v = static_cast<std::int16_t>(std::lround(scaled));
+    }
+}
+
+std::vector<std::byte> encodeNormalizedLoop(const assets::DecodedAudio& sound, double targetRms,
+                                            double peakCap) {
+    assets::DecodedAudio copy = sound;
+    normalizeLoopToRms(copy, targetRms, peakCap);
+    return assets::encodeWavPcm16(copy);
+}
+
 // Decodes one looped sound out of an ABK bank (EA-XA to PCM, wrapped
 // as WAV for the backend). The bank's AEMS crossfade graph is not
-// reproduced; the selected sound loops at the drive pitch mapping.
+// reproduced; RMS normalization keeps loudness sane instead.
 void loadDriveLoop(fs::IFileSystem& fs, audio::IAudioEngine& audio, audio::LoopVoice voice,
-                   const char* path, size_t soundIndex) {
+                   const char* path, size_t soundIndex, double targetRms) {
     auto data = fs.read(path);
     if (!data) {
         core::logWarn(std::format("audio: drive loop asset missing: {}", path));
@@ -106,12 +134,55 @@ void loadDriveLoop(fs::IFileSystem& fs, audio::IAudioEngine& audio, audio::LoopV
         return;
     }
     const assets::DecodedAudio& sound = sounds[std::min(soundIndex, sounds.size() - 1)];
-    auto wav = assets::encodeWavPcm16(sound);
+    auto wav = encodeNormalizedLoop(sound, targetRms, 0.85);
     core::logInfo(std::format("audio: {} -> {} ({} Hz, {} ch, {} samples, loop {}..{})", path,
                               soundIndex < sounds.size() ? "sound" : "fallback sound",
                               sound.sampleRate, sound.channels, sound.sampleCount, sound.loopStart,
                               sound.loopEnd));
     if (audio.loadLoop(voice, wav)) audio.startLoop(voice);
+}
+
+// Engine bank layout (docs/FORMATS.md 3.5): sounds 0..3 are
+// off-throttle RPM layers low->high, 4..6 on-throttle, 7 redline.
+// All layers are pre-decoded once; step() reloads the Engine voice
+// on layer changes (with hysteresis + a volume duck) instead of
+// pitching the lowest layer across the whole rev range.
+bool loadEngineLayers(fs::IFileSystem& fs, audio::IAudioEngine& audio,
+                      std::vector<std::vector<std::byte>>& wavs) {
+    auto data = fs.read("SOUND/ENGINE/CAR_00_ENG_MB_EE.abk");
+    if (!data) {
+        core::logWarn("audio: drive loop asset missing: SOUND/ENGINE/CAR_00_ENG_MB_EE.abk");
+        return false;
+    }
+    auto sounds = assets::decodeAbkSounds(*data);
+    if (sounds.empty()) {
+        core::logWarn("audio: no sounds decoded from SOUND/ENGINE/CAR_00_ENG_MB_EE.abk");
+        return false;
+    }
+    wavs.clear();
+    for (const assets::DecodedAudio& sound : sounds)
+        wavs.push_back(encodeNormalizedLoop(sound, 0.22, 0.9));
+    core::logInfo(
+        std::format("audio: engine bank {} layers pre-decoded (RMS-normalized)", wavs.size()));
+    if (audio.loadLoop(audio::LoopVoice::Engine, wavs.front()))
+        audio.startLoop(audio::LoopVoice::Engine);
+    return true;
+}
+
+int engineLayerFor(float rpmNorm, float throttle) {
+    if (rpmNorm > 0.88f) return 7;
+    if (throttle > 0.35f) return 4 + std::min(2, static_cast<int>(rpmNorm * 3.0f));
+    return std::min(3, static_cast<int>(rpmNorm * 4.0f));
+}
+
+// Playback rate within a layer's RPM band (band edges are the
+// layer-selection boundaries), kept near 1.0 so each layer is heard
+// close to its recorded pitch.
+float engineLayerPitch(int layer, float rpmNorm) {
+    if (layer >= 7) return 0.95f + 0.30f * std::clamp((rpmNorm - 0.88f) / 0.12f, 0.0f, 1.0f);
+    float band = layer >= 4 ? rpmNorm * 3.0f - static_cast<float>(layer - 4)
+                            : rpmNorm * 4.0f - static_cast<float>(layer);
+    return 0.82f + 0.36f * std::clamp(band, 0.0f, 1.0f);
 }
 
 }  // namespace
@@ -193,6 +264,15 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
             vehicle_.setParams(params);
             idleRpm_ = tuning->idleRpm;
             redLineRpm_ = tuning->redLineRpm;
+            // Rear wheel radius with the vehicle setup formula, for
+            // the wheelspin estimate (a hardcoded 0.34 m read as
+            // permanent slip at speed on smaller-wheeled cars).
+            {
+                float diameter = tuning->rimSize[1] * 0.0254f + tuning->sectionWidth[1] * 0.001f *
+                                                                    2.0f * tuning->aspectRatio[1] *
+                                                                    0.01f;
+                rearWheelRadius_ = std::max(diameter * 0.5f, 0.1f);
+            }
             if (tuning->wheelBase > 0.5f) wheelBase_ = tuning->wheelBase;
             if (tuning->frontAxle > 0.1f) frontAxle_ = tuning->frontAxle;
             if (tuning->trackWidth[0] > 0.3f) trackWidth_ = tuning->trackWidth[0];
@@ -209,18 +289,21 @@ bool DriveController::init(fs::IFileSystem& fs, render::IRenderer& renderer, con
     if (audioEngine_) {
         // Per-car CAR_NN bank mapping is not in attributes.bin; CAR_00
         // is used until the MUS/ABK codec lands.
-        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Engine,
-                      "SOUND/ENGINE/CAR_00_ENG_MB_EE.abk", 0);
-        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Skid, "SOUND/SKIDS/SKID_BIG_MB.abk", 0);
-        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::SkidLoose,
-                      "SOUND/SKIDS/SKID_BIG_MB.abk", 2);
+        engineLayer_ = 0;
+        loadEngineLayers(fs, *audioEngine_, engineLayerWavs_);
+        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::Skid, "SOUND/SKIDS/SKID_BIG_MB.abk", 0,
+                      0.18);
+        loadDriveLoop(fs, *audioEngine_, audio::LoopVoice::SkidLoose, "SOUND/SKIDS/SKID_BIG_MB.abk",
+                      2, 0.18);
     }
     if (!fx_.init(renderer)) core::logWarn("drive: FX init failed (particles disabled)");
     if (!hud_.init(fs, renderer, redLineRpm_)) core::logWarn("drive: HUD init failed");
     hud_.setMinimapPois(minimapPois_);
     if (const char* e = std::getenv("NFSMW_CAM")) {
-        if (std::string(e) == "hood") camMode_ = DriveCameraMode::Hood;
-        else if (std::string(e) == "bumper") camMode_ = DriveCameraMode::Bumper;
+        if (std::string(e) == "hood")
+            camMode_ = DriveCameraMode::Hood;
+        else if (std::string(e) == "bumper")
+            camMode_ = DriveCameraMode::Bumper;
     }
     respawn();
     if (const char* e = std::getenv("NFSMW_SHADOWS")) shadowsEnabled_ = std::atoi(e) != 0;
@@ -440,18 +523,38 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         sy = std::sin(st.yaw);
         fwdSpeed = st.velocity.x * cy + st.velocity.y * sy;
         latSpeed = -st.velocity.x * sy + st.velocity.y * cy;
-        float latSlip = std::clamp((std::abs(latSpeed) - 1.5f) / 6.0f, 0.0f, 1.0f);
         speed = std::sqrt(fwdSpeed * fwdSpeed + latSpeed * latSpeed);
+        // Skid needs real sliding, not airmanship flags: body slip
+        // angle past ~6 deg (a fixed 1.5 m/s lateral threshold fired
+        // in every gentle turn at speed), and wheelspin only past
+        // the true rear radius plus a speed-scaled deadband (the old
+        // hardcoded 0.34 m radius read ~0.2 slip in a straight
+        // full-throttle run, growing with speed).
+        float slipAngle = std::atan2(std::abs(latSpeed), std::abs(fwdSpeed));
+        float latSlip = speed > 4.0f ? std::clamp((slipAngle - 0.10f) / 0.20f, 0.0f, 1.0f) : 0.0f;
         drift = speed > 3.0f ? vehicle_.driftFactor() : 0.0f;
-        float rearGroundSpeed = std::max(st.wheelSpeed[2], st.wheelSpeed[3]) * 0.34f;
-        spinSlip = input.throttle > 0.3f
-                       ? std::clamp((rearGroundSpeed - std::abs(fwdSpeed) - 3.0f) / 8.0f, 0.0f, 1.0f)
-                       : 0.0f;
+        float rearGroundSpeed = std::max(st.wheelSpeed[2], st.wheelSpeed[3]) * rearWheelRadius_;
+        float spinDead = std::max(2.5f, 0.18f * std::abs(fwdSpeed));
+        spinSlip =
+            input.throttle > 0.3f && st.grounded
+                ? std::clamp((rearGroundSpeed - std::abs(fwdSpeed) - spinDead) / 6.0f, 0.0f, 1.0f)
+                : 0.0f;
         slip = std::max({latSlip, drift, spinSlip});
         if (world) {
             if (auto g = assets::sampleGround(*world, st.position.x, st.position.y,
                                               st.position.z + 5.0f))
                 loose = skidIsLoose(g->surfaceHash, surfaces_);
+        }
+        // Surface at the CG flips at boundaries; only switch the
+        // skid voice after the new surface persists briefly.
+        if (loose != skidLooseStable_) {
+            skidLooseTimer_ += dt;
+            if (skidLooseTimer_ > 0.15f) {
+                skidLooseStable_ = loose;
+                skidLooseTimer_ = 0.0f;
+            }
+        } else {
+            skidLooseTimer_ = 0.0f;
         }
     }
     {
@@ -479,9 +582,46 @@ void DriveController::step(const platform::IWindow& window, float dt) {
     if (audioEngine_) {
         float rpmNorm =
             std::clamp((st.rpm - idleRpm_) / std::max(redLineRpm_ - idleRpm_, 1.0f), 0.0f, 1.0f);
-        float pitchTarget = 0.5f + 1.5f * rpmNorm;  // idle..redline -> 0.5x..2x playback rate
+        // Layer switch (hysteresis at band edges, cooldown after a
+        // switch): duck the volume first so the reload does not
+        // click, and snap pitch to the new layer's band.
+        engineLayerCooldown_ -= dt;
+        if (!engineLayerWavs_.empty()) {
+            int target = std::clamp(engineLayerFor(rpmNorm, input.throttle), 0,
+                                    static_cast<int>(engineLayerWavs_.size()) - 1);
+            bool groupChange =
+                (engineLayer_ >= 4) != (target >= 4) && target != 7 && engineLayer_ != 7;
+            bool bandClear = groupChange;
+            if (!bandClear && target != engineLayer_) {
+                if (target > engineLayer_) {
+                    float edge = engineLayer_ >= 4 ? static_cast<float>(engineLayer_ - 3) / 3.0f
+                                                   : static_cast<float>(engineLayer_ + 1) / 4.0f;
+                    bandClear = rpmNorm > edge + 0.03f;
+                } else {
+                    float edge = engineLayer_ >= 4 ? static_cast<float>(engineLayer_ - 4) / 3.0f
+                                                   : static_cast<float>(engineLayer_) / 4.0f;
+                    bandClear = rpmNorm < edge - 0.03f;
+                }
+            }
+            if (target != engineLayer_ && bandClear && engineLayerCooldown_ <= 0.0f) {
+                engineVolumeSmooth_ *= 0.3f;
+                audioEngine_->setLoopVolume(audio::LoopVoice::Engine, engineVolumeSmooth_);
+                if (audioEngine_->loadLoop(audio::LoopVoice::Engine,
+                                           engineLayerWavs_[static_cast<size_t>(target)])) {
+                    audioEngine_->startLoop(audio::LoopVoice::Engine);
+                    engineLayer_ = target;
+                    engineLayerCooldown_ = 0.15f;
+                    enginePitchSmooth_ = engineLayerPitch(engineLayer_, rpmNorm);
+                }
+            }
+        }
+        float pitchTarget = engineLayerPitch(engineLayer_, rpmNorm);
+        // Layers are RMS-normalized to 0.22: idle ~0.16, full ~0.50
+        // gain gives RMS ~0.04..0.11 with peaks well under clipping
+        // (the previous 0.30..1.00 mapping on 0.5+ RMS loops was
+        // constant full-scale loudness).
         float volumeTarget =
-            std::clamp(0.3f + 0.45f * input.throttle + 0.25f * rpmNorm, 0.0f, 1.0f);
+            std::clamp(0.16f + 0.20f * input.throttle + 0.14f * rpmNorm, 0.0f, 0.5f);
         if (!st.grounded) volumeTarget *= 0.6f;
         float k = 1.0f - std::exp(-dt * 10.0f);
         enginePitchSmooth_ += (pitchTarget - enginePitchSmooth_) * k;
@@ -489,16 +629,21 @@ void DriveController::step(const platform::IWindow& window, float dt) {
         audioEngine_->setLoopPitch(audio::LoopVoice::Engine, enginePitchSmooth_);
         audioEngine_->setLoopVolume(audio::LoopVoice::Engine, engineVolumeSmooth_);
 
-        float skidTarget = (st.grounded ? slip : 0.0f) * (loose ? 0.85f : 0.6f);
-        skidVolumeSmooth_ += (skidTarget - skidVolumeSmooth_) * k;
+        float skidTarget = (st.grounded ? slip : 0.0f) * (skidLooseStable_ ? 0.5f : 0.4f);
+        float skidRate = skidTarget > skidVolumeSmooth_ ? 12.0f : 20.0f;
+        skidVolumeSmooth_ += (skidTarget - skidVolumeSmooth_) * (1.0f - std::exp(-dt * skidRate));
+        if (skidTarget == 0.0f && skidVolumeSmooth_ < 0.002f) skidVolumeSmooth_ = 0.0f;
         audioEngine_->setLoopPitch(audio::LoopVoice::Skid, 1.0f);
         audioEngine_->setLoopPitch(audio::LoopVoice::SkidLoose, 0.78f);
-        audioEngine_->setLoopVolume(audio::LoopVoice::Skid, loose ? 0.0f : skidVolumeSmooth_);
-        audioEngine_->setLoopVolume(audio::LoopVoice::SkidLoose, loose ? skidVolumeSmooth_ : 0.0f);
+        audioEngine_->setLoopVolume(audio::LoopVoice::Skid,
+                                    skidLooseStable_ ? 0.0f : skidVolumeSmooth_);
+        audioEngine_->setLoopVolume(audio::LoopVoice::SkidLoose,
+                                    skidLooseStable_ ? skidVolumeSmooth_ : 0.0f);
     }
     if (st.grounded) {
         if (airTime_ > 0.18f)
-            shakeAmp_ = std::min(0.6f, shakeAmp_ + std::clamp(std::abs(prevVertVel_) * 0.03f, 0.04f, 0.5f));
+            shakeAmp_ =
+                std::min(0.6f, shakeAmp_ + std::clamp(std::abs(prevVertVel_) * 0.03f, 0.04f, 0.5f));
         airTime_ = 0.0f;
         lastGroundZ_ = st.position.z;
     } else {

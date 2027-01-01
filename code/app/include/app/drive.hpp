@@ -12,6 +12,7 @@
 #include <platform/window.hpp>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace nfsmw::app {
 
@@ -121,6 +122,14 @@ class DriveController {
     float enginePitchSmooth_ = 0.5f;
     float engineVolumeSmooth_ = 0.0f;
     float skidVolumeSmooth_ = 0.0f;
+    // Pre-encoded engine bank layers (off-throttle 0..3, on-throttle
+    // 4..6, redline 7); the Engine voice is reloaded on layer changes.
+    std::vector<std::vector<std::byte>> engineLayerWavs_;
+    int engineLayer_ = 0;
+    float engineLayerCooldown_ = 0.0f;
+    float rearWheelRadius_ = 0.33f;
+    bool skidLooseStable_ = false;
+    float skidLooseTimer_ = 0.0f;
 };
 
 }  // namespace nfsmw::app
