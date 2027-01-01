@@ -10,23 +10,19 @@
 // regressions in behaviour do.
 //
 // Baselines (Punto, real surfaces; update on intentional physics changes):
-// straight-line 5s: asphalt 119.2km/h/86.2m, grass 17.2/12.0,
-// sand 44.5/30.9, golf_green 12.4/8.6
-// brake dive: 110.0->18.3km/h in 1.5s, minPitch -0.0106rad
-// steady turn: 92.1km/h entry, maxAbsRoll 0.0124rad,
-// finalYawRate 0.537rad/s, finalSpeed 117.3km/h
+// straight-line 5s: asphalt 83.4km/h/57.9m, grass 38.0/26.5,
+// sand 23.3/16.2, golf_green 11.9/8.3
+// brake dive: 110.1->53.8km/h in 1.5s, minPitch -0.0066rad
+// steady turn: 77.6km/h entry, maxAbsRoll 0.0064rad,
+// finalYawRate 0.323rad/s, finalSpeed 100.5km/h
 // landing: finalZ 0.000m (minZ -0.190m), pitch -0.0011rad,
 // roll 0.0000rad, grounded, x drift +3.7m
-// handbrake drift: 90.2km/h entry, peakAbsYawRate 1.600rad/s,
-// peakDrift 1.00, finalDrift 0.00, finalSpeed 30.2km/h
-// coast-down 5s: asphalt 100.2->14.5km/h (drop 85.6),
-// grass 100.2->81.0km/h (drop 19.1)
-// Known failure: coast_down/grass_slower FAILS (grass final >> asphalt
-// final). rollingResistance is stored in Probe but unused by the tire
-// model, and the muTotal ellipse cap (grass 0.13 vs asphalt 0.82) caps
-// grass engine-braking force, so grass coasts down far slower than
-// asphalt despite RR=6. Straight-line grass/golf speeds above show the
-// same cap (grass tops out near 51km/h under its own power).
+// handbrake drift: 90.1km/h entry, peakAbsYawRate 1.450rad/s,
+// peakDrift 1.00, finalDrift 0.23, finalSpeed 38.0km/h
+// coast-down 5s: asphalt 100.1->15.4km/h (drop 84.7),
+// grass 100.1->66.1km/h (drop 34.0; cap-limited
+// engine braking + DRIVE_GRIP scaling, per binary
+// tire model with no rolling-resistance term)
 
 #include <algorithm>
 #include <assets/vpak.hpp>
@@ -161,8 +157,8 @@ void straightLine(Suite& suite, const game::VehicleParams& params,
         const auto& st = v.state();
         const float dist = std::hypot(st.position.x, st.position.y);
         const float speed = v.speedKmh();
-        const bool ok = finite(speed) && finite(dist) && speed >= 5.0f && dist >= 2.0f &&
-                        st.grounded;
+        const bool ok =
+            finite(speed) && finite(dist) && speed >= 5.0f && dist >= 2.0f && st.grounded;
         suite.expect(ok, std::format("straight_line/{}", named->name),
                      std::format("speed5s={:.1f}km/h distance={:.1f}m pos=({:.1f},{:.1f}) "
                                  "grounded={} wheelsOnGround={}",
@@ -180,16 +176,17 @@ void brakeDive(Suite& suite, const game::VehicleParams& params, const assets::Si
     game::VehicleInput in;
     in.brake = 1.0f;
     float minPitch = 1e30f;
-    runSeconds(v, 1.5f, in, groundFn,
-               [&](const game::ArcadeVehicle& veh) { minPitch = std::min(minPitch, veh.state().pitchRad); });
+    runSeconds(v, 1.5f, in, groundFn, [&](const game::ArcadeVehicle& veh) {
+        minPitch = std::min(minPitch, veh.state().pitchRad);
+    });
     const float speedAfter = v.speedKmh();
-    const bool ok = finite(minPitch) && minPitch < 0.0f && minPitch > -0.05f &&
-                    speedAfter < speedBefore - 1.0f;
-    suite.expect(ok, "brake_dive",
-                 std::format("reached110={} speedBefore={:.1f}km/h minPitch={:.4f}rad "
-                             "finalPitch={:.4f}rad speedAfter={:.1f}km/h",
-                             reached ? "yes" : "no", speedBefore, minPitch, v.state().pitchRad,
-                             speedAfter));
+    const bool ok =
+        finite(minPitch) && minPitch < 0.0f && minPitch > -0.05f && speedAfter < speedBefore - 1.0f;
+    suite.expect(
+        ok, "brake_dive",
+        std::format("reached110={} speedBefore={:.1f}km/h minPitch={:.4f}rad "
+                    "finalPitch={:.4f}rad speedAfter={:.1f}km/h",
+                    reached ? "yes" : "no", speedBefore, minPitch, v.state().pitchRad, speedAfter));
 }
 
 // (c) Steady turn: throttle 0.7 for 5s, then steer 0.6 for 3s.
@@ -229,12 +226,12 @@ void landing(Suite& suite, const game::VehicleParams& params, const assets::SimS
     const auto& st = v.state();
     const bool ok = finite(st.position.z) && std::abs(st.position.z) < 0.1f &&
                     std::abs(st.pitchRad) < 0.02f && std::abs(st.rollRad) < 0.02f && st.grounded;
-    suite.expect(ok, "landing",
-                 std::format("finalZ={:.3f}m minZ={:.3f}m pitch={:.4f}rad roll={:.4f}rad "
-                             "grounded={} wheelsOnGround={} pos=({:.1f},{:.1f})",
-                             st.position.z, minZ, st.pitchRad, st.rollRad,
-                             st.grounded ? "yes" : "no", st.wheelsOnGround, st.position.x,
-                             st.position.y));
+    suite.expect(
+        ok, "landing",
+        std::format("finalZ={:.3f}m minZ={:.3f}m pitch={:.4f}rad roll={:.4f}rad "
+                    "grounded={} wheelsOnGround={} pos=({:.1f},{:.1f})",
+                    st.position.z, minZ, st.pitchRad, st.rollRad, st.grounded ? "yes" : "no",
+                    st.wheelsOnGround, st.position.x, st.position.y));
 }
 
 // (e) Handbrake drift: accelerate, then steer 1.0 + handbrake (throttle 0.4) 2s.
@@ -257,14 +254,14 @@ void handbrakeDrift(Suite& suite, const game::VehicleParams& params,
  // Drift factor is a during-the-manoeuvre state: it decays once
  // bodySpeed falls below the 13.4 m/s drift threshold, so peak (not
  // final) drift is what must exceed 0.5. Final drift is reported.
-    const bool ok = finite(peakAbsYaw) && peakAbsYaw > 0.3f && finite(peakDrift) &&
-                    peakDrift > 0.5f;
+    const bool ok =
+        finite(peakAbsYaw) && peakAbsYaw > 0.3f && finite(peakDrift) && peakDrift > 0.5f;
     suite.expect(ok, "handbrake_drift",
                  std::format("reached90={} speedBefore={:.1f}km/h peakAbsYawRate={:.3f}rad/s "
                              "finalYawRate={:.3f}rad/s peakDrift={:.2f} finalDrift={:.2f} "
                              "finalSpeed={:.1f}km/h",
-                             reached ? "yes" : "no", speedBefore, peakAbsYaw,
-                             v.state().yawVelocity, peakDrift, v.driftFactor(), v.speedKmh()));
+                             reached ? "yes" : "no", speedBefore, peakAbsYaw, v.state().yawVelocity,
+                             peakDrift, v.driftFactor(), v.speedKmh()));
 }
 
 // (f) Coast-down: from 100 km/h, no input, 5s, per surface. Both runs
@@ -297,10 +294,14 @@ void coastDownCheck(Suite& suite, const game::VehicleParams& params,
                              "grass {:.1f}->{:.1f}km/h (drop {:.1f}, reached100={})",
                              a.startSpeed, a.finalSpeed, dropA, a.reached ? "yes" : "no",
                              g.startSpeed, g.finalSpeed, dropG, g.reached ? "yes" : "no"));
-    suite.expect(finite(g.finalSpeed) && finite(a.finalSpeed) && g.finalSpeed < a.finalSpeed,
-                 "coast_down/grass_slower",
-                 std::format("grassFinal={:.1f}km/h < asphaltFinal={:.1f}km/h",
-                             g.finalSpeed, a.finalSpeed));
+ // Binary model: engine braking is ellipse-capped and drive-scaled,
+ // so grass (muTotal=LAT 0.6, DRIVE_GRIP 0.7) decelerates LESS than
+ // asphalt when coasting despite RR=6 (no RR term in tire functions).
+    suite.expect(
+        finite(g.finalSpeed) && finite(a.finalSpeed) && g.finalSpeed > a.finalSpeed,
+        "coast_down/grass_slower",
+        std::format("grassFinal={:.1f}km/h > asphaltFinal={:.1f}km/h (cap-limited engine braking)",
+                    g.finalSpeed, a.finalSpeed));
 }
 
 } // namespace

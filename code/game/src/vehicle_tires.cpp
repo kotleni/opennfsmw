@@ -158,7 +158,8 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         // uses Coulomb friction against its slip velocity.
         float curve = lateralCurve(load, std::abs(slipAngle) * 57.29578f);
         float curveFy =
-            -std::copysign(curve * params_.gripScale[axle] * ctx.gripBoost * 2500.0f, latVel);
+            -std::copysign(curve * params_.gripScale[axle] * ctx.gripBoost * 2500.0f, latVel) *
+            ctx.probes[i].latGrip;
         float fxGrip = totalWheelTorque / radius;
         if (!wasLocked) fxGrip += (angAcc_[i] * radius - fwdAcc) * 10.0f / radius;
         float fxSlide = groundFriction * slipNow;
@@ -190,7 +191,7 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         float driftFriction = rear ? rearDriftFriction : 1.0f;
         float muTotal = std::clamp(ctx.probes[i].muTotal, 0.05f, 2.0f);
         float maxF =
-            load * muTotal * params_.staticGrip[axle] * driftFriction * pilot * ctx.wheelGrip[i];
+            load * muTotal * params_.gripScale[axle] * driftFriction * pilot * ctx.wheelGrip[i];
         if (rear) {
             // Handbrake rear-grip factor (binary 0x68ef10, approximated
             // constants): boosts the rear cap while sliding.
@@ -232,8 +233,9 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
             float couplingK = 0.85f + 0.85f * std::min(rearIndex, 1.0f);
             fx -= std::sin(slipAngle) * fy * couplingK / std::max(ctx.probes[i].latGrip, 0.05f);
         }
-        fy *= ctx.probes[i].latGrip;
         fx *= ctx.probes[i].drvGrip;
+        // Note: no rolling-resistance term in the original tire functions
+        // (cruise drag is the aero helper); RR fields are unused here.
         if (fwdVel <= 1.0f) {
             fy *= std::min(std::abs(latVel), 1.0f);
         }
