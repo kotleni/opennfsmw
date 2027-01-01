@@ -547,10 +547,17 @@ WorldNormalMap, 4 CarShader, 5 GlossyWindow, 6 billboardshader
 WorldPrelitShader, 19 skyshader; depth variants exist for
 shadow casting. Our renderer implements these families in
 GLSL behind the same ids (legacy frontend quads keep the old
-path). Not yet: planar WorldReflect reflections (family 1 =
-World for now), normal-map specular (family 3 = World),
-multilayer sky (19 = prelit), post effects (Overbright,
-ScreenFilter, VisualTreatment).
+path). Family 3 uses tangent-space normal/specular sampling
+(slots 0/1/3, exponent 11); family 1 adds the planar
+screen-projected reflection (320x240 mirrored capture,
+specular-mask term, dry by default via road dampness);
+family 19 is the base sky layer (atmospheric background at
+the fixed 15000 distance, two shifted cloud samples,
+camera-relative dome placement; cloud layers 2/3 are zero
+at clear). Post: scene target + present pass with the
+visual-treatment grade (desaturation coefficient, colour/
+black bloom from authored visuallook presets), radial
+speed blur, and the gainmap vignette (blue channel).
 
 **Lights.** Car path: three directional lights, no ambient.
 Gameplay rig is sun-relative (theta/phi/RGB/intensity of the
@@ -596,11 +603,16 @@ calibrated at 0.42 in our upload (hypothesis; see loader).
 
 **Environment/shadows.** Cars sample a world-aligned cube
 env map (capture near 0.5/far 100, face-clamped sampling);
-we capture the streamed scene once per session at the
-player anchor. One 1024 shadow map with PCF; strength
-`0.1 + 0.8*(1-cloud)*clamp((sunZ-0.14)/0.537,0,1)`. We use
-an orthographic fit (original uses a perspective fit —
-deviation documented here).
+we capture the streamed scene at the player anchor and
+refresh it periodically in drive mode. One 1024 shadow map
+with PCF; strength
+`0.1 + 0.8*(1-cloud)*clamp((sunZ-0.14)/0.537,0,1)`. The
+shadow camera derives from the original fit algorithm's
+inputs (view-frustum corners at the 0.01/50 fit defaults
+plus caster OBB corners, sun-basis bounds) executed as a
+tight orthographic box in the fitted light frame; the
+original perspective fit itself is a documented deviation
+(same coverage, different texel distribution).
 
 ## 4. Known unknowns / next format targets
 
