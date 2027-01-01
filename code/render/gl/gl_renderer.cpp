@@ -271,9 +271,9 @@ void main() {
 }
 )";
 
-constexpr GLenum kDxt1 = 0x83F1; // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
-constexpr GLenum kDxt3 = 0x83F2; // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
-constexpr GLenum kDxt5 = 0x83F3; // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+constexpr GLenum kDxt1 = 0x83F1;  // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+constexpr GLenum kDxt3 = 0x83F2;  // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+constexpr GLenum kDxt5 = 0x83F3;  // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
 
 // Alpha for transparent draws whose texture carries no alpha channel
 // (untextured glass); alpha-channel textures keep their sampled alpha.
@@ -293,7 +293,7 @@ bool compileShader(const GlFunctions& gl, GLenum type, const char* source, GLuin
     return false;
 }
 
-} // namespace
+}  // namespace
 
 
 constexpr const char* kPostVertexShader = R"(
@@ -385,7 +385,7 @@ bool GlRenderer::compilePostProgram() {
     for (const char* name : {"uScene", "uGainMap", "uGainEnabled", "uDesat", "uBloomIntensity",
                              "uBloomTint", "uBlackIntensity", "uSpeedBlur", "uViewportSize"})
         postUniforms_[name] = gl_.getUniformLocation(postProgram_, name);
- // Fullscreen triangle.
+    // Fullscreen triangle.
     gl_.genVertexArrays(1, &postVao_);
     gl_.bindVertexArray(postVao_);
     GLuint buf = 0;
@@ -653,7 +653,7 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
 void GlRenderer::drawMesh(std::uint64_t meshId) {
     auto it = meshes_.find(meshId);
     if (it == meshes_.end()) return;
- if (depthPass_ && it->second.effectId == 19) return; // sky never casts
+    if (depthPass_ && it->second.effectId == 19) return;  // sky never casts
     const GlMesh& mesh = it->second;
     gl_.useProgram(program_);
     auto setMat = [&](const char* name, const core::Mat4& m) {
@@ -695,11 +695,11 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
         auto UI = [&](const char* name, int v) {
             if (GLint l = U(name); l >= 0) gl_.uniform1i(l, v);
         };
- // Camera world position from the rigid view matrix inverse.
+        // Camera world position from the rigid view matrix inverse.
         const auto& vm = view_.m;
         core::Vec3 camPos{-(vm[0] * vm[12] + vm[1] * vm[13] + vm[2] * vm[14]),
- -(vm[4] * vm[12] + vm[5] * vm[13] + vm[6] * vm[14]),
- -(vm[8] * vm[12] + vm[9] * vm[13] + vm[10] * vm[14])};
+                          -(vm[4] * vm[12] + vm[5] * vm[13] + vm[6] * vm[14]),
+                          -(vm[8] * vm[12] + vm[9] * vm[13] + vm[10] * vm[14])};
         U3("uCamPos", camPos);
         UI("uFamily", depthPass_ ? 20 : mesh.effectId);
         UI("uCutout", (texHasAlpha &&
@@ -1091,4 +1091,4 @@ std::optional<FrameCapture> GlRenderer::captureFrame() {
 
 RendererStats GlRenderer::stats() const { return stats_; }
 
-} // namespace nfsmw::render
+}  // namespace nfsmw::render

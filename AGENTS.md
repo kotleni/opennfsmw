@@ -25,15 +25,15 @@ this repository.
 - **Files ≤ 500 lines** (aim ~300). Split by responsibility.
 - **Comments only where needed**: non-obvious invariants, format
   offsets, maths. No narration comments. One SPDX line per file:
- `// SPDX-License-Identifier: GPL-2.0-only`.
+  `// SPDX-License-Identifier: GPL-2.0-only`.
 - **Abstraction/drivers for everything.** Subsystems sit behind
   interfaces in `code/<subsystem>/`; concrete drivers are the only
   files including third-party headers:
- - render: `IRenderer` → OpenGL now, Vulkan later (same interface)
- - audio: `IAudioEngine` → miniaudio backend
- - fs: `IFileSystem` → loose files + archive mounts (BIG etc.)
- - platform: window/input → SDL3 backend
- - network: interface only until multiplayer is scoped
+  - render: `IRenderer` → OpenGL now, Vulkan later (same interface)
+  - audio: `IAudioEngine` → miniaudio backend
+  - fs: `IFileSystem` → loose files + archive mounts (BIG etc.)
+  - platform: window/input → SDL3 backend
+  - network: interface only until multiplayer is scoped
   Game/assets code must not include SDL/GL/miniaudio headers directly.
 - Selection happens once, in `code/app/` config/factories — e.g.
   `createRenderer(RenderAPI::OpenGL)`.
@@ -75,8 +75,8 @@ Driver implementations live next to their subsystem, e.g.
   `docs/ASSET_INVENTORY.md` with `tools/inventory.py`.
 - Verify extractor changes with `--dry-run` first, then a full run;
   both ZIP payloads must match their central-directory byte counts.
-- **Branches/commits:** no remote. Develop on `dev`; `master` stays at
-  the last completed milestone baseline. Agents commit their own changes,
+- **Branches/commits:** develop on `dev`; `master` stays at the last
+  completed milestone baseline. Agents commit their own changes,
   one focused commit per logical change, in Conventional Commits style:
   `type(scope): summary` — e.g. `feat(resources): unpack installer ISO`,
   `feat(render): add GL mesh submission`, `docs(formats): note .big header`,

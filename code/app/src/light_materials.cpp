@@ -132,7 +132,7 @@ render::LightRig frontendLightRig() {
 }
 
 core::Vec3 defaultSunDir() {
-    // Curve-locked sun curve at p=0.5 (a=3.28, b=0.5 rad).
+    // Sun-position curve at p=0.5 (a=3.28, b=0.5 rad).
     constexpr float a = 3.28f, b = 0.5f;
     core::Vec3 v{std::sin(a) * std::sin(b), std::sin(b) * std::cos(a), std::cos(b)};
     return v.normalized();

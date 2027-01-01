@@ -120,9 +120,9 @@ with a `0x100` sentinel bit, consumed LSB-first):
 
 - `flags1` bit 0 → literal byte follows; bit 1 → match (2 bytes).
 - `flags2` bit (consumed only on matches) selects the match kind:
- - bit 1 (short): len = `(b1 | ((b0 & 0xF0) << 4)) + 3` (≤4098),
+  - bit 1 (short): len = `(b1 | ((b0 & 0xF0) << 4)) + 3` (≤4098),
     dist = `(b0 & 0x0F) + 1` (1..16);
- - bit 0 (long): dist = `(b1 | ((b0 & 0xE0) << 3)) + 17` (17..2064),
+  - bit 0 (long): dist = `(b1 | ((b0 & 0xE0) << 3)) + 17` (17..2064),
     len = `(b0 & 0x1F) + 3` (≤34).
 
 Our decoder (`code/fs/jdlz/`) verified byte-identical against the

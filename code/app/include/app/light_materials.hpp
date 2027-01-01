@@ -32,7 +32,7 @@ render::LightRig frontendLightRig();
 // Gameplay sun-relative rig for a sun direction (towards the sun).
 render::LightRig gameplayLightRig(const core::Vec3& sunDir);
 
-// Default midday sun direction (curve-locked time-of-day curve).
+// Default midday sun direction (time-of-day curve at its midpoint).
 core::Vec3 defaultSunDir();
 
 // Process-wide cached atmosphere for the clear-day preset.

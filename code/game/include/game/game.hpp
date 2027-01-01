@@ -15,8 +15,7 @@ struct GameStats {
     double simTime = 0.0;
 };
 
-// Game shell: mounts the game directory and validates
-// the payload. World/physics/frontend arrive in Milestones.
+// Game shell: mounts the game directory and validates the payload.
 class Game {
    public:
     bool init(const std::string& gameDir);

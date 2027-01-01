@@ -7,15 +7,15 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
 
 | Area | Goal | Status |
 |---|---|---|
-| 0 | Repo base: git, GPL-2.0 `LICENSE`, `.gitignore`, `AGENTS.md` | ✅ (with milestone) |
-| 1 | Unpack installer ISO into `game/`, inventory, docs base | ✅ done |
-| 2 | C++20/CMake scaffold: `code/` layout, SDL3 platform driver, ImGui debug shell, miniaudio driver stub, null renderer | ✅ done |
-| 3 | `IFileSystem` + BIG/bun/bin container readers; ImGui archive browser; `bigtool` list/extract for inspection | ✅ done |
-| 4 | Texture + mesh parsers; static car viewer behind `IRenderer` (OpenGL driver; Vulkan later) | ✅ done |
-| 5 | Gameplay: car data parsing, original arcade physics, chase camera, engine/music audio, frontend state machine | |
-| 6+ | Polish, subtitles/movies (.vp6) as needed, network interface implementation if scoped | |
+| Repo base | git, GPL-2.0 `LICENSE`, `.gitignore`, `AGENTS.md` | ✅ done |
+| Extraction | Unpack installer ISO into `game/`, inventory, docs base | ✅ done |
+| Scaffold | C++20/CMake: `code/` layout, SDL3 platform driver, ImGui debug shell, miniaudio driver stub, null renderer | ✅ done |
+| Archives | `IFileSystem` + BIG/bun/bin container readers; ImGui archive browser; `bigtool` list/extract for inspection | ✅ done |
+| Car viewer | Texture + mesh parsers; static car viewer behind `IRenderer` (OpenGL driver; Vulkan later) | ✅ done |
+| Gameplay | Car data parsing, original arcade physics, chase camera, engine/music audio, frontend state machine | ✅ done |
+| Ongoing | Polish, subtitles/movies (.vp6) as needed, network implementation if scoped | in progress |
 
-## milestone results (detail)
+## Extraction results
 
 - `tools/extract_iso.py` (stdlib only): hand-written ISO9660/Joliet
   reader → disc mirror in `game/_iso/` (1,661 files, 85 MiB; the two
@@ -28,7 +28,7 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   SHA-256; >200 MiB archives unhashed).
 - Format census and first-bytes observations: `docs/FORMATS.md`.
 
-## milestone results
+## Scaffold results
 
 - CMake presets (`debug`/`release`), C++20, binary at build root.
   Modules: `core` (log, math), `platform` (SDL3 window/input + GL 3.3
@@ -46,13 +46,13 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   offscreen headless run of the GL+ImGui path (`--frames 60`) on Mesa
   GL 4.6 core. Gotcha found & fixed: SDL3 `SDL_Init` returns `bool`.
 
-## milestone results
+## Archive reader results
 
 - `.bun`/`.bin` = recursive `[u32 type][u32 size]` chunk stream
   (container flag `0x80000000`); reader in `code/fs/archive/`,
   validated byte-exact on all 669 non-empty payload files
   (STREAML2RA.BUN alone: 204,948 leaf entries). Leaf sub-formats
-  (geometry/textures) are milestone
+  (geometry/textures) came later.
 - `.big` = `SCHl…SCEl` sample-segment stream (80 segments decoded in
   copspeech + raw trailing region); `.lzc` = JDLZ (raw for now);
   VPAK = raw entry (TOC later). Details in `docs/FORMATS.md`.
@@ -64,7 +64,7 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
 - Bug found & fixed: loose-FS root containment broke on trailing
   separators (`absolute(".")`); now component-wise.
 
-## milestone results
+## Car viewer results
 
 - Car geometry fully parsed: 36-byte vertices (pos/normal/color/uv)
   at the end of `0x134b01`, u16 indices in `0x134b03`; self-validating
@@ -78,11 +78,11 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   byte-identical on `.lzc`↔`.bin` pairs) and car textures decoded
   (911GT2: 10 DXT1/DXT3 streams with 156-byte trailers — FORMATS
   3.3/3.7). Viewer binds one texture (--texture); per-material
-  binding is milestone
+  binding came later.
 - Local-space parts (tires/brakes) render at the origin pending
   pivot-hierarchy decoding (FORMATS 3.6).
 
-## milestone5c results (viewer finish + track loading)
+## Viewer finish and track loading
 
 - Pivot probe: `0x13401a` records and header matrices identified, but
   part→pivot linkage unresolved; front tires/brakes are placed by
@@ -97,7 +97,7 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   Track textures (raw DXT + TOC leaves) still pending.
 - Next: VPAK decode, then drive mode on the track mesh.
 
-## milestone results (drive mode + track textures)
+## Drive mode and track textures
 
 - Track textures decoded (raw DXT bundles, 3,644 textures) and bound
   per part by hash; the city renders textured (screenshot-verified).
@@ -122,14 +122,14 @@ extraction = pure-Python stdlib tools; **Linux first**, portable code.
   ≈ −2° at 0.8g braking, roll ≈ 4° at 0.7g, handling metrics
   preserved.
 - Remaining: full 6-DOF body dynamics, prop/vehicle collisions,
-  audio.
+  audio codecs.
 
 ## Risks / open questions
 
 - Per-material texture binding needs the geometry↔texture hash/name
   linking.
 - Textures inside `TEXTURES.BIN` may need a custom decoder; budget a
-  discovery spike in milestone
+  discovery spike during viewer work.
 - Patch 1.3 (`nfsmwpatch1.3.zip` next to the ISO) not applied — base
   disc data is the reference. Revisit if format work shows versioned
   differences.
