@@ -27,6 +27,28 @@ struct RendererStats {
     const char* name = "";
 };
 
+// Three-light rig: directions point TOWARDS each light (world space).
+struct LightRig {
+    core::Vec3 dir[3]{core::Vec3{0, 0, 1}, core::Vec3{0, 0, 1}, core::Vec3{0, 0, 1}};
+    core::Vec3 color[3]{core::Vec3{1, 1, 1}, core::Vec3{0, 0, 0}, core::Vec3{0, 0, 0}};
+};
+
+// Time-of-day atmosphere: ambient/diffuse/specular colours (ambient
+// already carries the x4 alpha factor), sun direction, and fog
+// (per-channel extinction coefficient scaled by view distance in the
+// shader, plus in-scatter colour added after extinction).
+struct Atmosphere {
+    core::Vec3 ambient{0, 0, 0};
+    core::Vec3 diffuse{1, 1, 1};
+    core::Vec3 specular{0, 0, 0};
+    core::Vec3 sunDir{0, 0, 1};  // towards the sun
+    core::Vec3 fogColor{0, 0, 0};       // in-scatter colour S
+    core::Vec3 fogExtinction{0, 0, 0};  // Br+Bm per channel (per unit distance)
+    float fogDistanceScale = 0.0f;      // FogValue: dist = clamp(len*this, 0, 2500)
+    float fogSunFalloff = 0.0f;         // Mie angular parameter g
+    float carSpecScale = 1.0f;
+};
+
 class IRenderer {
    public:
     virtual ~IRenderer() = default;
@@ -44,6 +66,9 @@ class IRenderer {
                              const core::Mat4& model) = 0;
     virtual void setWireframe(bool enabled) = 0;
     virtual void setTint(const core::Vec3& tint) = 0;  // multiplies sampled texture color
+    virtual void setLightRig(const LightRig& rig) = 0;
+    virtual void setAtmosphere(const Atmosphere& atmosphere) = 0;
+    virtual void bindEnvironmentMap(std::uint64_t textureId) = 0;  // cube texture, 0 = none
     virtual std::optional<FrameCapture> captureFrame() = 0;
     virtual RendererStats stats() const = 0;
     virtual RenderAPI api() const = 0;

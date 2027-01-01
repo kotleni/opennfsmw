@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <app/light_materials.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fs/archive.hpp>
+
+namespace nfsmw::app {
+namespace {
+
+std::uint32_t rd32(const std::vector<std::byte>& d, size_t off) {
+    return static_cast<std::uint32_t>(d[off]) | (static_cast<std::uint32_t>(d[off + 1]) << 8) |
+           (static_cast<std::uint32_t>(d[off + 2]) << 16) |
+           (static_cast<std::uint32_t>(d[off + 3]) << 24);
+}
+float rdf(const std::vector<std::byte>& d, size_t off) {
+    std::uint32_t u = rd32(d, off);
+    float f;
+    std::memcpy(&f, &u, sizeof(f));
+    return f;
+}
+
+core::Vec3 sphericalDir(float azimuthDeg, float polarDeg) {
+    constexpr float kDeg = 0.017453292f;
+    float az = azimuthDeg * kDeg;
+    float pol = polarDeg * kDeg;
+    return {std::sin(pol) * std::cos(az), std::sin(pol) * std::sin(az), std::cos(pol)};
+}
+
+}  // namespace
+
+std::unordered_map<std::uint32_t, render::MaterialParams> loadLightMaterials(fs::IFileSystem& fs) {
+    std::unordered_map<std::uint32_t, render::MaterialParams> out;
+    auto arch = fs::openArchive(fs, "GLOBAL/GlobalB.lzc");
+    if (!arch) return out;
+    for (size_t i = 0; i < arch->entries().size(); ++i) {
+        if ((arch->entries()[i].typeId & 0x7fffffffu) != 0x00135200) continue;
+        auto blob = arch->read(i);
+        if (!blob || blob->size() < 168) continue;
+        const std::vector<std::byte>& d = *blob;
+        auto F = [&](int k) { return rdf(d, 0x30 + static_cast<size_t>(k) * 4); };
+        render::MaterialParams p;
+        // Float layout: DiffMinScale, DiffMinRGB, DiffMaxScale, DiffMaxRGB,
+        // DiffMinA, DiffMaxA, SpecPower, SpecMinScale, SpecMinRGB,
+        // SpecMaxScale, SpecMaxRGB, EnvPower, EnvMinScale, EnvMinRGB,
+        // EnvMaxScale, EnvMaxRGB, MetallicScale, SpecularHotSpot.
+        core::Vec3 dMin{F(0) * F(1), F(0) * F(2), F(0) * F(3)};
+        core::Vec3 dMax{F(4) * F(5), F(4) * F(6), F(4) * F(7)};
+        p.diffuseMin = dMin;
+        p.diffuseRange = {dMax.x - dMin.x, dMax.y - dMin.y, dMax.z - dMin.z};
+        p.alphaMin = F(8);
+        p.alphaRange = (F(9) - F(8)) * 0.25f;
+        p.specularPower = F(10);
+        core::Vec3 sMin{F(11) * F(12), F(11) * F(13), F(11) * F(14)};
+        core::Vec3 sMax{F(15) * F(16), F(15) * F(17), F(15) * F(18)};
+        p.specularMin = sMin;
+        p.specularRange = {sMax.x - sMin.x, sMax.y - sMin.y, sMax.z - sMin.z};
+        p.envPower = F(19);
+        p.envMin = F(20) * F(21);
+        p.envRange = F(24) * F(25) - p.envMin;
+        p.hasParams = true;
+        std::uint32_t hash = rd32(d, 0x0C);
+        if (!out.count(hash)) out[hash] = p;
+    }
+    return out;
+}
+
+render::MaterialParams paintMaterialParams(const core::Vec3& paintRgb) {
+    render::MaterialParams p;
+    p.diffuseMin = {paintRgb.x * 0.75f, paintRgb.y * 0.75f, paintRgb.z * 0.75f};
+    p.diffuseRange = {paintRgb.x * 0.25f, paintRgb.y * 0.25f, paintRgb.z * 0.25f};
+    p.alphaMin = 1.0f;
+    p.alphaRange = 0.0f;
+    p.specularMin = {0.63f, 0.63f, 0.63f};
+    p.specularRange = {-0.36f, -0.36f, -0.36f};
+    p.specularPower = 3.0f;
+    p.envMin = 3.5f;
+    p.envRange = -3.3f;
+    p.envPower = 0.15f;
+    p.hasParams = true;
+    return p;
+}
+
+render::MaterialParams glassMaterialParams() {
+    render::MaterialParams p;
+    p.diffuseMin = {0.04f, 0.05f, 0.07f};
+    p.diffuseRange = {0.02f, 0.02f, 0.02f};
+    p.alphaMin = 0.4f;
+    p.alphaRange = 0.0f;
+    p.specularMin = {0.05f, 0.05f, 0.05f};
+    p.specularRange = {0.15f, 0.15f, 0.15f};
+    p.specularPower = 4.0f;
+    p.envMin = 3.0f;
+    p.envRange = -2.5f;
+    p.envPower = 1.0f;
+    p.hasParams = true;
+    return p;
+}
+
+render::MaterialParams defaultCarMaterialParams() {
+    render::MaterialParams p;
+    p.diffuseMin = {0.8f, 0.8f, 0.8f};
+    p.diffuseRange = {0.2f, 0.2f, 0.2f};
+    p.alphaMin = 1.0f;
+    p.specularMin = {0.1f, 0.1f, 0.1f};
+    p.specularRange = {0.1f, 0.1f, 0.1f};
+    p.specularPower = 2.0f;
+    p.hasParams = true;
+    return p;
+}
+
+render::LightRig frontendLightRig() {
+    render::LightRig rig;
+    const struct {
+        float theta, phi;
+        core::Vec3 rgb;
+        float intensity;
+    } entries[3] = {{90, 48, {1, 1, 0.95f}, 0.98f},
+                    {134, 185, {0.83f, 0.83f, 1}, 0.50f},
+                    {27, 175, {0.83f, 0.83f, 1}, 0.35f}};
+    for (int i = 0; i < 3; ++i) {
+        rig.dir[i] = sphericalDir(entries[i].theta + 180.0f, 90.0f - entries[i].phi).normalized();
+        rig.color[i] = {entries[i].rgb.x * entries[i].intensity,
+                        entries[i].rgb.y * entries[i].intensity,
+                        entries[i].rgb.z * entries[i].intensity};
+    }
+    return rig;
+}
+
+core::Vec3 defaultSunDir() {
+    // Curve-locked sun curve at p=0.5 (a=3.28, b=0.5 rad).
+    constexpr float a = 3.28f, b = 0.5f;
+    core::Vec3 v{std::sin(a) * std::sin(b), std::sin(b) * std::cos(a), std::cos(b)};
+    return v.normalized();
+}
+
+render::LightRig gameplayLightRig(const core::Vec3& sunDir) {
+    render::LightRig rig;
+    constexpr float kRadToDeg = 57.29578f;
+    float azimuth = std::atan2(sunDir.y, sunDir.x) * kRadToDeg;
+    float polar = std::acos(std::clamp(sunDir.z / std::max(sunDir.length(), 1e-6f), -1.0f, 1.0f)) *
+                  kRadToDeg;
+    const struct {
+        float theta, phi;
+        core::Vec3 rgb;
+        float intensity;
+    } entries[3] = {{0, 350, {0.85f, 0.90f, 1}, 0.83f},
+                    {50, 220, {0.55f, 0.60f, 1}, 0.40f},
+                    {310, 220, {0.65f, 0.70f, 1}, 0.45f}};
+    for (int i = 0; i < 3; ++i) {
+        rig.dir[i] =
+            sphericalDir(azimuth + entries[i].theta + 180.0f, -polar - entries[i].phi).normalized();
+        rig.color[i] = {entries[i].rgb.x * entries[i].intensity,
+                        entries[i].rgb.y * entries[i].intensity,
+                        entries[i].rgb.z * entries[i].intensity};
+    }
+    return rig;
+}
+
+render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDir) {
+    static std::optional<render::Atmosphere> cached;
+    if (!cached) {
+        assets::TimeOfDayPreset preset;
+        if (auto attr = fs.read("GLOBAL/attributes.bin")) preset = assets::loadTimeOfDayPreset(*attr);
+        cached = buildAtmosphere(preset, sunDir);
+    }
+    return *cached;
+}
+
+render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const core::Vec3& sunDir) {
+    render::Atmosphere atmo;
+    if (!preset.found) {
+        // Clear-day fallback (measured preset family values).
+        atmo.ambient = {0.56f, 0.56f, 0.40f};
+        atmo.diffuse = {0.42f, 0.399f, 0.315f};
+        atmo.specular = {0.81f, 0.69f, 0.46f};
+        atmo.sunDir = sunDir;
+        atmo.fogColor = {0.37f, 0.60f, 1.0f};
+        atmo.fogExtinction = {0.40f, 0.63f, 1.04f};
+        atmo.fogDistanceScale = 0.000496f;
+        atmo.fogSunFalloff = 0.0f;
+        atmo.carSpecScale = 1.0f;
+        return atmo;
+    }
+    auto cap1 = [](float v) { return std::min(v, 1.0f); };
+    // Ambient alpha is forced to 4.0 by the runtime lighting update.
+    atmo.ambient = {cap1(preset.ambient[0]) * 4.0f, cap1(preset.ambient[1]) * 4.0f,
+                    cap1(preset.ambient[2]) * 4.0f};
+    // Diffuse intensity constant: authored preset diffuse is halved by
+    // the lighting update before the Lambert term (calibrated so
+    // sun-facing ground keeps authored texture luminance).
+    atmo.diffuse = {cap1(preset.diffuse[0]) * 0.42f, cap1(preset.diffuse[1]) * 0.42f,
+                    cap1(preset.diffuse[2]) * 0.42f};
+    atmo.specular = {preset.specular[0], preset.specular[1], preset.specular[2]};
+    atmo.sunDir = sunDir;
+    atmo.fogColor = {preset.fogSky[0], preset.fogSky[1], preset.fogSky[2]};
+    atmo.fogExtinction = {preset.fogSky[0] * preset.fogSkyScale + preset.fogHaze[0] * preset.fogHazeScale,
+                          preset.fogSky[1] * preset.fogSkyScale + preset.fogHaze[1] * preset.fogHazeScale,
+                          preset.fogSky[2] * preset.fogSkyScale + preset.fogHaze[2] * preset.fogHazeScale};
+    atmo.fogDistanceScale = preset.fogDistanceScale * 0.01f * 0.0099f + 0.0001f;
+    atmo.fogSunFalloff = preset.fogSunFalloff;
+    atmo.carSpecScale = preset.carSpecScale > 0.0f ? preset.carSpecScale : 1.0f;
+    return atmo;
+}
+
+}  // namespace nfsmw::app

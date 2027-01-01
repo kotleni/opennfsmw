@@ -94,6 +94,25 @@ struct SimSurface {
 std::optional<CarTuning> loadCarTuning(std::span<const std::byte> vpakData,
                                        const std::string& carLowercase);
 
+// One timeofdaylighting preset (atmosphere/material lighting state).
+struct TimeOfDayPreset {
+    std::array<float, 3> ambient{};
+    std::array<float, 3> diffuse{};
+    std::array<float, 3> specular{};
+    std::array<float, 3> fogSky{};
+    std::array<float, 3> fogHaze{};
+    float fogSkyScale = 1.0f;
+    float fogHazeScale = 0.0f;
+    float fogSunFalloff = 0.0f;
+    float fogDistanceScale = 4.0f;
+    float fogInScatter = 0.0f;
+    float carSpecScale = 1.0f;
+    bool found = false;
+};
+
+// Reads the clear-day timeofdaylighting preset (brightest diffuse).
+TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData);
+
 // Reads every simsurface collection keyed by its collection hash.
 std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const std::byte> vpakData);
 

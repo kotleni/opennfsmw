@@ -15,59 +15,140 @@ constexpr const char* kVertexShader = R"(
 layout(location = 0) in vec3 inPos;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inUv;
-layout(location = 3) in vec3 inColor;
+layout(location = 3) in vec4 inColor;
 uniform mat4 uView;
 uniform mat4 uProj;
 uniform mat4 uModel;
-out vec3 vNormal;
-out vec3 vColor;
+uniform vec3 uCamPos;
+uniform int uFamily;
+uniform vec3 uLightDir[3];
+uniform vec3 uLightColor[3];
+uniform vec3 uDiffMin;
+uniform vec3 uDiffRange;
+uniform float uAlphaMin;
+uniform float uAlphaRange;
+uniform vec3 uSpecMin;
+uniform vec3 uSpecRange;
+uniform float uSpecPow;
+uniform float uEnvMin;
+uniform float uEnvRange;
+uniform float uEnvPow;
+uniform float uCarSpecScale;
+out vec3 vNormalW;
+out vec3 vWorldPos;
+out vec4 vColor;
 out vec2 vUv;
+out vec4 vDiffColor;
+out vec4 vSpecColor;
 void main() {
     vec4 world = uModel * vec4(inPos, 1.0);
-    vNormal = mat3(uModel) * inNormal;
+    vWorldPos = world.xyz;
+    vec3 N = mat3(uModel) * inNormal;
+    vNormalW = N;
     vColor = inColor;
     vUv = inUv;
+    vDiffColor = vec4(0.0);
+    vSpecColor = vec4(0.0);
+    if (uFamily == 4 || uFamily == 5) {
+        vec3 V = normalize(uCamPos - world.xyz);
+        float f = max(dot(N, V), 0.01);
+        float s = clamp(2.0 * inColor.r, 0.0, 1.0);
+        vec3 light = vec3(0.0);
+        for (int k = 0; k < 3; ++k)
+            light += clamp(dot(N, uLightDir[k]) + 0.1, 0.0, 1.0) * uLightColor[k];
+        vec3 diff = uDiffMin + uDiffRange * f;
+        float diffa = uAlphaMin + uAlphaRange * f;
+        vec3 spec = (uSpecMin + uSpecRange * pow(f, uSpecPow)) * uCarSpecScale;
+        float env = uEnvMin + uEnvRange * pow(f, uEnvPow);
+        vDiffColor = vec4(clamp(s * light * diff, 0.0, 1.0), clamp(diffa, 0.0, 1.0));
+        vSpecColor = vec4(clamp(s * spec, 0.0, 1.0), clamp(s * env, 0.0, 1.0));
+    }
     gl_Position = uProj * uView * world;
 }
 )";
 
 constexpr const char* kFragmentShader = R"(
 #version 330 core
-in vec3 vNormal;
-in vec3 vColor;
+in vec3 vNormalW;
+in vec3 vWorldPos;
+in vec4 vColor;
 in vec2 vUv;
+in vec4 vDiffColor;
+in vec4 vSpecColor;
 uniform sampler2D uTex;
+uniform samplerCube uEnvMap;
 uniform int uUseTexture;
+uniform int uCutout;
+uniform int uEnvEnabled;
+uniform int uFamily;
 uniform vec3 uTint;
 uniform float uAlpha;
+uniform vec3 uCamPos;
+uniform vec3 uLightDir0;
+uniform vec3 uSunDir;
+uniform vec3 uAmbCol;
+uniform vec3 uDiffCol;
+uniform vec3 uFogColor;
+uniform vec3 uFogExt;
+uniform float uFogDistScale;
+uniform float uFogG;
 out vec4 outColor;
 void main() {
     vec4 sampled = uUseTexture > 0 ? texture(uTex, vUv) : vec4(1.0);
     vec3 tex = sampled.rgb;
-    vec3 n = normalize(vNormal);
-    vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
-    float diff = max(dot(n, lightDir), 0.0);
-    // Authored vertex colours sit well below 1.0 (grey ~0.25 on world
-    // geometry, ~0.7 on car parts): lifting keeps their variation (and
-    // true blacks) without crushing diffuse albedo fourfold. Textured
-    // surfaces get the stronger lift; clay keeps vertex colour as albedo.
-    vec3 vcol = uUseTexture > 0 ? mix(vec3(0.35), vec3(1.0), pow(vColor, vec3(0.30)))
-                                : sqrt(vColor);
-    // Hemisphere ambient (sky above, ground bounce below) + directional sun.
-    float hemi = n.z * 0.5 + 0.5;
-    vec3 ambient = mix(vec3(0.34, 0.32, 0.28), vec3(0.55, 0.62, 0.72), hemi);
-    vec3 sun = vec3(1.0) * diff;
-    // Textures carry baked shading (paint interiors etc.): light them flatter.
-    vec3 light = uUseTexture > 0 ? (vec3(1.0) + vec3(0.35) * diff) : (ambient + sun);
-    vec3 tinted = uUseTexture > 0 ? tex * uTint : tex;
-    float alpha = (uUseTexture > 0 ? sampled.a : 1.0) * uAlpha;
-    outColor = vec4(tinted * vcol * light, alpha);
+    vec3 N = vNormalW;
+    vec3 Vv = normalize(uCamPos - vWorldPos);
+    vec4 col;
+    if (uFamily < 0) {
+        vec3 n = normalize(vNormalW);
+        vec3 lightDir = normalize(vec3(0.45, 0.35, 0.82));
+        float diff = max(dot(n, lightDir), 0.0);
+        vec3 vcol = uUseTexture > 0 ? mix(vec3(0.35), vec3(1.0), pow(max(vColor.rgb, vec3(0.0)), vec3(0.30)))
+                                    : sqrt(max(vColor.rgb, vec3(0.0)));
+        float hemi = n.z * 0.5 + 0.5;
+        vec3 ambientL = mix(vec3(0.34, 0.32, 0.28), vec3(0.55, 0.62, 0.72), hemi);
+        vec3 light = uUseTexture > 0 ? (vec3(1.0) + vec3(0.35) * diff) : (ambientL + vec3(1.0) * diff);
+        vec3 tinted = uUseTexture > 0 ? tex * uTint : tex;
+        col = vec4(tinted * vcol * light, (uUseTexture > 0 ? sampled.a : 1.0) * uAlpha);
+    } else if (uFamily == 4 || uFamily == 5) {
+        vec3 Nn = normalize(N);
+        vec3 H = normalize(Vv + uLightDir0);
+        float g = 2.0 * pow(clamp(dot(Nn, H), 0.0, 1.0), 8.0);
+        vec3 C = uEnvEnabled > 0 ? texture(uEnvMap, reflect(-Vv, Nn)).rgb : vec3(0.0);
+        vec3 rgb = vDiffColor.rgb * tex + g * vDiffColor.a * vSpecColor.rgb +
+                   C * vSpecColor.a * vDiffColor.a;
+        col = vec4(clamp(rgb, 0.0, 1.0), clamp(sampled.a * vDiffColor.a, 0.0, 1.0) * uAlpha);
+    } else {
+        float dist = clamp(length(uCamPos - vWorldPos) * uFogDistScale, 0.0, 2500.0);
+        vec3 E = exp(-uFogExt * dist);
+        float L = clamp(dot(N, uSunDir), 0.0, 1.0);
+        float cc = clamp(dot(normalize(uSunDir), Vv), -1.0, 1.0);
+        float g2 = uFogG * uFogG;
+        float hg = (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * uFogG * cc, 1e-4), 1.5);
+        vec3 S = clamp(uFogColor * hg * (1.0 - E), 0.0, 1.0);
+        vec3 V3 = vColor.rgb;
+        if (uFamily == 6) {
+            vec3 rgb = 2.0 * tex * (uAmbCol * V3 + uDiffCol * L * E) + S;
+            if (uCutout > 0 && sampled.a * uAlpha <= 0.375) discard;
+            col = vec4(clamp(rgb, 0.0, 1.0), sampled.a * uAlpha);
+        } else if (uFamily == 8 || uFamily == 17 || uFamily == 19) {
+            vec3 rgb = 2.0 * tex * V3;
+            float a = uFamily == 17 ? 2.0 * sampled.a * vColor.a : sampled.a * vColor.a;
+            col = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0) * uAlpha);
+        } else {
+            vec3 rgb = 2.0 * tex * (uAmbCol * V3 * E + uDiffCol * L) + S;
+            float a = sampled.a * vColor.a;
+            if (uCutout > 0 && a * uAlpha <= 0.375) discard;
+            col = vec4(clamp(rgb, 0.0, 1.0), clamp(a, 0.0, 1.0) * uAlpha);
+        }
+    }
+    outColor = col;
 }
 )";
 
-constexpr GLenum kDxt1 = 0x83F1;  // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
-constexpr GLenum kDxt3 = 0x83F2;  // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
-constexpr GLenum kDxt5 = 0x83F3;  // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
+constexpr GLenum kDxt1 = 0x83F1; // GL_COMPRESSED_RGBA_S3TC_DXT1_EXT
+constexpr GLenum kDxt3 = 0x83F2; // GL_COMPRESSED_RGBA_S3TC_DXT3_EXT
+constexpr GLenum kDxt5 = 0x83F3; // GL_COMPRESSED_RGBA_S3TC_DXT5_EXT
 
 // Alpha for transparent draws whose texture carries no alpha channel
 // (untextured glass); alpha-channel textures keep their sampled alpha.
@@ -87,7 +168,7 @@ bool compileShader(const GlFunctions& gl, GLenum type, const char* source, GLuin
     return false;
 }
 
-}  // namespace
+} // namespace
 
 bool GlRenderer::compileProgram() {
     GLuint vs = 0, fs = 0;
@@ -111,6 +192,14 @@ bool GlRenderer::compileProgram() {
         core::logError(std::format("gl program link failed: {}", buf));
         return false;
     }
+    uniformLocations_.clear();
+    for (const char* name : {"uView", "uProj", "uModel", "uTex", "uEnvMap", "uUseTexture", "uCutout",
+                             "uEnvEnabled", "uFamily", "uTint", "uAlpha", "uCamPos", "uLightDir[0]",
+                             "uLightColor[0]", "uLightDir0", "uSunDir", "uAmbCol", "uDiffCol",
+                             "uFogColor", "uFogExt", "uFogDistScale", "uFogG", "uDiffMin", "uDiffRange",
+                             "uAlphaMin", "uAlphaRange", "uSpecMin", "uSpecRange", "uSpecPow",
+                             "uEnvMin", "uEnvRange", "uEnvPow", "uCarSpecScale"})
+        uniformLocations_[name] = gl_.getUniformLocation(program_, name);
     return true;
 }
 
@@ -184,7 +273,18 @@ std::uint64_t GlRenderer::uploadMesh(const MeshData& mesh) {
     makeBuffer(0, mesh.positions, 3);
     makeBuffer(1, mesh.normals, 3);
     makeBuffer(2, mesh.uvs, 2);
-    makeBuffer(3, mesh.colors, 3);
+    if (!mesh.colorAlphas.empty() && mesh.colorAlphas.size() == mesh.colors.size()) {
+        std::vector<core::Vec4> colors4;
+        colors4.reserve(mesh.colors.size());
+        for (size_t i = 0; i < mesh.colors.size(); ++i)
+            colors4.push_back({mesh.colors[i].x, mesh.colors[i].y, mesh.colors[i].z,
+                               mesh.colorAlphas[i]});
+        makeBuffer(3, colors4, 4);
+    } else {
+        makeBuffer(3, mesh.colors, 3);
+    }
+    out.effectId = mesh.effectId;
+    out.material = mesh.material;
     out.transparent = mesh.transparent;
     out.opacity = mesh.opacity;
     out.vertexCount = static_cast<std::uint32_t>(mesh.positions.size());
@@ -233,6 +333,66 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
         gl_.uniform1i(loc, useTexture ? 1 : 0);
     if (GLint loc = gl_.getUniformLocation(program_, "uTint"); loc >= 0)
         gl_.uniform3f(loc, tint_.x, tint_.y, tint_.z);
+    {
+        auto U = [&](const char* name) {
+            auto it = uniformLocations_.find(name);
+            return it != uniformLocations_.end() ? it->second : -1;
+        };
+        auto U3 = [&](const char* name, const core::Vec3& v) {
+            if (GLint l = U(name); l >= 0) gl_.uniform3f(l, v.x, v.y, v.z);
+        };
+        auto U1 = [&](const char* name, float v) {
+            if (GLint l = U(name); l >= 0) gl_.uniform1f(l, v);
+        };
+        auto UI = [&](const char* name, int v) {
+            if (GLint l = U(name); l >= 0) gl_.uniform1i(l, v);
+        };
+ // Camera world position from the rigid view matrix inverse.
+        const auto& vm = view_.m;
+        core::Vec3 camPos{-(vm[0] * vm[12] + vm[1] * vm[13] + vm[2] * vm[14]),
+ -(vm[4] * vm[12] + vm[5] * vm[13] + vm[6] * vm[14]),
+ -(vm[8] * vm[12] + vm[9] * vm[13] + vm[10] * vm[14])};
+        U3("uCamPos", camPos);
+        UI("uFamily", mesh.effectId);
+        UI("uCutout", (texHasAlpha && mesh.effectId >= 0 && mesh.effectId != 4 && mesh.effectId != 5)
+                          ? 1
+                          : 0);
+        if (GLint l = U("uLightDir[0]"); l >= 0)
+            gl_.uniform3fv(l, 3, reinterpret_cast<const float*>(rig_.dir));
+        if (GLint l = U("uLightColor[0]"); l >= 0)
+            gl_.uniform3fv(l, 3, reinterpret_cast<const float*>(rig_.color));
+        U3("uLightDir0", rig_.dir[0]);
+        U3("uSunDir", atmosphere_.sunDir);
+        U3("uAmbCol", atmosphere_.ambient);
+        U3("uDiffCol", atmosphere_.diffuse);
+        U3("uFogColor", atmosphere_.fogColor);
+        U3("uFogExt", atmosphere_.fogExtinction);
+        U1("uFogDistScale", atmosphere_.fogDistanceScale);
+        U1("uFogG", atmosphere_.fogSunFalloff);
+        const MaterialParams& mp = mesh.material;
+        U3("uDiffMin", mp.diffuseMin);
+        U3("uDiffRange", mp.diffuseRange);
+        U1("uAlphaMin", mp.alphaMin);
+        U1("uAlphaRange", mp.alphaRange);
+        U3("uSpecMin", mp.specularMin);
+        U3("uSpecRange", mp.specularRange);
+        U1("uSpecPow", mp.specularPower);
+        U1("uEnvMin", mp.envMin);
+        U1("uEnvRange", mp.envRange);
+        U1("uEnvPow", mp.envPower);
+        U1("uCarSpecScale", atmosphere_.carSpecScale);
+        bool envBound = false;
+        if (boundEnvironment_ != 0) {
+            if (auto eit = cubeTextures_.find(boundEnvironment_); eit != cubeTextures_.end()) {
+                gl_.activeTexture(GL_TEXTURE1);
+                gl_.bindTexture(GL_TEXTURE_CUBE_MAP, eit->second);
+                gl_.activeTexture(GL_TEXTURE0);
+                envBound = true;
+            }
+        }
+        UI("uEnvEnabled", envBound ? 1 : 0);
+        if (GLint l = U("uEnvMap"); l >= 0) gl_.uniform1i(l, 1);
+    }
     if (GLint loc = gl_.getUniformLocation(program_, "uAlpha"); loc >= 0)
         gl_.uniform1f(loc, alphaScale);
     if (transparent) {
@@ -292,6 +452,12 @@ void GlRenderer::setMatrices(const core::Mat4& view, const core::Mat4& projectio
 
 void GlRenderer::setTint(const core::Vec3& tint) { tint_ = tint; }
 
+void GlRenderer::setLightRig(const LightRig& rig) { rig_ = rig; }
+
+void GlRenderer::setAtmosphere(const Atmosphere& atmosphere) { atmosphere_ = atmosphere; }
+
+void GlRenderer::bindEnvironmentMap(std::uint64_t textureId) { boundEnvironment_ = textureId; }
+
 void GlRenderer::setWireframe(bool enabled) {
     if (gl_.polygonMode) gl_.polygonMode(GL_FRONT_AND_BACK, enabled ? GL_LINE : GL_FILL);
 }
@@ -308,4 +474,4 @@ std::optional<FrameCapture> GlRenderer::captureFrame() {
 
 RendererStats GlRenderer::stats() const { return stats_; }
 
-}  // namespace nfsmw::render
+} // namespace nfsmw::render

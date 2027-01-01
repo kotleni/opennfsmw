@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
+#include <app/light_materials.hpp>
 #include <app/viewer.hpp>
 #include <assets/scenery.hpp>
 #include <assets/texture.hpp>
@@ -39,6 +40,17 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     if (texturesEnabled)
         forcedTexture = loadCarTextures(fs, renderer, car, model_->parts, textureSubstring,
                                         textureByHash, textureNameByHash);
+    auto lightMats = loadLightMaterials(fs);
+    auto resolveMaterial = [&](const assets::GeometryPart& part, const CarPartTexturePick& pick) {
+        if (part.lightMaterialHash != 0) {
+            if (auto it = lightMats.find(part.lightMaterialHash); it != lightMats.end())
+                return it->second;
+        }
+        if (pick.paint) return paintMaterialParams(carPaintColor());
+        if (part.effectId == 5) return glassMaterialParams();
+        if (part.effectId == 4) return defaultCarMaterialParams();
+        return render::MaterialParams{};
+    };
     // Parts come in LOD groups (name suffix _A=highest detail .. _E);
     // render only the best LOD per group or every level z-fights.
     std::map<std::string, char> bestLod;
@@ -133,7 +145,8 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             textureId = 0;
         else if (forcedTexture != 0)
             textureId = forcedTexture;
-        if (pick.glass) textureId = 0;  // glass is a shader material (dark, transparent)
+        // Glass keeps its resolved diffuse (WINDOW_FRONT); the
+        // GlossyWindow family + material ramps shade it.
         bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
         bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;
         bool frontBrake = part.name.find("FRONT_BRAKE") != std::string::npos;
@@ -148,17 +161,11 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             mesh.normals = part.normals;
             mesh.uvs = part.uvs;
             mesh.colors = part.colors;
+            mesh.colorAlphas = part.colorAlphas;
             mesh.indices = part.indices;
-            if (textureId == 0 && pick.paint) {
-                // Procedural paint (generated texture): tint greyscale AO colours.
-                const core::Vec3 pt = carPaintTint();
-                for (core::Vec3& c : mesh.colors)
-                    c = {c.x * pt.x, c.y * pt.y, c.z * pt.z};
-            }
-            if (pick.glass) {
-                mesh.transparent = true;
-                for (core::Vec3& c : mesh.colors) c = {c.x * 0.02f, c.y * 0.03f, c.z * 0.05f};
-            }
+            mesh.effectId = static_cast<int>(part.effectId);
+            mesh.material = resolveMaterial(part, pick);
+            if (part.effectId == 5) mesh.transparent = true;
             viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
             continue;
         }
@@ -188,7 +195,10 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
                 }
                 mesh.uvs = part.uvs;
                 mesh.colors = part.colors;
+                mesh.colorAlphas = part.colorAlphas;
                 mesh.indices = part.indices;
+                mesh.effectId = static_cast<int>(part.effectId);
+                mesh.material = resolveMaterial(part, pick);
                 if (side < 0)
                     for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
                         std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);
@@ -278,7 +288,8 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
     // Camera framing uses bounds of rendered parts only (excludes sky/ocean scale).
     core::Vec3 camMn{1e30f, 1e30f, 1e30f}, camMx{-1e30f, -1e30f, -1e30f};
     long untexturedParts = 0, shadowOverlayParts = 0;
-    std::map<std::uint64_t, render::MeshData> merged;
+    auto trackLightMats = loadLightMaterials(fs);
+    std::map<std::pair<std::uint64_t, int>, render::MeshData> merged;
     for (const assets::GeometryPart& part : worldParts) {
         if (part.name.find("DAMAGE") != std::string::npos) continue;
         // SHD_* are shadow-overlay copies; drawn opaque they cover roads.
@@ -318,19 +329,26 @@ bool CarViewer::initTrack(fs::IFileSystem& fs, render::IRenderer& renderer) {
             camMx.y = std::max(camMx.y, p.y);
             camMx.z = std::max(camMx.z, p.z);
         }
-        render::MeshData& out = merged[textureId];
+        int eff = static_cast<int>(part.effectId);
+        render::MeshData& out = merged[{textureId, eff}];
+        out.effectId = eff;
+        if (part.lightMaterialHash != 0) {
+            if (auto it = trackLightMats.find(part.lightMaterialHash); it != trackLightMats.end())
+                out.material = it->second;
+        }
         std::uint32_t offset = static_cast<std::uint32_t>(out.positions.size());
         out.positions.insert(out.positions.end(), part.positions.begin(), part.positions.end());
         out.normals.insert(out.normals.end(), part.normals.begin(), part.normals.end());
         out.uvs.insert(out.uvs.end(), part.uvs.begin(), part.uvs.end());
         out.colors.insert(out.colors.end(), part.colors.begin(), part.colors.end());
+        out.colorAlphas.insert(out.colorAlphas.end(), part.colorAlphas.begin(), part.colorAlphas.end());
         for (std::uint32_t i : part.indices) out.indices.push_back(offset + i);
     }
     core::logInfo(
         std::format("viewer: track textures={} untexturedParts={} shadowOverlaysSkipped={}",
                     textureByHash.size(), untexturedParts, shadowOverlayParts));
-    for (auto& [textureId, mesh] : merged)
-        viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
+    for (auto& [key, mesh] : merged)
+        viewParts_.push_back({renderer.uploadMesh(mesh), key.first});
     heightGrid_ = assets::buildHeightGrid(worldParts);
     collisionWorld_ = assets::loadCollisionWorld(*archive);
     core::logInfo(std::format("viewer: collision packs={} instances={} tris={} barriers={}",

@@ -14,11 +14,14 @@ struct GeometryPart {
     std::string name;  // solid name (shared by all shading groups of the solid)
     std::uint32_t solidHash = 0;
     std::uint32_t diffuseHash = 0;  // resolved diffuse texture hash for this group, 0 = none
+    std::uint32_t lightMaterialHash = 0;  // resolved light-material record hash, 0 = none
+    std::uint32_t effectId = 0;           // shading-group effect index (material family)
     std::vector<std::uint32_t> textureHashes;  // u32s from the 0x134012 chunk (trailer hashes)
     std::vector<core::Vec3> positions;
     std::vector<core::Vec3> normals;
     std::vector<core::Vec2> uvs;
-    std::vector<core::Vec3> colors;
+    std::vector<core::Vec3> colors;       // D3DCOLOR RGB (normalized bytes)
+    std::vector<float> colorAlphas;       // D3DCOLOR alpha per vertex
     std::vector<std::uint32_t> indices;
 };
 

@@ -44,6 +44,12 @@ void NullRenderer::setWireframe(bool enabled) { wireframe_ = enabled; }
 
 void NullRenderer::setTint(const core::Vec3& tint) { tint_ = tint; }
 
+void NullRenderer::setLightRig(const LightRig&) {}
+
+void NullRenderer::setAtmosphere(const Atmosphere&) {}
+
+void NullRenderer::bindEnvironmentMap(std::uint64_t) {}
+
 std::optional<FrameCapture> NullRenderer::captureFrame() { return std::nullopt; }
 
 RendererStats NullRenderer::stats() const { return stats_; }

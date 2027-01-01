@@ -40,6 +40,7 @@ size_t alignmentFill(const fs::ArchiveEntry& entry, size_t alignment) {
 struct SolidEntries {
     std::optional<size_t> info;      // 0x134011
     std::optional<size_t> textures;  // 0x134012
+    std::optional<size_t> materials;  // 0x134013 (light-material hash list)
     std::optional<size_t> platInfo;  // 0x134900
     std::optional<size_t> groups;    // 0x134b02
     std::optional<size_t> indices;   // 0x134b03
@@ -49,6 +50,7 @@ struct SolidEntries {
 struct ShadingGroup {
     core::Vec3 boundsMin, boundsMax;
     std::uint8_t diffuseSlot = 0;
+    std::uint8_t lightMaterialNumber = 0xFF;
     std::uint32_t effectId = 0;
     std::uint32_t numVerts = 0;
     std::uint32_t numIndices = 0;
@@ -97,6 +99,12 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
             for (size_t o = 0; o + 4 <= data->size(); o += 8) textureHashes.push_back(readU32(*data, o));
         }
     }
+    std::vector<std::uint32_t> materialHashes;
+    if (entries.materials) {
+        if (auto data = archive.read(*entries.materials)) {
+            for (size_t o = 0; o + 4 <= data->size(); o += 8) materialHashes.push_back(readU32(*data, o));
+        }
+    }
 
     if (!entries.groups || !entries.indices || entries.buffers.empty()) return false;
     auto groupsData = archive.read(*entries.groups);
@@ -115,6 +123,7 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
         g.boundsMax = {readF32(*groupsData, base + 12), readF32(*groupsData, base + 16),
                        readF32(*groupsData, base + 20)};
         g.diffuseSlot = static_cast<std::uint8_t>((*groupsData)[base + 24]);
+        g.lightMaterialNumber = static_cast<std::uint8_t>((*groupsData)[base + 29]);
         g.effectId = readU32(*groupsData, base + 48);
         g.numVerts = readU32(*groupsData, base + 60);
         g.numIndices = readU32(*groupsData, base + 92);
@@ -166,9 +175,13 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
             part.solidHash = solidHash;
             part.textureHashes = textureHashes;
             if (g.diffuseSlot < textureHashes.size()) part.diffuseHash = textureHashes[g.diffuseSlot];
+            if (g.lightMaterialNumber != 0xFF && g.lightMaterialNumber < materialHashes.size())
+                part.lightMaterialHash = materialHashes[g.lightMaterialNumber];
+            part.effectId = g.effectId;
             part.positions.reserve(g.numVerts);
             part.normals.reserve(g.numVerts);
             part.colors.reserve(g.numVerts);
+            part.colorAlphas.reserve(g.numVerts);
             part.uvs.reserve(g.numVerts);
             core::Vec3 mn{1e30f, 1e30f, 1e30f}, mx{-1e30f, -1e30f, -1e30f};
             for (std::uint32_t v = 0; v < g.numVerts; ++v) {
@@ -177,8 +190,9 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
                 part.positions.push_back(p);
                 part.normals.push_back({readF32(buf, o + 12), readF32(buf, o + 16), readF32(buf, o + 20)});
                 std::uint32_t color = readU32(buf, o + 24);
-                part.colors.push_back({(color & 0xffu) / 255.0f, ((color >> 8) & 0xffu) / 255.0f,
-                                       ((color >> 16) & 0xffu) / 255.0f});
+                part.colors.push_back({((color >> 16) & 0xffu) / 255.0f, ((color >> 8) & 0xffu) / 255.0f,
+                                       (color & 0xffu) / 255.0f});
+                part.colorAlphas.push_back(static_cast<float>((color >> 24) & 0xffu) / 255.0f);
                 part.uvs.push_back({readF32(buf, o + 28), readF32(buf, o + 32)});
                 mn.x = std::min(mn.x, p.x);
                 mn.y = std::min(mn.y, p.y);
@@ -273,6 +287,7 @@ std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::str
         } else if (auto type = leafType(); type) {
             if (*type == 0x134011) s.info = i;
             else if (*type == 0x134012) s.textures = i;
+            else if (*type == 0x134013) s.materials = i;
         }
     }
     if (solids.empty()) return std::nullopt;

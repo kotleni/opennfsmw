@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/frontend_backdrop.hpp>
+#include <app/light_materials.hpp>
 #include <assets/geometry.hpp>
 #include <assets/texture.hpp>
 #include <cmath>
@@ -212,6 +213,7 @@ const FrontendBackdrop::Stage* FrontendBackdrop::ensureStage(const std::string& 
         if (part.diffuseHash) needed.insert(part.diffuseHash);
         for (std::uint32_t h : part.textureHashes) needed.insert(h);
     }
+    auto lightMats = loadLightMaterials(*fs_);
     std::map<std::uint32_t, std::uint64_t> texByHash;
     for (assets::DecodedTexture& tex : assets::parseTextures(*arch)) {
         if (!needed.count(tex.hash)) continue;
@@ -237,7 +239,13 @@ const FrontendBackdrop::Stage* FrontendBackdrop::ensureStage(const std::string& 
         mesh.normals = part.normals;
         mesh.uvs = part.uvs;
         mesh.colors = part.colors;
+        mesh.colorAlphas = part.colorAlphas;
         mesh.indices = part.indices;
+        mesh.effectId = static_cast<int>(part.effectId);
+        if (part.lightMaterialHash != 0) {
+            if (auto it = lightMats.find(part.lightMaterialHash); it != lightMats.end())
+                mesh.material = it->second;
+        }
         stage.parts.push_back({renderer_->uploadMesh(mesh), textureId});
     }
     core::logInfo(std::format("backdrop: platform {} stage parts={} textures={}", platformPath,
@@ -303,6 +311,8 @@ void FrontendBackdrop::renderForScreen(render::IRenderer& renderer, const std::s
     renderer.setWireframe(false);
     auto drawParts = [&](const std::vector<std::pair<std::uint64_t, std::uint64_t>>& parts) {
         for (const auto& [mesh, tex] : parts) {
+            renderer.setLightRig(frontendLightRig());
+            renderer.setAtmosphere(sharedAtmosphere(*fs_, defaultSunDir()));
             renderer.setMatrices(view, proj, core::Mat4::identity());
             renderer.bindTexture(tex);
             renderer.drawMesh(mesh);

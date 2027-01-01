@@ -46,6 +46,7 @@ struct GlFunctions {
     using GlUniform1iFn = void(APIENTRY*)(GLint, GLint);
     using GlUniform1fFn = void(APIENTRY*)(GLint, GLfloat);
     using GlUniform3fFn = void(APIENTRY*)(GLint, GLfloat, GLfloat, GLfloat);
+    using GlUniform3fvFn = void(APIENTRY*)(GLint, GLsizei, const GLfloat*);
     using GlDrawElementsFn = void(APIENTRY*)(GLenum, GLsizei, GLenum, const void*);
     using GlDrawArraysFn = void(APIENTRY*)(GLenum, GLint, GLsizei);
     using GlPolygonModeFn = void(APIENTRY*)(GLenum, GLenum);
@@ -84,6 +85,7 @@ struct GlFunctions {
     GlUniform1iFn uniform1i = nullptr;
     GlUniform1fFn uniform1f = nullptr;
     GlUniform3fFn uniform3f = nullptr;
+    GlUniform3fvFn uniform3fv = nullptr;
     GlDrawElementsFn drawElements = nullptr;
     GlDrawArraysFn drawArrays = nullptr;
     GlPolygonModeFn polygonMode = nullptr;

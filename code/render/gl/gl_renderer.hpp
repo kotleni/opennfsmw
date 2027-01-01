@@ -26,6 +26,9 @@ class GlRenderer final : public IRenderer {
                      const core::Mat4& model) override;
     void setWireframe(bool enabled) override;
     void setTint(const core::Vec3& tint) override;
+    void setLightRig(const LightRig& rig) override;
+    void setAtmosphere(const Atmosphere& atmosphere) override;
+    void bindEnvironmentMap(std::uint64_t textureId) override;
     std::optional<FrameCapture> captureFrame() override;
     RendererStats stats() const override;
     RenderAPI api() const override { return RenderAPI::OpenGL; }
@@ -38,6 +41,8 @@ class GlRenderer final : public IRenderer {
         std::uint32_t vertexCount = 0;
         bool transparent = false;
         float opacity = 1.0f;
+        int effectId = -1;
+        MaterialParams material{};
     };
 
     bool compileProgram();
@@ -54,6 +59,11 @@ class GlRenderer final : public IRenderer {
     core::Mat4 projection_ = core::Mat4::identity();
     core::Mat4 model_ = core::Mat4::identity();
     core::Vec3 tint_{1, 1, 1};
+    LightRig rig_{};
+    Atmosphere atmosphere_{};
+    std::uint64_t boundEnvironment_ = 0;
+    std::map<std::uint64_t, GLuint> cubeTextures_;
+    std::map<std::string, GLint> uniformLocations_;
     RendererStats stats_{};
     int width_ = 0;
     int height_ = 0;

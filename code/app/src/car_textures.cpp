@@ -100,15 +100,10 @@ CarPartTexturePick pickCarPartTexture(const assets::GeometryPart& part, const st
         return pick;
     }
     if (part.name.find("WINDOW") != std::string::npos ||
-        (dname && dname->find("WINDOW") != std::string::npos)) {
+        (dname && dname->find("WINDOW") != std::string::npos))
         pick.glass = true;
-        return pick;
-    }
     for (std::uint32_t h : kGlassGenerated)
-        if (part.diffuseHash == h) {
-            pick.glass = true;
-            return pick;
-        }
+        if (part.diffuseHash == h) pick.glass = true;
     auto tryId = [&](std::uint32_t h) {
         auto it = byHash.find(h);
         if (it == byHash.end()) return false;

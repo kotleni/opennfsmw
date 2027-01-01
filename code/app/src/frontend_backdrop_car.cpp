@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/frontend_backdrop.hpp>
+#include <app/light_materials.hpp>
 #include <app/viewer.hpp>
 #include <assets/geometry.hpp>
 #include <assets/texture.hpp>
@@ -91,6 +92,17 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
     }
     // Shared car textures (glass, decals, masks) from global bundles.
     for (assets::DecodedTexture& tex : assets::loadSharedCarTextures(*fs_)) uploadTex(tex);
+    auto lightMats = loadLightMaterials(*fs_);
+    auto resolveMaterial = [&](const assets::GeometryPart& part, const CarPartTexturePick& pick) {
+        if (part.lightMaterialHash != 0) {
+            if (auto it = lightMats.find(part.lightMaterialHash); it != lightMats.end())
+                return it->second;
+        }
+        if (pick.paint) return paintMaterialParams(carPaintColor());
+        if (part.effectId == 5) return glassMaterialParams();
+        if (part.effectId == 4) return defaultCarMaterialParams();
+        return render::MaterialParams{};
+    };
     // Best LOD per part group (name suffix _A=highest .. _E).
     std::map<std::string, char> bestLod;
     for (const auto& part : car->parts) {
@@ -168,7 +180,7 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
         }
         CarPartTexturePick pick = pickCarPartTexture(part, carName, carTex, carTexNames);
         if (pick.skip) continue;
-        std::uint64_t textureId = pick.glass ? 0 : pick.id;
+        std::uint64_t textureId = pick.id;
         bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
         bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;
         bool frontBrake = part.name.find("FRONT_BRAKE") != std::string::npos;
@@ -185,16 +197,11 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
             for (const core::Vec3& n : part.normals) mesh.normals.push_back(rotZ(n, carYaw_));
             mesh.uvs = part.uvs;
             mesh.colors = part.colors;
+            mesh.colorAlphas = part.colorAlphas;
             mesh.indices = part.indices;
-            if (textureId == 0 && pick.paint) {
-                const core::Vec3 pt = carPaintTint();
-                for (core::Vec3& c : mesh.colors)
-                    c = {c.x * pt.x, c.y * pt.y, c.z * pt.z};
-            }
-            if (pick.glass) {
-                mesh.transparent = true;
-                for (core::Vec3& c : mesh.colors) c = {c.x * 0.02f, c.y * 0.03f, c.z * 0.05f};
-            }
+            mesh.effectId = static_cast<int>(part.effectId);
+            mesh.material = resolveMaterial(part, pick);
+            if (part.effectId == 5) mesh.transparent = true;
             emit(mesh);
             continue;
         }
@@ -220,7 +227,10 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
                 }
                 mesh.uvs = part.uvs;
                 mesh.colors = part.colors;
+                mesh.colorAlphas = part.colorAlphas;
                 mesh.indices = part.indices;
+                mesh.effectId = static_cast<int>(part.effectId);
+                mesh.material = resolveMaterial(part, pick);
                 if (side < 0)
                     for (size_t t = 0; t + 2 < mesh.indices.size(); t += 3)
                         std::swap(mesh.indices[t + 1], mesh.indices[t + 2]);

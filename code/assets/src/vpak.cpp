@@ -498,4 +498,45 @@ std::unordered_map<std::uint32_t, SimSurface> loadSimSurfaces(std::span<const st
     return out;
 }
 
+TimeOfDayPreset loadTimeOfDayPreset(std::span<const std::byte> vpakData) {
+    TimeOfDayPreset out;
+    auto db = loadVpak(vpakData);
+    if (!db) return out;
+    std::uint32_t cls = vltHash("timeofdaylighting");
+    auto classIt = db->classes.find(cls);
+    if (classIt == db->classes.end()) return out;
+    auto F3 = [&](const Collection& c, const char* n, std::array<float, 3>& dst) {
+        auto v = readField(*db, c, classIt->second, vltHash(n));
+        if (v && v->numbers.size() >= 3) dst = {v->numbers[0], v->numbers[1], v->numbers[2]};
+    };
+    auto F1 = [&](const Collection& c, const char* n, float& dst) {
+        auto v = readField(*db, c, classIt->second, vltHash(n));
+        if (v && !v->numbers.empty()) dst = v->numbers[0];
+    };
+    float bestLum = -1.0f;
+    for (const auto& entry : db->collections) {
+        const Collection& coll = entry.second;
+        if (coll.classKey != cls) continue;
+        TimeOfDayPreset cur;
+        F3(coll, "AmbientColour", cur.ambient);
+        F3(coll, "DiffuseColour", cur.diffuse);
+        F3(coll, "SpecularColour", cur.specular);
+        F3(coll, "FogSkyColour", cur.fogSky);
+        F3(coll, "FogHazeColour", cur.fogHaze);
+        F1(coll, "FogSkyColourScale", cur.fogSkyScale);
+        F1(coll, "FogHazeColourScale", cur.fogHazeScale);
+        F1(coll, "FogSunFalloff", cur.fogSunFalloff);
+        F1(coll, "FogDistanceScale", cur.fogDistanceScale);
+        F1(coll, "FogInLightScatter", cur.fogInScatter);
+        F1(coll, "CarSpecScale", cur.carSpecScale);
+        float lum = cur.diffuse[0] * 0.2126f + cur.diffuse[1] * 0.7152f + cur.diffuse[2] * 0.0722f;
+        if (lum > bestLum) {
+            bestLum = lum;
+            cur.found = true;
+            out = cur;
+        }
+    }
+    return out;
+}
+
 }  // namespace nfsmw::assets

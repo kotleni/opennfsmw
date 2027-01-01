@@ -8,6 +8,7 @@
 #include <assets/track_height.hpp>
 #include <cstdint>
 #include <fs/file_system.hpp>
+#include <cmath>
 #include <cstdlib>
 #include <map>
 #include <optional>
@@ -32,6 +33,16 @@ inline core::Vec3 carPaintTint() {
         return core::Vec3{0.40f, 0.006f, 0.005f};
     }();
     return tint;
+}
+
+// Paint colour (0..1 RGB) implied by carPaintTint's factors.
+inline core::Vec3 carPaintColor() {
+    core::Vec3 f = carPaintTint();
+    auto inv = [](float v) {
+        float t = (v - 0.004f) / 0.46f;
+        return t > 0.0f ? std::sqrt(t) : 0.0f;
+    };
+    return {inv(f.x), inv(f.y), inv(f.z)};
 }
 
 struct CarPartTexturePick {

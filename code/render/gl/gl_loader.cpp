@@ -51,6 +51,7 @@ bool GlFunctions::loadAll() {
     get(uniform1i, "glUniform1i");
     get(uniform1f, "glUniform1f");
     get(uniform3f, "glUniform3f");
+    get(uniform3fv, "glUniform3fv");
     get(drawElements, "glDrawElements");
     get(drawArrays, "glDrawArrays");
     get(polygonMode, "glPolygonMode");

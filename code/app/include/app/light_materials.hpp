@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#pragma once
+
+#include <assets/vpak.hpp>
+#include <cstdint>
+#include <fs/file_system.hpp>
+#include <render/mesh.hpp>
+#include <render/renderer.hpp>
+#include <unordered_map>
+
+namespace nfsmw::app {
+
+// LightMaterials records (chunk 0x00135200 in GLOBAL/GlobalB.lzc),
+// keyed by material name hash. Each record carries authored ramp
+// scales/colours; min/range derivation matches the original setup.
+std::unordered_map<std::uint32_t, render::MaterialParams> loadLightMaterials(fs::IFileSystem& fs);
+
+// Paint material from the chosen paint colour (authored scales from
+// the stock metallic-paint record family).
+render::MaterialParams paintMaterialParams(const core::Vec3& paintRgb);
+
+// Windshield glass defaults (authored windshield record pattern).
+render::MaterialParams glassMaterialParams();
+
+// Flat diffuse defaults for car-family groups without a record.
+render::MaterialParams defaultCarMaterialParams();
+
+// Frontend (world-space) three-light rig.
+render::LightRig frontendLightRig();
+
+// Gameplay sun-relative rig for a sun direction (towards the sun).
+render::LightRig gameplayLightRig(const core::Vec3& sunDir);
+
+// Default midday sun direction (curve-locked time-of-day curve).
+core::Vec3 defaultSunDir();
+
+// Process-wide cached atmosphere for the clear-day preset.
+render::Atmosphere sharedAtmosphere(fs::IFileSystem& fs, const core::Vec3& sunDir);
+
+// Builds renderer atmosphere state from a time-of-day preset.
+render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const core::Vec3& sunDir);
+
+}  // namespace nfsmw::app

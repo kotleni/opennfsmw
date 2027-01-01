@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/app.hpp>
+#include <app/light_materials.hpp>
 #include <app/drive.hpp>
 #include <app/frontend.hpp>
 #include <app/race.hpp>
@@ -381,6 +382,14 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
             core::logInfo(browserModel.status);
         }
         renderer->clear(settings.clearColor);
+        if (raceActive || driveActive) {
+            core::Vec3 sun = defaultSunDir();
+            renderer->setLightRig(gameplayLightRig(sun));
+            renderer->setAtmosphere(sharedAtmosphere(game.fileSystem(), sun));
+        } else if (viewerActive) {
+            renderer->setLightRig(frontendLightRig());
+            renderer->setAtmosphere(sharedAtmosphere(game.fileSystem(), defaultSunDir()));
+        }
         if (raceActive) {
             renderer->setWireframe(settings.wireframe);
             float aspect = lastHeight > 0 ? static_cast<float>(lastWidth) / lastHeight : 1.0f;

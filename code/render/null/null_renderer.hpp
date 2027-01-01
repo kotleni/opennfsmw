@@ -22,6 +22,9 @@ class NullRenderer final : public IRenderer {
                      const core::Mat4& model) override;
     void setWireframe(bool enabled) override;
     void setTint(const core::Vec3& tint) override;
+    void setLightRig(const LightRig& rig) override;
+    void setAtmosphere(const Atmosphere& atmosphere) override;
+    void bindEnvironmentMap(std::uint64_t textureId) override;
     std::optional<FrameCapture> captureFrame() override;
     RendererStats stats() const override;
     RenderAPI api() const override { return RenderAPI::Null; }
