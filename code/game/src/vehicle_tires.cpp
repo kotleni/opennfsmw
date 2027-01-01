@@ -193,15 +193,17 @@ ArcadeVehicle::TireResult ArcadeVehicle::computeTireForces(float dt, const TireC
         float maxF =
             load * muTotal * params_.gripScale[axle] * driftFriction * pilot * ctx.wheelGrip[i];
         if (rear) {
-            // Handbrake rear-grip factor (binary 0x68ef10, approximated
-            // constants): boosts the rear cap while sliding.
+            // Handbrake rear-grip factor (binary 0x68ef10): boosts the rear
+            // cap while sliding.
             float hb;
-            if (ctx.ebrake > 0.5f && std::abs(bodySlipRad) < 0.349f) {
-                hb = 1.0f + std::abs(ctx.yawRate) * 0.5f;
+            if (ctx.ebrake > 0.5f && std::abs(bodySlipRad) < 0.34907f) {
+                hb = 1.0f + std::abs(ctx.yawRate);
             } else {
-                float t = ramp01(ctx.bodySpeed, 13.41f, 22.35f);
-                float f = std::min(t * std::abs(bodySlipRad) * rearDriftFriction, 0.35f);
-                hb = 1.0f + std::abs(ctx.yawRate) * 0.5f + f;
+                // Ramp endpoints are runtime-zero globals in the binary
+                // (no writers found): ramp = speed/30.
+                float ramp = ctx.bodySpeed / 30.0f;
+                float f = std::min(ramp * std::abs(bodySlipRad) * rearDriftFriction, 0.35f);
+                hb = 1.0f + std::abs(ctx.yawRate) + f;
             }
             maxF *= hb;
         }

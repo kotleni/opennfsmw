@@ -163,7 +163,15 @@ void ArcadeVehicle::reset(const core::Vec3& position, float yaw) {
     accelLongPrev_ = 0.0f;
     accelLatPrev_ = 0.0f;
     transAccelSmooth_ = 0.0f;
-    steerSmooth_ = 0.0f;
+    steerRaw_ = 0.0f;
+    steerStateDeg_ = 0.0f;
+    prevShapedSteer_ = 0.0f;
+    steerTimeAccum_ = 0.0f;
+    launchTimer_ = 1.0f;
+    airTimer_ = 0.0f;
+    hangHeight_ = 0.0f;
+    maSteer_.reset(0.55f);
+    maDeriv_.reset(0.15f);
     driftValue_ = 0.0f;
     yawAssistTimer_ = 0.0f;
     yawAssistState_ = 0;

@@ -119,7 +119,7 @@ class ArcadeVehicle {
     const VehicleState& state() const { return state_; }
     const std::array<float, 4>& wheelLoads() const { return wheelLoad_; }  // FL FR RL RR, N
     float speedKmh() const;
-    float steerInput() const { return steerSmooth_; }  // smoothed, -1..1 (+ left)
+    float steerInput() const { return steerRaw_; }     // raw input, -1..1 (+ left)
     float driftFactor() const { return driftValue_; }  // 0..1 handbrake-drift state
     void setPosition(const core::Vec3& position) {
         pos3_ += position - state_.position;
@@ -150,7 +150,8 @@ class ArcadeVehicle {
         float yawLimit = 1.0f;
         float yawRate = 0.0f;
         float yawTimer = 0.0f;
-        std::array<float, 4> wheelGrip{1, 1, 1, 1};  // per-wheel grip scales (torque-split feedback)
+        std::array<float, 4> wheelGrip{1, 1, 1,
+                                       1};  // per-wheel grip scales (torque-split feedback)
         bool handbrake = false;
         float steerIn = 0;
     };
@@ -198,7 +199,55 @@ class ArcadeVehicle {
     float accelLongPrev_ = 0.0f;
     float accelLatPrev_ = 0.0f;
     float transAccelSmooth_ = 0.0f;
-    float steerSmooth_ = 0.0f;
+    float steerRaw_ = 0.0f;
+    float steerStateDeg_ = 0.0f;
+    float prevShapedSteer_ = 0.0f;
+    float steerTimeAccum_ = 0.0f;
+    float launchTimer_ = 0.0f;
+    float airTimer_ = 0.0f;
+    float hangHeight_ = 0.0f;
+    struct MovingAverage {
+        static constexpr int kCap = 60;
+        float window = 0.55f;
+        std::array<float, kCap> values{};
+        std::array<float, kCap> times{};
+        std::array<bool, kCap> valid{};
+        int writeIdx = 0, head = 0, count = 0;
+        float sum = 0.0f;
+        void reset(float w) {
+            window = w;
+            values = {};
+            times = {};
+            valid = {};
+            writeIdx = head = count = 0;
+            sum = 0.0f;
+        }
+        void push(float v, float t) {
+            int slot = writeIdx;
+            if (valid[slot])
+                sum -= values[slot];
+            else
+                ++count;
+            values[slot] = v;
+            times[slot] = t;
+            valid[slot] = true;
+            sum += v;
+            while (count > 0 && window < t - times[head]) {
+                if (valid[head]) {
+                    sum -= values[head];
+                    values[head] = 0.0f;
+                    times[head] = 0.0f;
+                    valid[head] = false;
+                    --count;
+                }
+                head = (head + 1) % kCap;
+                if (head == writeIdx) break;
+            }
+            writeIdx = (writeIdx + 1) % kCap;
+        }
+        float average() const { return count > 0 ? sum / static_cast<float>(count) : 0.0f; }
+    };
+    MovingAverage maSteer_, maDeriv_;
     float driftValue_ = 0.0f;
     float yawAssistTimer_ = 0.0f;
     int yawAssistState_ = 0;

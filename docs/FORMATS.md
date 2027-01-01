@@ -473,7 +473,9 @@ interpreted as orbit azimuth 97.7deg and elevation -3deg, still
 env-tunable). The exe registers the stage as the `BACKDROP`
 geometry model (GarageMainScreen ctor). The viewport renders at
 the quad's painter z, so FE decor behind it stays behind the 3D
-scene. Exact stage spot/azimuth and the M3 livery textures
+scene. Steering rates/range are exe .data tables (signed m/s
+domain, moving-average filtered input derivative), not tuning
+data. Exact stage spot/azimuth and the M3 livery textures
 (`VINYLS.BIN` raw 0x33310002/03 records, not yet decoded) remain
 approximations.
 
