@@ -78,28 +78,30 @@ render::MaterialParams paintMaterialParams(const core::Vec3& paintRgb) {
     p.diffuseRange = {paintRgb.x * 0.25f, paintRgb.y * 0.25f, paintRgb.z * 0.25f};
     p.alphaMin = 1.0f;
     p.alphaRange = 0.0f;
-    p.specularMin = {0.63f, 0.63f, 0.63f};
-    p.specularRange = {-0.36f, -0.36f, -0.36f};
+    p.specularMin = {0.35f, 0.35f, 0.35f};
+    p.specularRange = {-0.25f, -0.25f, -0.25f};
     p.specularPower = 3.0f;
-    p.envMin = 3.5f;
-    p.envRange = -3.3f;
-    p.envPower = 0.15f;
+    // Sharper fresnel: reflections concentrate at grazing angles
+    // instead of washing the facing diffuse salmon.
+    p.envMin = 1.4f;
+    p.envRange = -1.1f;
+    p.envPower = 1.0f;
     p.hasParams = true;
     return p;
 }
 
 render::MaterialParams glassMaterialParams() {
     render::MaterialParams p;
-    p.diffuseMin = {0.04f, 0.05f, 0.07f};
-    p.diffuseRange = {0.02f, 0.02f, 0.02f};
-    p.alphaMin = 0.4f;
+    p.diffuseMin = {0.10f, 0.13f, 0.18f};
+    p.diffuseRange = {0.08f, 0.08f, 0.08f};
+    p.alphaMin = 0.55f;
     p.alphaRange = 0.0f;
-    p.specularMin = {0.05f, 0.05f, 0.05f};
-    p.specularRange = {0.15f, 0.15f, 0.15f};
+    p.specularMin = {0.2f, 0.2f, 0.2f};
+    p.specularRange = {0.3f, 0.3f, 0.3f};
     p.specularPower = 4.0f;
-    p.envMin = 3.0f;
-    p.envRange = -2.5f;
-    p.envPower = 1.0f;
+    p.envMin = 5.0f;
+    p.envRange = -4.2f;
+    p.envPower = 1.2f;
     p.hasParams = true;
     return p;
 }

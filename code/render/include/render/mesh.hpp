@@ -22,6 +22,7 @@ struct MaterialParams {
     float envMin = 0.0f;    // env ramps read only the first authored channel
     float envRange = 0.0f;
     float envPower = 1.0f;
+    core::Vec3 emissive{};  // added to rgb x diffuse tex (family 4/5)
     bool hasParams = false;
 };
 

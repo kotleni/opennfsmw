@@ -41,15 +41,47 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
         forcedTexture = loadCarTextures(fs, renderer, car, model_->parts, textureSubstring,
                                         textureByHash, textureNameByHash);
     auto lightMats = loadLightMaterials(fs);
-    auto resolveMaterial = [&](const assets::GeometryPart& part, const CarPartTexturePick& pick) {
-        if (part.lightMaterialHash != 0) {
-            if (auto it = lightMats.find(part.lightMaterialHash); it != lightMats.end())
-                return it->second;
+    auto textureIsMask = [&](const assets::GeometryPart& part) {
+        for (std::uint32_t h : part.textureHashes) {
+            auto it = textureNameByHash.find(h);
+            if (it != textureNameByHash.end() &&
+                it->second.find("MASK") != std::string::npos)
+                return true;
         }
-        if (pick.paint) return paintMaterialParams(carPaintColor());
-        if (part.effectId == 5) return glassMaterialParams();
-        if (part.effectId == 4) return defaultCarMaterialParams();
-        return render::MaterialParams{};
+        return false;
+    };
+    auto resolveMaterial = [&](const assets::GeometryPart& part, const CarPartTexturePick& pick) {
+        const bool isBrake = part.name.find("BRAKELIGHT") != std::string::npos;
+        const bool isHead = part.name.find("HEADLIGHT") != std::string::npos;
+        const bool isLensGlass = part.name.find("GLASS") != std::string::npos;
+        render::MaterialParams params;
+        bool resolved = false;
+        if (part.lightMaterialHash != 0) {
+            if (auto it = lightMats.find(part.lightMaterialHash); it != lightMats.end()) {
+                params = it->second;
+                resolved = true;
+            }
+        }
+        if (!resolved) {
+            if (pick.paint) params = paintMaterialParams(carPaintColor());
+            else if (pick.glass && !textureIsMask(part)) params = glassMaterialParams();
+            else if (part.effectId == 5) params = glassMaterialParams();
+            else if (part.effectId == 4) params = defaultCarMaterialParams();
+        } else if (pick.glass && !textureIsMask(part)) {
+            // Resolved glass records are brighter through the env
+            // term and a raised alpha floor than their authored
+            // values suggest against a dark captured cube.
+            params.envMin *= 1.8f;
+            params.envRange *= 1.8f;
+            params.alphaMin = std::max(params.alphaMin, 0.55f);
+        }
+        if (isBrake || isHead) {
+            float k = isLensGlass ? 0.5f : 1.0f;
+            params.emissive = isBrake ? core::Vec3{5.0f * k, 0.25f * k, 0.15f * k}
+                                      : core::Vec3{3.5f * k, 3.2f * k, 2.4f * k};
+            params.hasParams = true;
+        }
+        return params;
     };
     // Parts come in LOD groups (name suffix _A=highest detail .. _E);
     // render only the best LOD per group or every level z-fights.
@@ -131,8 +163,21 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     float wheelRadius = hasWheelLocal ? (wheelMx.z - wheelMn.z) * 0.5f : 0.32f;
     float wheelWidth = hasWheelLocal ? (wheelMx.y - wheelMn.y) : 0.22f;
     float wheelCenterZ = groundZ + wheelRadius;
+    bool hasBaseSolid = false;
+    for (const assets::GeometryPart& part : model_->parts)
+        if (part.name.find("_BASE_") != std::string::npos) hasBaseSolid = true;
     for (const assets::GeometryPart& part : model_->parts) {
         if (!showDamage && part.name.find("DAMAGE") != std::string::npos) continue;
+        // Stock trim only: KIT00 (or BASE) solids; other kits and
+        // STYLE hood variants are aftermarket parts that would
+        // otherwise render stacked over the stock bodywork.
+        {
+            size_t kitPos = part.name.find("_KIT0");
+            if (kitPos != std::string::npos && kitPos + 5 < part.name.size() &&
+                part.name[kitPos + 5] != '0')
+                continue;
+            if (hasBaseSolid && part.name.find("_STYLE") != std::string::npos) continue;
+        }
         if (part.name.size() > 2 && part.name[part.name.size() - 2] == '_' &&
             part.name.back() >= 'A' && part.name.back() <= 'Z') {
             std::string group = part.name.substr(0, part.name.size() - 2);
@@ -180,6 +225,7 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             mesh.effectId = static_cast<int>(part.effectId);
             mesh.material = resolveMaterial(part, pick);
             if (part.effectId == 5) mesh.transparent = true;
+            if (pick.glass && !textureIsMask(part)) mesh.transparent = true;
             viewParts_.push_back({renderer.uploadMesh(mesh), textureId, normalId, specId});
             continue;
         }

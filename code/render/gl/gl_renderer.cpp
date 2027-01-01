@@ -37,6 +37,7 @@ uniform float uSpecPow;
 uniform float uEnvMin;
 uniform float uEnvRange;
 uniform float uEnvPow;
+uniform vec3 uEmissive;
 uniform float uCarSpecScale;
 uniform vec3 uFogRayleigh;
 uniform vec3 uFogMie;
@@ -49,6 +50,7 @@ out vec4 vColor;
 out vec2 vUv;
 out vec4 vDiffColor;
 out vec4 vSpecColor;
+out vec3 vEmissive;
 out vec4 vTangentW;
 out vec2 vUv1;
 out vec3 vSkyBg;
@@ -76,6 +78,7 @@ void main() {
         vec3 bg = hg / max(sum, vec3(1e-9)) * (1.0 - ext) * uFogInScatter;
         vSkyBg = clamp(bg, 0.0, 1.0);
     }
+    vEmissive = vec3(0.0);
     if (uFamily == 4 || uFamily == 5) {
         vec3 V = normalize(uCamPos - world.xyz);
         float f = max(dot(N, V), 0.01);
@@ -89,6 +92,7 @@ void main() {
         float env = uEnvMin + uEnvRange * pow(f, uEnvPow);
         vDiffColor = vec4(clamp(s * light * diff, 0.0, 1.0), clamp(diffa, 0.0, 1.0));
         vSpecColor = vec4(clamp(s * spec, 0.0, 1.0), clamp(s * env, 0.0, 1.0));
+        vEmissive = uEmissive * s;
     }
     gl_Position = uProj * uView * world;
 }
@@ -102,6 +106,7 @@ in vec4 vColor;
 in vec2 vUv;
 in vec4 vDiffColor;
 in vec4 vSpecColor;
+in vec3 vEmissive;
 in vec4 vTangentW;
 in vec2 vUv1;
 in vec3 vSkyBg;
@@ -193,12 +198,14 @@ void main() {
             vec3 Rl = 2.0 * dot(Nn, uLightDir0) * Nn - uLightDir0;
             float g = 2.0 * pow(clamp(dot(Rl, Vv), 0.0, 1.0), 16.0);
             rgb = (vDiffColor.rgb * tex + g * vDiffColor.a * vSpecColor.rgb * q) * q +
-                  C * vSpecColor.a * vDiffColor.a * 0.5;
+                  C * vSpecColor.a * vDiffColor.a * clamp(vDiffColor.rgb * 2.2, 0.15, 1.0) * 0.5;
+            rgb += vEmissive * tex;
         } else {
             vec3 H = normalize(Vv + uLightDir0);
             float g = 2.0 * pow(clamp(dot(Nn, H), 0.0, 1.0), 8.0);
             rgb = vDiffColor.rgb * tex + g * vDiffColor.a * vSpecColor.rgb +
-                  C * vSpecColor.a * vDiffColor.a;
+                  C * vSpecColor.a * vDiffColor.a * clamp(vDiffColor.rgb * 2.2, 0.15, 1.0);
+            rgb += vEmissive * tex;
         }
         col = vec4(clamp(rgb, 0.0, 1.0), clamp(sampled.a * vDiffColor.a, 0.0, 1.0) * uAlpha);
     } else {
@@ -255,7 +262,11 @@ void main() {
             return;
         }
         else if (uFamily == 6) {
-            vec3 rgb = 2.0 * tex * (clamp(uAmbCol * V3, 0.0, 1.0) + uDiffCol * L * E * q) + S;
+            // Billboard cards carry arbitrary normals: light them
+            // orientation-free (abs dot) with an ambient floor so
+            // canopies do not go black on back-facing cards.
+            float L6 = abs(dot(normalize(N), uSunDir));
+            vec3 rgb = 2.0 * tex * (clamp(uAmbCol * V3 * 1.8, 0.0, 1.0) + uDiffCol * L6 * E * q) + S;
             if (uCutout > 0 && sampled.a * uAlpha <= 0.375) discard;
             col = vec4(clamp(rgb, 0.0, 1.0), sampled.a * uAlpha);
         } else if (uFamily == 19) {
@@ -512,6 +523,7 @@ bool GlRenderer::compileProgram() {
                              "uEnvEnabled", "uFamily", "uTint", "uAlpha", "uCamPos", "uLightDir[0]",
                              "uLightColor[0]", "uLightDir0", "uSunDir", "uAmbCol", "uDiffCol",
                              "uFogColor", "uFogExt", "uFogDistScale", "uFogG", "uDiffMin", "uDiffRange",
+                             "uEmissive",
                              "uAlphaMin", "uAlphaRange", "uSpecMin", "uSpecRange", "uSpecPow",
                              "uDebugShadow", "uEnvMin", "uEnvRange", "uEnvPow", "uCarSpecScale",
                              "uShadowMap",
@@ -785,6 +797,7 @@ void GlRenderer::drawMesh(std::uint64_t meshId) {
         U1("uFogG", atmosphere_.fogSunFalloff);
         const MaterialParams& mp = mesh.material;
         U3("uDiffMin", mp.diffuseMin);
+        U3("uEmissive", mp.emissive);
         U3("uDiffRange", mp.diffuseRange);
         U1("uAlphaMin", mp.alphaMin);
         U1("uAlphaRange", mp.alphaRange);
