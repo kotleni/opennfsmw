@@ -354,14 +354,22 @@ render::Atmosphere buildAtmosphere(const assets::TimeOfDayPreset& preset, const 
         return atmo;
     }
     auto cap1 = [](float v) { return std::min(v, 1.0f); };
-    // Ambient alpha is forced to 4.0 by the runtime lighting update.
-    atmo.ambient = {cap1(preset.ambient[0]) * 4.0f, cap1(preset.ambient[1]) * 4.0f,
-                    cap1(preset.ambient[2]) * 4.0f};
+    auto envScale = [](const char* name, float fallback) {
+        const char* e = std::getenv(name);
+        return e ? static_cast<float>(std::atof(e)) : fallback;
+    };
+    // Ambient alpha is forced to 4.0 by the runtime lighting update
+    // (NFSMW_AMB overrides the scale for tuning captures).
+    float ambScale = envScale("NFSMW_AMB", 4.0f);
+    atmo.ambient = {cap1(preset.ambient[0]) * ambScale, cap1(preset.ambient[1]) * ambScale,
+                    cap1(preset.ambient[2]) * ambScale};
     // Diffuse intensity constant: authored preset diffuse is halved by
     // the lighting update before the Lambert term (calibrated so
-    // sun-facing ground keeps authored texture luminance).
-    atmo.diffuse = {cap1(preset.diffuse[0]) * 0.42f, cap1(preset.diffuse[1]) * 0.42f,
-                    cap1(preset.diffuse[2]) * 0.42f};
+    // sun-facing ground keeps authored texture luminance at the
+    // midday point; NFSMW_DIFF overrides for tuning captures).
+    float diffScale = envScale("NFSMW_DIFF", 0.42f);
+    atmo.diffuse = {cap1(preset.diffuse[0]) * diffScale, cap1(preset.diffuse[1]) * diffScale,
+                    cap1(preset.diffuse[2]) * diffScale};
     atmo.specular = {preset.specular[0], preset.specular[1], preset.specular[2]};
     atmo.sunDir = sunDir;
     atmo.fogColor = {preset.fogSky[0], preset.fogSky[1], preset.fogSky[2]};

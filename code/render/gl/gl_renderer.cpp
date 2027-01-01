@@ -135,6 +135,8 @@ uniform int uClipEnabled;
 uniform float uClipZ;
 uniform float uCloudScroll;
 uniform vec3 uCloudIntensity;
+uniform vec3 uFogMie;
+uniform float uFogInScatter;
 uniform sampler2DShadow uShadowMap;
 uniform int uShadowEnabled;
 uniform float uShadowStrength;
@@ -205,7 +207,10 @@ void main() {
         float cc = clamp(dot(normalize(uSunDir), Vv), -1.0, 1.0);
         float g2 = uFogG * uFogG;
         float hg = (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * uFogG * cc, 1e-4), 1.5);
-        vec3 S = clamp(uFogColor * hg * (1.0 - E), 0.0, 1.0);
+        // In-scatter: Mie (haze) driven so the forward-scatter glow
+        // toward the sun is tinted by the haze colour (orange at
+        // dusk), scaled by FogInLightScatter like the sky path.
+        vec3 S = clamp(uFogMie * hg * (1.0 - E) * uFogInScatter * 0.05, 0.0, 1.0);
         vec3 V3 = vColor.rgb;
         float q = shadowFactor(vWorldPos, N);
         if ((uFamily == 3 || uFamily == 1) && uUseNormal > 0) {
