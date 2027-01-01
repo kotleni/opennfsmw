@@ -4,7 +4,10 @@
 #include <core/log.hpp>
 #include <cstring>
 #include <format>
+#include <fs/archive.hpp>
+#include <fs/file_system.hpp>
 #include <fs/jdlz.hpp>
+#include <iterator>
 #include <map>
 
 namespace nfsmw::assets {
@@ -159,11 +162,18 @@ void parseRawBundles(const fs::IArchive& archive, std::vector<DecodedTexture>& o
             std::int32_t baseSize = static_cast<std::int32_t>(readU32(*infos, base + 64));
             tex.width = readU16(*infos, base + 68);
             tex.height = readU16(*infos, base + 70);
-            auto fmt = formatFromFourCc(readU32(*comps, r * 32 + 20));
-            if (!fmt) fmt = formatFromTexComp(static_cast<std::uint8_t>((*infos)[base + 74]));
-            if (!fmt || tex.width <= 0 || tex.height <= 0 || placement < 0 || baseSize <= 0)
+            std::uint32_t fourcc = readU32(*comps, r * 32 + 20);
+            // Raw P8 records (fourcc 41) carry no palette in the bundle:
+            // the single stored byte is a mask/grey level (tread, door
+            // lines, rotors), expanded to RGBA grey below.
+            bool greyPaletted = fourcc == 41u || (*infos)[base + 74] == std::byte{0x08};
+            auto fmt = formatFromFourCc(fourcc);
+            if (!fmt && !greyPaletted)
+                fmt = formatFromTexComp(static_cast<std::uint8_t>((*infos)[base + 74]));
+            if ((!fmt && !greyPaletted) || tex.width <= 0 || tex.height <= 0 || placement < 0 ||
+                baseSize <= 0)
                 continue;
-            tex.format = *fmt;
+            tex.format = fmt ? *fmt : TextureFormat::Rgba8;
             size_t nameLength = 0;
             while (nameLength < 24 && (*infos)[base + 12 + nameLength] != std::byte{0})
                 ++nameLength;
@@ -172,6 +182,21 @@ void parseRawBundles(const fs::IArchive& archive, std::vector<DecodedTexture>& o
             if (start > pixels->size() || static_cast<size_t>(baseSize) > pixels->size() - start)
                 continue;
             (void)imageSize;
+            if (greyPaletted) {
+                size_t count = static_cast<size_t>(tex.width) * static_cast<size_t>(tex.height);
+                if (static_cast<size_t>(baseSize) < count || start + count > pixels->size())
+                    continue;
+                tex.pixels.resize(count * 4);
+                for (size_t i = 0; i < count; ++i) {
+                    std::byte v = (*pixels)[start + i];
+                    tex.pixels[i * 4 + 0] = v;
+                    tex.pixels[i * 4 + 1] = v;
+                    tex.pixels[i * 4 + 2] = v;
+                    tex.pixels[i * 4 + 3] = std::byte{0xFF};
+                }
+                out.push_back(std::move(tex));
+                continue;
+            }
             tex.pixels.assign(
                 pixels->begin() + static_cast<long>(start),
                 pixels->begin() + static_cast<long>(start + static_cast<size_t>(baseSize)));
@@ -220,6 +245,19 @@ std::vector<DecodedTexture> parseTextures(const fs::IArchive& archive) {
             }
             pos += compLength;
         }
+    }
+    return out;
+}
+
+std::vector<DecodedTexture> loadSharedCarTextures(fs::IFileSystem& fs) {
+    std::vector<DecodedTexture> out;
+    for (const char* path :
+         {"CARS/TEXTURES.BIN", "GLOBAL/GlobalB.lzc", "GLOBAL/InGameA.bun", "GLOBAL/InGameB.lzc"}) {
+        auto arch = fs::openArchive(fs, path);
+        if (!arch) continue;
+        auto texs = parseTextures(*arch);
+        out.insert(out.end(), std::make_move_iterator(texs.begin()),
+                   std::make_move_iterator(texs.end()));
     }
     return out;
 }

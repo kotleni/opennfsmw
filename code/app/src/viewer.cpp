@@ -12,75 +12,7 @@
 #include <unordered_set>
 
 namespace nfsmw::app {
-namespace {
-
-// True when the mip0 alpha channel encodes real transparency:
-// bimodal cutout alpha (leaf cards, fences, barriers — texels near 0 or
-// opaque, few in between) or mostly-opaque alpha with variation below it.
-// Uniform alpha (an unused channel) and smooth gradient alpha (blend-mask
-// textures rendered as opaque colour detail) do not count. DXT1 uses its
-// 1-bit alpha: texels are transparent only in 3-colour blocks.
-bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std::byte>& pixels) {
-    float minA = 1.0f, maxA = 0.0f;
-    double sum = 0.0;
-    long long count = 0, mid = 0, zero = 0;
-    size_t blocks = pixels.size() / 16;
-    auto add = [&](float a) {
-        minA = std::min(minA, a);
-        maxA = std::max(maxA, a);
-        sum += a;
-        ++count;
-        if (a > 0.05f && a < 0.95f) ++mid;
-        if (a <= 0.05f) ++zero;
-    };
-    for (size_t b = 0; b < blocks; ++b) {
-        const std::byte* blk = pixels.data() + b * 16;
-        if (format == assets::TextureFormat::Dxt1) {
-            unsigned c0 =
-                static_cast<unsigned char>(blk[0]) | (static_cast<unsigned char>(blk[1]) << 8);
-            unsigned c1 =
-                static_cast<unsigned char>(blk[2]) | (static_cast<unsigned char>(blk[3]) << 8);
-            std::uint32_t bits = 0;
-            std::memcpy(&bits, blk + 4, 4);
-            for (int i = 0; i < 16; ++i) {
-                unsigned idx = (bits >> (2 * i)) & 3u;
-                add(c0 <= c1 && idx == 3 ? 0.0f : 1.0f);
-            }
-        } else if (format == assets::TextureFormat::Dxt3) {
-            for (int i = 0; i < 8; ++i) {
-                unsigned v = static_cast<unsigned char>(blk[i]);
-                add(static_cast<float>(v & 0x0Fu) / 15.0f);
-                add(static_cast<float>(v >> 4) / 15.0f);
-            }
-        } else {  // DXT5: interpolated alpha, 16 texels via 3-bit indices
-            unsigned a0 = static_cast<unsigned char>(blk[0]);
-            unsigned a1 = static_cast<unsigned char>(blk[1]);
-            unsigned table[8];
-            table[0] = a0;
-            table[1] = a1;
-            if (a0 > a1) {
-                for (int i = 1; i <= 6; ++i) table[i + 1] = ((7 - i) * a0 + i * a1) / 7;
-            } else {
-                for (int i = 1; i <= 4; ++i) table[i + 1] = ((5 - i) * a0 + i * a1) / 5;
-                table[6] = 0;
-                table[7] = 255;
-            }
-            std::uint64_t bits = 0;
-            std::memcpy(&bits, blk + 2, 6);
-            for (int i = 0; i < 16; ++i)
-                add(static_cast<float>(table[(bits >> (3 * i)) & 7]) / 255.0f);
-        }
-    }
-    if (blocks == 0 || count == 0 || maxA <= minA) return false;
-    double mean = sum / static_cast<double>(count);
-    double midFrac = static_cast<double>(mid) / static_cast<double>(count);
-    double zeroFrac = static_cast<double>(zero) / static_cast<double>(count);
-    if (midFrac >= 0.6) return false;  // smooth gradient blend mask: opaque
-    if (format == assets::TextureFormat::Dxt1) return zeroFrac >= 0.02;
-    return mean >= 0.5 || midFrac < 0.5;
-}
-
-}  // namespace
+namespace {}  // namespace
 
 bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std::string& car,
                      const std::string& textureSubstring, bool showDamage) {
@@ -101,34 +33,12 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
     // --texture NAME forces a single texture; "NONE" disables; empty
     // selects per part by its 0x134012 hashes (auto material binding).
     std::map<std::uint32_t, std::uint64_t> textureByHash;
+    std::map<std::uint32_t, std::string> textureNameByHash;
     std::uint64_t forcedTexture = 0;
     bool texturesEnabled = textureSubstring != "NONE";
-    if (texturesEnabled) {
-        for (const char* texFile : {"TEXTURES.BIN", "VINYLS.BIN", "PREVINVAL.BIN"}) {
-            if (auto texArchive = fs::openArchive(fs, std::format("CARS/{}/{}", car, texFile))) {
-                for (assets::DecodedTexture& tex : assets::parseTextures(*texArchive)) {
-                    render::TextureData data;
-                    data.width = tex.width;
-                    data.height = tex.height;
-                    data.format =
-                        tex.format == assets::TextureFormat::Dxt1    ? render::TextureFormat::Dxt1
-                        : tex.format == assets::TextureFormat::Dxt3  ? render::TextureFormat::Dxt3
-                        : tex.format == assets::TextureFormat::Rgba8 ? render::TextureFormat::Rgba8
-                                                                     : render::TextureFormat::Dxt5;
-                    data.hasAlpha = decodedTextureHasAlpha(tex.format, tex.pixels);
-                    data.pixels = std::move(tex.pixels);
-                    std::uint64_t id = renderer.uploadTexture(data);
-                    if (!textureByHash.count(tex.hash)) textureByHash[tex.hash] = id;
-                    if (!textureSubstring.empty() && forcedTexture == 0 &&
-                        tex.name.find(textureSubstring) != std::string::npos) {
-                        forcedTexture = id;
-                        core::logInfo(std::format("viewer: forced texture {} ({}x{})", tex.name,
-                                                  tex.width, tex.height));
-                    }
-                }
-            }
-        }
-    }
+    if (texturesEnabled)
+        forcedTexture = loadCarTextures(fs, renderer, car, model_->parts, textureSubstring,
+                                        textureByHash, textureNameByHash);
     // Parts come in LOD groups (name suffix _A=highest detail .. _E);
     // render only the best LOD per group or every level z-fights.
     std::map<std::string, char> bestLod;
@@ -216,15 +126,14 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             std::string group = part.name.substr(0, part.name.size() - 2);
             if (bestLod[group] != part.name.back()) continue;
         }
-        std::uint64_t textureId = forcedTexture;
-        if (textureId == 0 && texturesEnabled && textureSubstring.empty()) {
-            if (part.diffuseHash != 0) {
-                if (auto it = textureByHash.find(part.diffuseHash); it != textureByHash.end())
-                    textureId = it->second;
-            }
-        }
-        // No textureHashes fallback: those are atlas/material entries;
-        // binding them paints random atlas fragments on body panels.
+        CarPartTexturePick pick = pickCarPartTexture(part, car, textureByHash, textureNameByHash);
+        if (pick.skip) continue;
+        std::uint64_t textureId = pick.id;
+        if (!texturesEnabled)
+            textureId = 0;
+        else if (forcedTexture != 0)
+            textureId = forcedTexture;
+        if (pick.glass) textureId = 0;  // glass is a shader material (dark, transparent)
         bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
         bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;
         bool frontBrake = part.name.find("FRONT_BRAKE") != std::string::npos;
@@ -240,14 +149,13 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             mesh.uvs = part.uvs;
             mesh.colors = part.colors;
             mesh.indices = part.indices;
-            if (textureId == 0 && part.name.find("BODY") != std::string::npos) {
-                // Procedural paint (no texture record): tint greyscale AO colours.
-                for (core::Vec3& c : mesh.colors) c = {c.x * 0.50f, c.y * 0.52f, c.z * 0.58f};
+            if (textureId == 0 && pick.paint) {
+                // Procedural paint (generated texture): tint greyscale AO colours.
+                for (core::Vec3& c : mesh.colors) c = {c.x * 0.18f, c.y * 0.19f, c.z * 0.22f};
             }
-            if (part.name.find("WINDOW") != std::string::npos) mesh.transparent = true;
-            if (textureId == 0 && part.name.find("WINDOW") != std::string::npos) {
-                // Glass is a shader material (no texture entry): shade it dark.
-                for (core::Vec3& c : mesh.colors) c = {c.x * 0.10f, c.y * 0.12f, c.z * 0.17f};
+            if (pick.glass) {
+                mesh.transparent = true;
+                for (core::Vec3& c : mesh.colors) c = {c.x * 0.02f, c.y * 0.03f, c.z * 0.05f};
             }
             viewParts_.push_back({renderer.uploadMesh(mesh), textureId});
             continue;

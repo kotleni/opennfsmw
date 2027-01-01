@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <algorithm>
 #include <app/frontend_backdrop.hpp>
+#include <app/viewer.hpp>
 #include <assets/geometry.hpp>
 #include <assets/texture.hpp>
 #include <cmath>
 #include <core/log.hpp>
 #include <format>
 #include <map>
+#include <unordered_set>
 
 namespace nfsmw::app {
 namespace {
@@ -58,17 +60,28 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
     auto car = assets::parseCarGeometry(*carArch, carName);
     if (!car) return fail("geometry parse failed");
     std::map<std::uint32_t, std::uint64_t> carTex;
-    auto addTextures = [&](fs::IArchive& archive) {
-        for (assets::DecodedTexture& tex : assets::parseTextures(archive)) {
-            render::TextureData data;
-            data.width = tex.width;
-            data.height = tex.height;
-            data.format = toRenderFormat(tex.format);
-            data.hasAlpha = tex.format != assets::TextureFormat::Dxt1;
-            data.pixels = std::move(tex.pixels);
-            std::uint64_t id = renderer_->uploadTexture(data);
-            if (!carTex.count(tex.hash)) carTex[tex.hash] = id;
+    std::map<std::uint32_t, std::string> carTexNames;
+    std::unordered_set<std::uint32_t> referenced;
+    for (const auto& part : car->parts) {
+        referenced.insert(part.diffuseHash);
+        for (std::uint32_t h : part.textureHashes) referenced.insert(h);
+    }
+    auto uploadTex = [&](assets::DecodedTexture& tex) {
+        if (!referenced.count(tex.hash)) return;
+        render::TextureData data;
+        data.width = tex.width;
+        data.height = tex.height;
+        data.format = toRenderFormat(tex.format);
+        data.hasAlpha = tex.format != assets::TextureFormat::Dxt1;
+        data.pixels = std::move(tex.pixels);
+        std::uint64_t id = renderer_->uploadTexture(data);
+        if (!carTex.count(tex.hash)) {
+            carTex[tex.hash] = id;
+            carTexNames[tex.hash] = tex.name;
         }
+    };
+    auto addTextures = [&](fs::IArchive& archive) {
+        for (assets::DecodedTexture& tex : assets::parseTextures(archive)) uploadTex(tex);
     };
     if (carTexts) addTextures(*carTexts);
     // Livery/vinyl layers live in VINYLS.BIN (+PREVINYL.BIN bases).
@@ -76,6 +89,8 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
         const std::string path = "CARS/" + carName + "/" + extra;
         if (auto extraArch = fs::openArchive(*fs_, path)) addTextures(*extraArch);
     }
+    // Shared car textures (glass, decals, masks) from global bundles.
+    for (assets::DecodedTexture& tex : assets::loadSharedCarTextures(*fs_)) uploadTex(tex);
     // Best LOD per part group (name suffix _A=highest .. _E).
     std::map<std::string, char> bestLod;
     for (const auto& part : car->parts) {
@@ -151,11 +166,9 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
             std::string group = part.name.substr(0, part.name.size() - 2);
             if (bestLod[group] != part.name.back()) continue;
         }
-        std::uint64_t textureId = 0;
-        if (part.diffuseHash != 0) {
-            if (auto it = carTex.find(part.diffuseHash); it != carTex.end()) textureId = it->second;
-        }
-        // No textureHashes fallback: atlas fragments on body panels.
+        CarPartTexturePick pick = pickCarPartTexture(part, carName, carTex, carTexNames);
+        if (pick.skip) continue;
+        std::uint64_t textureId = pick.glass ? 0 : pick.id;
         bool frontTire = part.name.find("FRONT_TIRE") != std::string::npos;
         bool rearTire = part.name.find("REAR_TIRE") != std::string::npos;
         bool frontBrake = part.name.find("FRONT_BRAKE") != std::string::npos;
@@ -173,10 +186,13 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
             mesh.uvs = part.uvs;
             mesh.colors = part.colors;
             mesh.indices = part.indices;
-            if (textureId == 0 && part.name.find("BODY") != std::string::npos) {
-                for (core::Vec3& c : mesh.colors) c = {c.x * 0.50f, c.y * 0.52f, c.z * 0.58f};
+            if (textureId == 0 && pick.paint) {
+                for (core::Vec3& c : mesh.colors) c = {c.x * 0.18f, c.y * 0.19f, c.z * 0.22f};
             }
-            if (part.name.find("WINDOW") != std::string::npos) mesh.transparent = true;
+            if (pick.glass) {
+                mesh.transparent = true;
+                for (core::Vec3& c : mesh.colors) c = {c.x * 0.02f, c.y * 0.03f, c.z * 0.05f};
+            }
             emit(mesh);
             continue;
         }

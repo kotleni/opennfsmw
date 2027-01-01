@@ -4,9 +4,11 @@
 #include <array>
 #include <assets/collision.hpp>
 #include <assets/geometry.hpp>
+#include <assets/texture.hpp>
 #include <assets/track_height.hpp>
 #include <cstdint>
 #include <fs/file_system.hpp>
+#include <map>
 #include <optional>
 #include <platform/window.hpp>
 #include <render/renderer.hpp>
@@ -14,6 +16,33 @@
 #include <vector>
 
 namespace nfsmw::app {
+
+struct CarPartTexturePick {
+    std::uint64_t id = 0;  // renderer texture; 0 = untextured fallback
+    bool glass = false;    // dark transparent glass material
+    bool paint = false;    // procedural paint tint over vertex colours
+    bool skip = false;     // placeholder decal with nothing applied
+};
+
+// Resolves a car part's texture from hashes loaded into byHash/nameByHash.
+// Paint and some window/lens materials are generated at runtime by the
+// original engine (no texture record exists); those hashes are shared
+// across cars and classified here so callers apply paint/glass shading.
+bool decodedTextureHasAlpha(assets::TextureFormat format, const std::vector<std::byte>& pixels);
+
+// Loads per-car plus shared global textures referenced by parts (or the
+// forced --texture substring), uploading first-wins by hash. Returns the
+// forced texture id (0 when no substring match / auto mode).
+std::uint64_t loadCarTextures(fs::IFileSystem& fs, render::IRenderer& renderer,
+                              const std::string& car,
+                              const std::vector<assets::GeometryPart>& parts,
+                              const std::string& textureSubstring,
+                              std::map<std::uint32_t, std::uint64_t>& byHash,
+                              std::map<std::uint32_t, std::string>& nameByHash);
+
+CarPartTexturePick pickCarPartTexture(const assets::GeometryPart& part, const std::string& car,
+                                      const std::map<std::uint32_t, std::uint64_t>& byHash,
+                                      const std::map<std::uint32_t, std::string>& nameByHash);
 
 // Static car viewer: per-part meshes + orbit camera.
 // Car axes in the source data: +X length, +Y width, +Z up.

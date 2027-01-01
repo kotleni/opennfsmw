@@ -249,6 +249,26 @@ hashes (e.g. tire parts → TIRE, body/brake parts → MISC); the viewer
 binds per part by first matching hash (paint tinting still pending —
 templates look dark without it).
 
+**Shared car textures (confirmed):** many `0x134012` hashes are not in
+the per-car bundles. They live in global archives loaded alongside:
+`CARS/TEXTURES.BIN` (465 decal textures, incl. `DUMMY_DECAL1` /
+`DUMMY_NUMBER_*` placeholders shown when no decal is applied) and the
+raw `0x33310004/05` bundles inside `GLOBAL/GlobalB.lzc`,
+`GLOBAL/InGameA.bun`, `GLOBAL/InGameB.lzc` (`WINDOW_FRONT`,
+`WINDOW_MASK`, `CARBONFIBRE`, `LICENSEPLATE`, `RADIATOR`, `GRILL_01/02`,
+`DAMAGE0`, `DRIVER_PLAYER`, ...). Raw-bundle records with FourCC 41
+(`0x29`, texComp `0x08`/`0x81`) are 1-byte mask/grey textures (`TREAD`,
+`DOORLINE`, `CARBOTTOM`, `ROTOR1..4`): no palette is stored, so the
+stored byte is the grey level. Sixteen hashes shared by all cars
+(paint `0x7be6e55a`, rear/side window panes, headlight/brakelight lens
+materials) exist in **no** bundle — verified by full record/trailer
+sweep of `GLOBAL/`, `CARS/`, `FRONTEND/`, `TRACKS/` — they are
+runtime-generated materials (paint composite, tinted glass, lenses);
+per-car lens textures (`<CAR>_KIT00_HEADLIGHT_*`, `*_BRAKELIGHT_*`) are
+bound for those parts instead. Body paint itself is procedural: hood /
+body groups reference the generated paint hash, so the renderer tints
+vertex colours as paint where no texture record exists.
+
 ### 3.8 Track bundle (`TRACKS/STREAML2RA.BUN`) — structure confirmed
 
 Top level alternates small `0x0` records with containers:
