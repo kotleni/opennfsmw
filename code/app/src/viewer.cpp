@@ -151,7 +151,9 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
             mesh.indices = part.indices;
             if (textureId == 0 && pick.paint) {
                 // Procedural paint (generated texture): tint greyscale AO colours.
-                for (core::Vec3& c : mesh.colors) c = {c.x * 0.18f, c.y * 0.19f, c.z * 0.22f};
+                const core::Vec3 pt = carPaintTint();
+                for (core::Vec3& c : mesh.colors)
+                    c = {c.x * pt.x, c.y * pt.y, c.z * pt.z};
             }
             if (pick.glass) {
                 mesh.transparent = true;

@@ -187,7 +187,9 @@ const FrontendBackdrop::CarAssets* FrontendBackdrop::ensureCar(const std::string
             mesh.colors = part.colors;
             mesh.indices = part.indices;
             if (textureId == 0 && pick.paint) {
-                for (core::Vec3& c : mesh.colors) c = {c.x * 0.18f, c.y * 0.19f, c.z * 0.22f};
+                const core::Vec3 pt = carPaintTint();
+                for (core::Vec3& c : mesh.colors)
+                    c = {c.x * pt.x, c.y * pt.y, c.z * pt.z};
             }
             if (pick.glass) {
                 mesh.transparent = true;

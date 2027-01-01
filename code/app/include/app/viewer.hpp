@@ -8,6 +8,7 @@
 #include <assets/track_height.hpp>
 #include <cstdint>
 #include <fs/file_system.hpp>
+#include <cstdlib>
 #include <map>
 #include <optional>
 #include <platform/window.hpp>
@@ -16,6 +17,22 @@
 #include <vector>
 
 namespace nfsmw::app {
+
+// Paint tint factors (pre-sqrt in the untextured shader path) for the
+// generated paint texture. The original tints it with the car's chosen
+// colour; default is a stock red, override with NFSMW_PAINT=r,g,b (0..1).
+inline core::Vec3 carPaintTint() {
+    static const core::Vec3 tint = [] {
+        if (const char* env = std::getenv("NFSMW_PAINT")) {
+            float r = 0, g = 0, b = 0;
+            if (std::sscanf(env, "%f,%f,%f", &r, &g, &b) == 3)
+                return core::Vec3{r * r * 0.46f + 0.004f, g * g * 0.46f + 0.004f,
+                                  b * b * 0.46f + 0.004f};
+        }
+        return core::Vec3{0.40f, 0.006f, 0.005f};
+    }();
+    return tint;
+}
 
 struct CarPartTexturePick {
     std::uint64_t id = 0;  // renderer texture; 0 = untextured fallback
