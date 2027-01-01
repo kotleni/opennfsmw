@@ -43,7 +43,8 @@ class GlRenderer final : public IRenderer {
         const std::function<void(const core::Mat4& view, const core::Mat4& proj)>& drawCasters) override;
     void setShadowStrength(float strength) override;
     void setPostParams(float desaturation, float bloomIntensity, const core::Vec3& bloomTint,
-                       float blackBloomIntensity, float speedBlur) override;
+                       float blackBloomIntensity, float speedBlur, const float* splineX = nullptr,
+                       const float* splineY = nullptr, bool splineOn = false) override;
     void bindPostGainMap(std::uint64_t textureId) override;
     std::uint64_t captureEnvironmentMap(
         const core::Vec3& center, int size,
@@ -100,6 +101,9 @@ class GlRenderer final : public IRenderer {
     std::uint64_t boundGainMap_ = 0;
     bool presented_ = false;
     float postDesat_ = 1.0f;
+    float postSplineX_[12]{};
+    float postSplineY_[12]{};
+    bool postSplineOn_ = false;
     float postBloom_ = 0.0f;
     core::Vec3 postTint_{1, 1, 1};
     float postBlack_ = 0.0f;

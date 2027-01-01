@@ -403,11 +403,13 @@ int runInteractive(const AppConfig& config, const std::string& gameDir) {
                 speedBlur = std::clamp(drive.speedKmh() / 240.0f, 0.0f, 1.0f) * 0.7f;
             const char* postEnv = std::getenv("NFSMW_POST");
             if (postEnv && std::atoi(postEnv) == 0)
-                renderer->setPostParams(1.0f, 0.0f, core::Vec3{1, 1, 1}, 0.0f, 0.0f);
+                renderer->setPostParams(1.0f, 0.0f, core::Vec3{1, 1, 1}, 0.0f, 0.0f, nullptr,
+                                        nullptr, false);
             else
                 renderer->setPostParams(vt.desaturation, vt.colourIntensity,
                                         core::Vec3{vt.tint[0], vt.tint[1], vt.tint[2]},
-                                        vt.blackIntensity, speedBlur);
+                                        vt.blackIntensity, speedBlur, vt.splineX[0].data(),
+                                        vt.splineY[0].data(), vt.splineFound);
         }
         if (raceActive) {
             renderer->setWireframe(settings.wireframe);

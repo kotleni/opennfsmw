@@ -48,6 +48,8 @@ struct GlFunctions {
     using GlUniform2fFn = void(APIENTRY*)(GLint, GLfloat, GLfloat);
     using GlUniform3fFn = void(APIENTRY*)(GLint, GLfloat, GLfloat, GLfloat);
     using GlUniform3fvFn = void(APIENTRY*)(GLint, GLsizei, const GLfloat*);
+    using GlUniform4fFn = void(APIENTRY*)(GLint, GLfloat, GLfloat, GLfloat, GLfloat);
+    using GlUniform4fvFn = void(APIENTRY*)(GLint, GLsizei, const GLfloat*);
     using GlGenFramebuffersFn = void(APIENTRY*)(GLsizei, GLuint*);
     using GlBindFramebufferFn = void(APIENTRY*)(GLenum, GLuint);
     using GlFramebufferTexture2DFn = void(APIENTRY*)(GLenum, GLenum, GLenum, GLuint, GLint);
@@ -98,6 +100,8 @@ struct GlFunctions {
     GlUniform2fFn uniform2f = nullptr;
     GlUniform3fFn uniform3f = nullptr;
     GlUniform3fvFn uniform3fv = nullptr;
+    GlUniform4fFn uniform4f = nullptr;
+    GlUniform4fvFn uniform4fv = nullptr;
     GlGenFramebuffersFn genFramebuffers = nullptr;
     GlBindFramebufferFn bindFramebuffer = nullptr;
     GlFramebufferTexture2DFn framebufferTexture2D = nullptr;

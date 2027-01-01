@@ -69,7 +69,7 @@ void NullRenderer::renderShadowMap(const core::Mat4&, const core::Mat4&, int,
 
 void NullRenderer::setShadowStrength(float) {}
 
-void NullRenderer::setPostParams(float, float, const core::Vec3&, float, float) {}
+void NullRenderer::setPostParams(float, float, const core::Vec3&, float, float, const float*, const float*, bool) {}
 
 void NullRenderer::bindPostGainMap(std::uint64_t) {}
 

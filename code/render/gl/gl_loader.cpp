@@ -53,6 +53,8 @@ bool GlFunctions::loadAll() {
     get(uniform2f, "glUniform2f");
     get(uniform3f, "glUniform3f");
     get(uniform3fv, "glUniform3fv");
+    get(uniform4f, "glUniform4f");
+    get(uniform4fv, "glUniform4fv");
     get(genFramebuffers, "glGenFramebuffers");
     get(bindFramebuffer, "glBindFramebuffer");
     get(framebufferTexture2D, "glFramebufferTexture2D");

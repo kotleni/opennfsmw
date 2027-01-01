@@ -526,6 +526,26 @@ VisualTreatment loadVisualTreatment(std::span<const std::byte> vpakData) {
         F1("ColourBloomIntensity", cur.colourIntensity);
         F1("BlackBloomIntensity", cur.blackIntensity);
         F1("Desaturation", cur.desaturation);
+        // Spline matrices (field hashes recovered from the class
+        // schema): first two columns hold the four knot (x, y) pairs.
+        {
+            static constexpr std::uint32_t kSplineFields[3] = {0x1D521C97u, 0x51376819u, 0xAAACCDF3u};
+            bool ok = true;
+            for (int ch = 0; ch < 3; ++ch) {
+                auto v = readField(*db, coll, classIt->second, kSplineFields[ch]);
+                if (!v || v->numbers.size() < 8) {
+                    ok = false;
+                    break;
+                }
+                for (int k = 0; k < 4; ++k) {
+                    cur.splineX[static_cast<size_t>(ch)][static_cast<size_t>(k)] =
+                        v->numbers[static_cast<size_t>(k)];
+                    cur.splineY[static_cast<size_t>(ch)][static_cast<size_t>(k)] =
+                        v->numbers[static_cast<size_t>(4 + k)];
+                }
+            }
+            cur.splineFound = ok;
+        }
         if (coll.key == kSunsetKey) {
             cur.found = true;
             out = cur;

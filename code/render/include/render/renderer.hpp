@@ -101,7 +101,9 @@ class IRenderer {
     // colour-bloom intensity/tint, black-bloom intensity, and
     // radial speed-blur amount (0..1), all defaults = identity.
     virtual void setPostParams(float desaturation, float bloomIntensity, const core::Vec3& bloomTint,
-                               float blackBloomIntensity, float speedBlur) = 0;
+                               float blackBloomIntensity, float speedBlur,
+                               const float* splineX = nullptr, const float* splineY = nullptr,
+                               bool splineOn = false) = 0;
     virtual void bindPostGainMap(std::uint64_t textureId) = 0;  // vignette/gain texture, 0 = none
     virtual std::uint64_t captureEnvironmentMap(
         const core::Vec3& center, int size,

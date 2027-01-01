@@ -129,6 +129,16 @@ struct VisualTreatment {
     float colourIntensity = 0.0f;
     float blackIntensity = 0.0f;
     float desaturation = 1.0f;  // source-colour coefficient
+    // Per-channel post spline curves (4 knots each, as stored in the
+    // preset's three 4x4 matrix fields: first two columns hold the
+    // knot x/y pairs). Identity by default.
+    std::array<std::array<float, 4>, 3> splineX{{{0.0f, 0.333f, 0.667f, 1.0f},
+                                                 {0.0f, 0.333f, 0.667f, 1.0f},
+                                                 {0.0f, 0.333f, 0.667f, 1.0f}}};
+    std::array<std::array<float, 4>, 3> splineY{{{0.0f, 0.333f, 0.667f, 1.0f},
+                                                 {0.0f, 0.333f, 0.667f, 1.0f},
+                                                 {0.0f, 0.333f, 0.667f, 1.0f}}};
+    bool splineFound = false;
     bool found = false;
 };
 
