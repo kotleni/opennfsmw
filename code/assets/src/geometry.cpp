@@ -42,6 +42,7 @@ struct SolidEntries {
     std::optional<size_t> textures;  // 0x134012
     std::optional<size_t> materials;  // 0x134013 (light-material hash list)
     std::optional<size_t> platInfo;  // 0x134900
+    std::optional<size_t> pivots;    // 0x13401a (solid-level pivot records)
     std::optional<size_t> groups;    // 0x134b02
     std::optional<size_t> indices;   // 0x134b03
     std::vector<size_t> buffers;     // 0x134b01, in file order
@@ -103,6 +104,25 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
     if (entries.materials) {
         if (auto data = archive.read(*entries.materials)) {
             for (size_t o = 0; o + 4 <= data->size(); o += 8) materialHashes.push_back(readU32(*data, o));
+        }
+    }
+
+    std::vector<PivotRecord> solidPivots;
+    if (entries.pivots) {
+        if (auto pivotData = archive.read(*entries.pivots)) {
+            size_t pivotFill = alignmentFill(archive.entries()[*entries.pivots], 0x10);
+            if (pivotData->size() >= pivotFill) {
+                size_t recordCount = (pivotData->size() - pivotFill) / 80;
+                solidPivots.reserve(recordCount);
+                for (size_t ri = 0; ri < recordCount; ++ri) {
+                    size_t base = pivotFill + ri * 80;
+                    PivotRecord rec;
+                    rec.hash = readU32(*pivotData, base);
+                    for (int k = 0; k < 16; ++k)
+                        rec.matrix.m[static_cast<size_t>(k)] = readF32(*pivotData, base + 16 + static_cast<size_t>(k) * 4);
+                    solidPivots.push_back(rec);
+                }
+            }
         }
     }
 
@@ -173,6 +193,7 @@ bool parseSolid(const fs::IArchive& archive, const SolidEntries& entries, Geomet
             GeometryPart part;
             part.name = solidName;
             part.solidHash = solidHash;
+            part.pivots = solidPivots;
             part.textureHashes = textureHashes;
             part.diffuseSlot = g.diffuseSlot;
             if (g.diffuseSlot < textureHashes.size()) part.diffuseHash = textureHashes[g.diffuseSlot];
@@ -297,6 +318,7 @@ std::optional<GeometryModel> parseGeometry(const fs::IArchive& archive, std::str
             if (*type == 0x134011) s.info = i;
             else if (*type == 0x134012) s.textures = i;
             else if (*type == 0x134013) s.materials = i;
+            else if (*type == 0x13401a) s.pivots = i;
         }
     }
     if (solids.empty()) return std::nullopt;

@@ -236,7 +236,7 @@ Chunk tree: one `0x134000` container holding ~95 part groups
 |---|---|
 | `0x134011` | part header: counts/hashes, local bounds (vec4 min at +32, vec4 max at +48), transform block at +64 (identity-ish for body parts), part name string at the end (e.g. `C911GT2_BASE_A`) |
 | `0x134012`/`0x134013` | u64 hash pairs (material/parent references) |
-| `0x13401a` (some parts) | pivot/node records (80-byte: hash + 4×4 matrix; translations like wheel pivots) — hierarchy not yet decoded |
+| `0x13401a` (some parts) | pivot/node records (80-byte: node hash + row-major 4×4 matrix at +16; last row = translation). Parsed into `GeometryPart::pivots`; matrices are in the containing solid's local frame — car-space when read from a car-space (BASE/BODY) solid |
 | `0x134100` (container) | one submesh: `0x134900` header, `0x134b02`, `0x134b03`, `0x134b01`, `0x134c02` material-name leaves (e.g. `WINDOW_FRONT`) |
 
 Submesh vertex/index data:
@@ -264,11 +264,19 @@ Submesh vertex/index data:
   (`0x13401a` 80-byte records: hash + row-major 4×4; replicated in
   many parts; `0x134003` = node-hash list, `0x134004` = node TOC
   hash→offset/size) — linkage from tire node hash (`0x134011` +16)
-  to a specific pivot record not yet resolved, and observed pivot
-  translations do not match wheel centers. Fallback:
-  viewer places front tire/brake copies at measured arch centroids
-  from body geometry. Rear tires are merged into body parts (no
-  separate parts exist).
+  to a specific pivot record not yet resolved (pivot translations
+  do not match wheel centers — tire-local pivots sit near the hub).
+  Fallback: viewer places front tire/brake copies at measured arch
+  centroids from body geometry. Rear tires are merged into body
+  parts (no separate parts exist). Generic add-on parts mount on
+  template pivot slots in the BASE solid: the Punto hatch spoiler
+  (`SPOILER_STYLE01_HATCH_A` from `CARS/SPOILER_HATCH`, authored at
+  the origin with feet at local origin) uses rear-deck node
+  `0xc93b73fd` (t=(-1.485, 0, 1.160), ~3.6 deg pitch), which seats
+  its feet 25-61 mm into the hatch under the BASE surface. The
+  `0x134011` +64 matrix is NOT placement (exporter scene-grid
+  data; varies by LOD), and `0x134900` is a submesh header with
+  no transform fields.
 - Same `0x134100` submesh structure appears in track bundles
   (`TRACKS/STREAML2RA.BUN` has ~20k such submeshes) — the parser is
   generic over the chunk tree; track streaming/culling is later.

@@ -31,69 +31,59 @@ bool CarViewer::init(fs::IFileSystem& fs, render::IRenderer& renderer, const std
         return false;
     }
     // Hatch spoiler for the Punto: wings live in a separate archive
-    // (CARS/SPOILER_HATCH) and their pivot placement records are not
-    // parsed, so mount STYLE01 empirically on the rear hatch edge
-    // (highest bodywork verts near the rear). NFSMW_SPOILER_X/Z/PITCH
-    // tune the mount without rebuilds.
+    // (CARS/SPOILER_HATCH, authored at the origin) and mount on the
+    // generic rear-deck pivot node 0xc93b73fd stored in the car's
+    // BASE solid 0x13401a records (see docs/FORMATS.md 3.6).
     {
         std::string lowerCar = car;
         std::transform(lowerCar.begin(), lowerCar.end(), lowerCar.begin(),
                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         if (lowerCar == "punto") {
-            if (auto spArc = fs::openArchive(fs, "CARS/SPOILER_HATCH/GEOMETRY.BIN")) {
+            constexpr std::uint32_t kSpoilerSlotHash = 0xC93B73FDu;
+            const core::Mat4* slotMatrix = nullptr;
+            for (const assets::GeometryPart& part : model_->parts) {
+                for (const assets::PivotRecord& rec : part.pivots) {
+                    if (rec.hash == kSpoilerSlotHash) {
+                        slotMatrix = &rec.matrix;
+                        break;
+                    }
+                }
+                if (slotMatrix) break;
+            }
+            if (!slotMatrix) {
+                core::logWarn("viewer: Punto rear-deck pivot 0xc93b73fd not found, spoiler skipped");
+            } else if (auto spArc = fs::openArchive(fs, "CARS/SPOILER_HATCH/GEOMETRY.BIN")) {
                 if (auto spModel = assets::parseCarGeometry(*spArc, car)) {
-                    float mountX = -1.85f, mountZ = 1.28f;
-                    float bestZ = -1e30f;
-                    double sumX = 0.0;
-                    int nTop = 0;
-                    for (const assets::GeometryPart& part : model_->parts) {
-                        if (part.name.find("_BODY_") == std::string::npos &&
-                            part.name.find("_BASE_") == std::string::npos)
-                            continue;
-                        for (const core::Vec3& v : part.positions) {
-                            if (v.x < -1.5f && v.x > -2.15f && std::abs(v.y) < 0.55f && v.z > bestZ) {
-                                if (v.z > bestZ + 0.02f) {
-                                    bestZ = v.z;
-                                    sumX = v.x;
-                                    nTop = 1;
-                                } else {
-                                    sumX += v.x;
-                                    ++nTop;
-                                }
-                            }
-                        }
-                    }
-                    if (nTop > 0) {
-                        mountX = static_cast<float>(sumX / nTop);
-                        mountZ = bestZ;
-                    }
-                    auto envF = [](const char* name, float fallback) {
-                        const char* e = std::getenv(name);
-                        return e ? static_cast<float>(std::atof(e)) : fallback;
+                    const core::Mat4& m = *slotMatrix;
+                    auto xform = [&](const core::Vec3& v) {
+                        return core::Vec3{m.m[0] * v.x + m.m[4] * v.y + m.m[8] * v.z + m.m[12],
+                                          m.m[1] * v.x + m.m[5] * v.y + m.m[9] * v.z + m.m[13],
+                                          m.m[2] * v.x + m.m[6] * v.y + m.m[10] * v.z + m.m[14]};
                     };
-                    mountX += envF("NFSMW_SPOILER_X", -0.22f);
-                    mountZ += envF("NFSMW_SPOILER_Z", 0.02f);
-                    float pitch = envF("NFSMW_SPOILER_PITCH", -0.12f);
-                    float cp = std::cos(pitch), sp = std::sin(pitch);
+                    auto xformN = [&](const core::Vec3& v) {
+                        return core::Vec3{m.m[0] * v.x + m.m[4] * v.y + m.m[8] * v.z,
+                                          m.m[1] * v.x + m.m[5] * v.y + m.m[9] * v.z,
+                                          m.m[2] * v.x + m.m[6] * v.y + m.m[10] * v.z}
+                            .normalized();
+                    };
                     int added = 0;
+                    core::Vec3 bMn{1e30f, 1e30f, 1e30f}, bMx{-1e30f, -1e30f, -1e30f};
                     for (assets::GeometryPart& part : spModel->parts) {
                         if (part.name.find("STYLE01") == std::string::npos) continue;
                         if (part.name.size() < 2 || part.name.back() != 'A') continue;
                         for (core::Vec3& v : part.positions) {
-                            float x = v.x * cp + v.z * sp;
-                            float z = -v.x * sp + v.z * cp;
-                            v = {x + mountX, v.y, z + mountZ};
+                            v = xform(v);
+                            bMn.x = std::min(bMn.x, v.x); bMx.x = std::max(bMx.x, v.x);
+                            bMn.y = std::min(bMn.y, v.y); bMx.y = std::max(bMx.y, v.y);
+                            bMn.z = std::min(bMn.z, v.z); bMx.z = std::max(bMx.z, v.z);
                         }
-                        for (core::Vec3& n : part.normals) {
-                            float x = n.x * cp + n.z * sp;
-                            float z = -n.x * sp + n.z * cp;
-                            n = core::Vec3{x, n.y, z}.normalized();
-                        }
+                        for (core::Vec3& n : part.normals) n = xformN(n);
                         model_->parts.push_back(std::move(part));
                         ++added;
                     }
-                    core::logInfo(std::format("viewer: spoiler mounted at ({:.2f}, {:.2f}) pitch {:.2f} ({} parts)",
-                                              mountX, mountZ, pitch, added));
+                    core::logInfo(
+                        std::format("viewer: spoiler on pivot 0xc93b73fd bounds x[{:.2f},{:.2f}] z[{:.2f},{:.2f}] ({} parts)",
+                                    bMn.x, bMx.x, bMn.z, bMx.z, added));
                 }
             }
         }

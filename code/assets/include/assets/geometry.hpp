@@ -10,6 +10,15 @@
 
 namespace nfsmw::assets {
 
+// One 0x13401a pivot record of a solid: node hash + row-major file
+// matrix (stored flat; copying the 16 floats into the column-major
+// Mat4 in order yields the correct transform, translation at
+// m[12..14]).
+struct PivotRecord {
+    std::uint32_t hash = 0;
+    core::Mat4 matrix{};
+};
+
 struct GeometryPart {
     std::string name;  // solid name (shared by all shading groups of the solid)
     std::uint32_t solidHash = 0;
@@ -25,6 +34,7 @@ struct GeometryPart {
     std::vector<core::Vec4> tangents;   // xyz tangent, w handedness (effects 1/3)
     std::vector<core::Vec3> colors;       // D3DCOLOR RGB (normalized bytes)
     std::vector<float> colorAlphas;       // D3DCOLOR alpha per vertex
+    std::vector<PivotRecord> pivots;      // 0x13401a records of this solid (usually empty)
     std::vector<std::uint32_t> indices;
 };
 
